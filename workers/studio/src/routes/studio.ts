@@ -74,30 +74,43 @@ export function studioRoutes(router: Router<StudioEnv>) {
     const o = opts(req);
     const sp = new URL(req.url).searchParams;
     const surah = Number(sp.get('surah') ?? '') || null, pno = Number(sp.get('passage') ?? '') || null;
+    const onlyFilmed = sp.get('filmed') === '1';
     const [reg, eps] = await Promise.all([loadRegistry(env.DB_ST, o.locale), loadEpisodes(env.DB_ST)]);
     if (!reg.series.some((s) => s.id === id)) return notFound(`series ${id}`);
-    type Passage = { passage_no: number; ayah_from: number; ayah_to: number; title: string | null; title_short?: string | null; name_en: string | null; name_ar: string | null };
-    let passages: Passage[] = [];
-    if (surah && env.QR) {
-      const r = await env.QR.fetch(`https://km-quran/qr/study/surahs/${surah}/passages`).catch(() => null);
-      passages = r && r.ok ? (((await r.json()) as { data?: Passage[] }).data ?? []) : [];
-    }
-    const p = pno ? passages.find((x) => x.passage_no === pno) : undefined;
+    const qr = async <T>(path: string): Promise<T | null> => {
+      const r = await env.QR.fetch(`https://km-quran${path}`).catch(() => null);
+      return r && r.ok ? (((await r.json()) as { data?: T }).data ?? null) : null;
+    };
+    type Passage = { passage_no: number; ayah_from: number; ayah_to: number; title: string | null; title_short?: string | null };
+    type Surah = { id: number; name_ar?: string | null; name_en?: string | null; name_translit?: string | null };
+    const [surahs, passages] = await Promise.all([
+      qr<Surah[]>('/qr/surahs'),
+      surah ? qr<Passage[]>(`/qr/study/surahs/${surah}/passages`) : Promise.resolve(null),
+    ]);
+    const p = pno ? (passages ?? []).find((x) => x.passage_no === pno) : undefined;
     const qs = new URLSearchParams();
     if (surah) qs.set('surah', String(surah));
     if (p) { qs.set('from', String(p.ayah_from)); qs.set('to', String(p.ayah_to)); }
-    const rr = env.QR ? await env.QR.fetch(`https://km-quran/qr/roots/in?${qs}`).catch(() => null) : null;
-    const roots = rr && rr.ok ? (((await rr.json()) as { data?: { roots: Array<{ root: string; n: number; first: string }> } }).data?.roots ?? []) : [];
+    const inScope = (await qr<{ roots: Array<{ root: string; n: number; first: string }> }>(`/qr/roots/in?${qs}`))?.roots ?? [];
     const mine = eps.filter((b) => b.ep.series_ref === id && b.ep.status === 'active');
     const filmed = new Map(mine.filter((b) => b.ep.kind === 'long' && b.ep.title_ar).map((b) => [b.ep.title_ar!, b]));
+    const nameOf = (x?: Surah) => (x ? x.name_translit || x.name_en || '' : '');
+    const cur = surah ? (surahs ?? []).find((x) => x.id === surah) : undefined;
+    const filmedN = inScope.filter((r) => filmed.has(r.root)).length;
+    const shown = onlyFilmed ? inScope.filter((r) => filmed.has(r.root)) : inScope;
+    // every word the screen shows is made here; the app draws it and sends back the scope it was given
     return ok({
-      series: id, surah, passage: p ? p.passage_no : null,
-      surah_name: passages[0] ? { en: passages[0].name_en, ar: passages[0].name_ar } : null,
-      passages: passages.map((x) => ({ no: x.passage_no, from: x.ayah_from, to: x.ayah_to, label: x.title_short ?? x.title ?? `${x.ayah_from}–${x.ayah_to}` })),
-      total: roots.length, filmed: roots.filter((r) => filmed.has(r.root)).length,
-      roots: roots.map((r) => {
+      scope: { surah, passage: p ? p.passage_no : null, filmed: onlyFilmed },
+      title: !surah ? 'Every Qurʾānic root' : `Sūra ${surah} · ${nameOf(cur)}${p ? ` · ${surah}:${p.ayah_from}–${p.ayah_to}` : ''}`,
+      count_label: `${filmedN} of ${inScope.length} filmed`,
+      surah_label: cur ? `Sūra ${surah} · ${nameOf(cur)}` : 'By sūra',
+      // the sūra menu in the order the series films: 40 first, then 41 → 114, then 1 → 39
+      surahs: (surahs ?? []).slice().sort((x, y) => ((x.id + 74) % 114) - ((y.id + 74) % 114))
+        .map((x) => ({ no: x.id, label: `${x.id} · ${nameOf(x)}`, ar: x.name_ar ?? null })),
+      passages: (passages ?? []).map((x) => ({ no: x.passage_no, label: `${x.ayah_from}–${x.ayah_to}`, title: x.title_short ?? x.title ?? null })),
+      roots: shown.map((r) => {
         const b = filmed.get(r.root);
-        return { root: r.root, n: r.n, first: r.first,
+        return { root: r.root, n: r.n, first: r.first, count_label: `${r.n}×`,
                  episode: b ? { ...card(reg, b), shorts: mine.filter((x) => x.ep.parent_ref === b.ep.id).sort((x, y) => x.ep.no - y.ep.no).map((x) => card(reg, x)) } : null };
       }),
     });
