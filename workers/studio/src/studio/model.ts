@@ -282,16 +282,15 @@ export function channelDoors(reg: Registry, all: EpisodeBundle[]) {
   });
 }
 
-/// A node's page: a domain → its door (tree, views); a channel or the Studio → its children as doors.
+/// A node's page, as sections the apps already draw: a domain → `domain_header` with its door (tree, views — DomainBody);
+/// a channel → `channel_doors` with that channel; the Studio → `channel_doors` with every channel.
 export function nodePage(reg: Registry, all: EpisodeBundle[], id: string) {
   const node = nodeById(reg, id);
   if (!node) return null;
-  if (node.kind === 'domain') return { view: 'VIEW:node', id, kind: node.kind, label: label(reg, node.label_key), door: nodeDoor(reg, all, id) };
-  if (node.kind === 'channel') {
-    const ch = channelDoors(reg, all).find((c) => c.id === id);
-    return { view: 'VIEW:node', id, kind: node.kind, label: label(reg, node.label_key), channel: ch ?? null };
-  }
-  return { view: 'VIEW:node', id, kind: node.kind, label: label(reg, node.label_key), channels: channelDoors(reg, all) };
+  const sec = (key: string, kind: string, data: unknown) => ({ key, kind, label: null, layout: null, data });
+  if (node.kind === 'domain') return { view: 'VIEW:node', id, sections: [sec('header', 'domain_header', nodeDoor(reg, all, id))] };
+  const chans = channelDoors(reg, all);
+  return { view: 'VIEW:node', id, sections: [sec('channels', 'channel_doors', node.kind === 'channel' ? chans.filter((c) => c.id === id) : chans)] };
 }
 
 /// An episode's tabs: the series node's structure may name them; else its workflow's (st_workflow_tab). Each tab says which
@@ -486,7 +485,8 @@ export function episodePage(reg: Registry, b: EpisodeBundle, platform: string, a
       : null,
     slides: b.ep.slides_ref ? { ref: b.ep.slides_ref, url: `com.kmaps.app://doc/${b.ep.slides_ref}` } : null,
     checks,
-    folder: folderOf(reg, b),
+    // the episode's tabs ride with its folder: each tab reads its folders when opened
+    folder: (() => { const f = folderOf(reg, b); return f ? { ...f, tabs: tabsOf(reg, b), code: b.ep.folder_path?.split(' ')[0] ?? null } : null; })(),
     tabs: tabsOf(reg, b),
     takes: b.takes,
     publications: b.publications.map((p) => ({ part: p.part_key, part_label: label(reg, `part.${p.part_key}`), url: p.url, published_at: p.published_at,
