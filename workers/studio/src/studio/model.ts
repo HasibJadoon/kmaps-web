@@ -397,7 +397,12 @@ export function seriesPage(reg: Registry, seriesId: string, all: EpisodeBundle[]
       ...card(reg, b), shorts: eps.filter((x) => x.ep.parent_ref === b.ep.id).sort((x, y) => x.ep.no - y.ep.no).map((x) => card(reg, x)),
     })),
   }));
-  return { view: 'VIEW:series', id: seriesId, sections: fill(sectionsOf(reg, 'VIEW:series', platform), { header: s, arcs }) };
+  // A series of roots (boundary_kind quran_root) is a grid to pick from, not a list to read down (owner 2026-12-01:
+  // "roots as a grid — select script, Long or any Short, and take video"): the episode list goes out as layout `grid`.
+  const grid = reg.series.find((x) => x.id === seriesId)?.boundary_kind === 'quran_root';
+  const sections = fill(sectionsOf(reg, 'VIEW:series', platform), { header: s, arcs })
+    .map((x) => (grid && x.kind === 'episode_list' ? { ...x, layout: 'grid' } : x));
+  return { view: 'VIEW:series', id: seriesId, sections };
 }
 
 /// Recording (the presenter): the episode's scenes from its scene doc, numbered, current + next shown by the app.
