@@ -49,7 +49,7 @@ export function boundaryLabel(ref: string | null | undefined): string | null {
   if (!ref) return null;
   const q = ref.match(/^QR:(\d+):(.+)$/);
   if (q) return q[2] === 'all' ? q[1] : `${q[1]}:${q[2].replace(/^intro:/, 'intro ').replace(/(\d+)-(\d+)$/, (_, a, b) => (a === b ? a : `${a}–${b}`))}`;
-  if (/^(SRC|AR):/.test(ref)) return null;                 // a source (an Arabic video) has no range to show
+  if (/^(SRC|AR|ROOT):/.test(ref)) return null;            // a source (an Arabic video) or a root has no range to show
   return ref.split(':').pop()!.replace(/(\d)-(\d)/g, '$1–$2');
 }
 
@@ -198,6 +198,8 @@ export function seriesTree(reg: Registry, domainKey: string, all: EpisodeBundle[
   return { series: filled.filter((s) => !row(s.id)?.group_ref || !known.has(row(s.id)!.group_ref!)).map(leaf), groups: build(null, 0) };
 }
 
+const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+
 /// The dashboard's doors: each domain with its series, its counts and the episode to pick up next.
 export function domainDoors(reg: Registry, all: EpisodeBundle[]) {
   const stats = seriesStats(reg, all);
@@ -208,7 +210,9 @@ export function domainDoors(reg: Registry, all: EpisodeBundle[]) {
     return { ...domainOf(reg, d.key), path: `studio/domains/${d.key}`, series: mine.length, total: eps.length,
       published: eps.length - open.length, doing: open.length, next: open[0] ? card(reg, open[0]) : null,
       stages: stageFlow(reg, eps), series_list: mine.filter((s) => s.total > 0).map((s) => ({ id: s.id, label: s.label, total: s.total, published: s.published, path: `studio/series/${s.id}` })),
-      views: viewsOf(reg, d.key), tree: seriesTree(reg, d.key, all) };
+      views: viewsOf(reg, d.key), tree: seriesTree(reg, d.key, all),
+      // the door's one line, counted properly (the app shows it as is)
+      summary: [n(mine.filter((s) => s.total > 0).length, 'series', 'series'), n(eps.length, 'episode', 'episodes'), `${eps.length - open.length} published`].join(' · ') };
   });
 }
 
