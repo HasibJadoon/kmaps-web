@@ -164,8 +164,20 @@ export function domainDoors(reg: Registry, all: EpisodeBundle[]) {
     const open = eps.filter((b) => !stagesOf(reg, b).every((x) => x.state === 'done')).sort((a, b) => stageIndex(reg, b) - stageIndex(reg, a) || a.ep.no - b.ep.no);
     return { ...domainOf(reg, d.key), path: `studio/domains/${d.key}`, series: mine.length, total: eps.length,
       published: eps.length - open.length, doing: open.length, next: open[0] ? card(reg, open[0]) : null,
-      stages: stageFlow(reg, eps), series_list: mine.map((s) => ({ id: s.id, label: s.label, total: s.total, published: s.published, path: `studio/series/${s.id}` })) };
+      stages: stageFlow(reg, eps), series_list: mine.map((s) => ({ id: s.id, label: s.label, total: s.total, published: s.published, path: `studio/series/${s.id}` })),
+      views: viewsOf(reg, d.key) };
   });
+}
+
+/// The ways into a domain (owner 2026-12-01: "Qurʾān — Series · Sūras · Roots"): always its series; a sūra view when
+/// any of its series is cut by āyāt; a roots view when one of its series is a roots series. Data, so the app draws tabs.
+export function viewsOf(reg: Registry, key: string) {
+  const mine = reg.series.filter((x) => x.domain_key === key && x.status === 'active');
+  const views: Array<{ key: string; label: string; path: string | null }> = [{ key: 'series', label: label(reg, 'view.series') ?? 'Series', path: null }];
+  if (mine.some((x) => x.boundary_kind === 'quran_range')) views.push({ key: 'surahs', label: label(reg, 'view.surahs') ?? 'Sūras', path: `studio/domains/${key}/surahs` });
+  const roots = mine.find((x) => x.boundary_kind === 'quran_root');
+  if (roots) views.push({ key: 'roots', label: label(reg, 'view.roots') ?? 'Roots', path: `studio/series/${roots.id}/roots` });
+  return views.length > 1 ? views : [];
 }
 
 /// Episodes by the stage they stand in, across workflows: stages that share a key are one step (planned, cut,

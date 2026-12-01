@@ -17,7 +17,7 @@ import { actorRef } from '../../../shared/src/auth';
 import { badRequest, notFound, ok, unauthorized } from '../../../shared/src/response';
 import type { StudioEnv } from '../env';
 import { loadEpisodes, loadRegistry, resolveId } from '../studio/load';
-import { card, domainPage, episodePage, manifest, reactPage, nowPage, pipelinePage, runPage, sceneParams, seriesPage, studyPage } from '../studio/model';
+import { card, label, domainPage, episodePage, manifest, reactPage, nowPage, pipelinePage, runPage, sceneParams, seriesPage, studyPage } from '../studio/model';
 
 const opts = (req: Request) => {
   const sp = new URL(req.url).searchParams;
@@ -55,6 +55,53 @@ export function studioRoutes(router: Router<StudioEnv>) {
     const [reg, eps] = await Promise.all([loadRegistry(env.DB_ST, o.locale), loadEpisodes(env.DB_ST)]);
     if (!reg.domains.some((d) => d.key === key)) return notFound(`domain ${key}`);
     return ok(domainPage(reg, key, eps, o.platform));
+  });
+
+  // A domain by sūra (owner 2026-12-01: "Sūras — check current: each series has 40, later others"): every sūra with how
+  // many episodes stand on it (filming order, 40 first), and for the chosen one its passages, each with the episodes of
+  // every series on its āyāt and a way to its roots. Episodes are placed by their boundary (QR:s:a-b, QR:s:all).
+  router.get('/st/studio/domains/:key/surahs', async (req, env, { key }) => {
+    if (!actorRef(req)) return unauthorized('Authenticated user required');
+    const o = opts(req);
+    const [reg, eps] = await Promise.all([loadRegistry(env.DB_ST, o.locale), loadEpisodes(env.DB_ST)]);
+    if (!reg.domains.some((d) => d.key === key)) return notFound(`domain ${key}`);
+    const mineIds = new Set(reg.series.filter((x) => x.domain_key === key).map((x) => x.id));
+    const range = (r: string | null) => {
+      const m = (r ?? '').match(/^QR:(\d+):(?:(\d+)-(\d+)|all|intro.*)$/);
+      return m ? { s: Number(m[1]), a: m[2] ? Number(m[2]) : 0, b: m[3] ? Number(m[3]) : 9999 } : null;
+    };
+    const placed = eps.filter((b) => b.ep.status === 'active' && b.ep.kind === 'long' && mineIds.has(b.ep.series_ref))
+      .map((b) => ({ b, r: range(b.ep.boundary_ref) })).filter((x) => x.r) as Array<{ b: typeof eps[number]; r: { s: number; a: number; b: number } }>;
+    const count = new Map<number, number>();
+    for (const x of placed) count.set(x.r.s, (count.get(x.r.s) ?? 0) + 1);
+    const sr = await env.QR.fetch('https://km-quran/qr/surahs').catch(() => null);
+    const surahs = sr && sr.ok ? (((await sr.json()) as { data?: Array<{ id: number; name_ar?: string; name_translit?: string; name_en?: string }> }).data ?? []) : [];
+    const rank = (n: number) => (n + 74) % 114;
+    const asked = Number(new URL(req.url).searchParams.get('surah') ?? '') || null;
+    const surah = asked ?? ([...count.keys()].sort((x, y) => rank(x) - rank(y))[0] ?? 40);
+    const name = (n: number) => { const x = surahs.find((y) => y.id === n); return x ? x.name_translit || x.name_en || '' : ''; };
+    type Passage = { passage_no: number; ayah_from: number; ayah_to: number; title: string | null; title_short?: string | null };
+    const pr = await env.QR.fetch(`https://km-quran/qr/study/surahs/${surah}/passages`).catch(() => null);
+    const passages = pr && pr.ok ? (((await pr.json()) as { data?: Passage[] }).data ?? []) : [];
+    const seriesLabel = (id: string) => label(reg, reg.series.find((x) => x.id === id)?.label_key) ?? id;
+    const here = placed.filter((x) => x.r.s === surah);
+    const roots = reg.series.find((x) => x.domain_key === key && x.boundary_kind === 'quran_root');
+    return ok({
+      surah, title: `Sūra ${surah} · ${name(surah)}`,
+      surahs: surahs.slice().sort((x, y) => rank(x.id) - rank(y.id)).map((x) => {
+        const n = count.get(x.id) ?? 0;
+        return { no: x.id, label: `${x.id} · ${name(x.id)}`, ar: x.name_ar ?? null, count: n, count_label: n ? `${n} episode${n === 1 ? '' : 's'}` : '' };
+      }),
+      // episodes on the whole sūra (an introduction, a map of it) come first
+      whole: here.filter((x) => x.r.a === 0).map((x) => ({ ...card(reg, x.b), series_label: seriesLabel(x.b.ep.series_ref) })),
+      passages: passages.map((p) => {
+        const on = here.filter((x) => x.r.a > 0 && x.r.a <= p.ayah_to && x.r.b >= p.ayah_from);
+        return { no: p.passage_no, label: `${surah}:${p.ayah_from}–${p.ayah_to}`, title: p.title_short ?? p.title ?? null,
+                 count_label: on.length ? `${on.length} episode${on.length === 1 ? '' : 's'}` : 'nothing filmed yet',
+                 roots_path: roots ? `studio/series/${roots.id}/roots?surah=${surah}&passage=${p.passage_no}` : null,
+                 episodes: on.map((x) => ({ ...card(reg, x.b), series_label: seriesLabel(x.b.ep.series_ref) })) };
+      }),
+    });
   });
 
   router.get('/st/studio/series/:id', async (req, env, { id }) => {
