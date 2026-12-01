@@ -37,14 +37,19 @@ export function wordRoutes(router: Router<QuranEnv>) {
     const where: string[] = ["root IS NOT NULL", "root <> ''"]; const binds: number[] = [];
     if (surah) { where.push('surah = ?'); binds.push(surah); }
     if (surah && from && to) { where.push('ayah BETWEEN ? AND ?'); binds.push(from, to); }
+    // each root also carries its unique lemmas (owner 2026-12-01: "each root unique lemmas … each root must cover all
+    // lemmas"): `lemmas` across the whole Qurʾān (what its film must cover), `lemmas_here` within the scope asked for
     const { results } = await env.DB_QR.prepare(
-      `SELECT root, COUNT(*) AS n,
-              MIN(((surah + 74) % 114) * 1000000 + ayah * 1000 + word_index) AS k
-         FROM qr_word_occurrence WHERE ${where.join(' AND ')}
-        GROUP BY root ORDER BY k`).bind(...binds).all<{ root: string; n: number; k: number }>();
+      `WITH L AS (SELECT root, COUNT(DISTINCT lemma) AS lm FROM qr_word_occurrence
+                   WHERE root IS NOT NULL AND root <> '' AND lemma IS NOT NULL GROUP BY root)
+       SELECT o.root, COUNT(*) AS n, COUNT(DISTINCT o.lemma) AS here, L.lm AS lemmas,
+              MIN(((o.surah + 74) % 114) * 1000000 + o.ayah * 1000 + o.word_index) AS k
+         FROM qr_word_occurrence o LEFT JOIN L ON L.root = o.root
+        WHERE ${where.map((w) => w.replace(/\b(root|surah|ayah)\b/g, 'o.$1')).join(' AND ')}
+        GROUP BY o.root ORDER BY k`).bind(...binds).all<{ root: string; n: number; here: number; lemmas: number | null; k: number }>();
     const first = (k: number) => { const s = Math.floor(k / 1000000), a = Math.floor((k % 1000000) / 1000); return `${((s + 40 - 1) % 114) + 1}:${a}`; };
     return ok({ surah: surah ?? null, from: from ?? null, to: to ?? null,
-                roots: results.map((r) => ({ root: r.root, n: r.n, first: first(r.k) })) });
+                roots: results.map((r) => ({ root: r.root, n: r.n, lemmas: r.lemmas ?? 0, lemmas_here: r.here, first: first(r.k) })) });
   });
 
   router.get('/qr/words/by-root', async (req, env) => {

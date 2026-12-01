@@ -437,7 +437,7 @@ export function relatedOf(reg: Registry, b: EpisodeBundle, all: EpisodeBundle[])
 /// The roots met in an episode's āyāt, each joined to its root film where there is one (owner 2026-12-01: "passage and
 /// roots" — a root is filmed once and the same video is referenced from every passage it occurs in). `roots` is QR's
 /// /qr/roots/in for the episode's range, in reading order; the roots series' longs are matched by the root itself.
-export function rootsGroup(reg: Registry, roots: Array<{ root: string; n: number }>, all: EpisodeBundle[]) {
+export function rootsGroup(reg: Registry, roots: Array<{ root: string; n: number; lemmas?: number }>, all: EpisodeBundle[]) {
   if (!roots.length) return null;
   const rootSeries = new Set(reg.series.filter((x) => x.boundary_kind === 'quran_root').map((x) => x.id));
   const films = new Map(all.filter((x) => rootSeries.has(x.ep.series_ref) && x.ep.kind === 'long' && x.ep.status === 'active' && x.ep.title_ar)
@@ -452,15 +452,15 @@ export function rootsGroup(reg: Registry, roots: Array<{ root: string; n: number
       const f = films.get(r.root);
       return f
         ? { title: ltrLines(`${r.root} — ${f.ep.title_en} · root ${String(f.ep.no).padStart(2, '0')}`), url: `com.kmaps.app://studio/episode/${f.ep.id}`, local_path: null,
-            root: r.root, count: r.n, no: f.ep.no }
+            root: r.root, count: r.n, lemmas: r.lemmas ?? null, no: f.ep.no }
         : { title: ltrLines(`${r.root} · ${r.n}× · ${label(reg, 'roots.not_filmed') ?? 'not filmed yet'}`), url: null, local_path: null,
-            root: r.root, count: r.n, no: null };
+            root: r.root, count: r.n, lemmas: r.lemmas ?? null, no: null };
     }),
   };
 }
 
 export function episodePage(reg: Registry, b: EpisodeBundle, platform: string, all: EpisodeBundle[] = [],
-                            roots: Array<{ root: string; n: number }> = []) {
+                            roots: Array<{ root: string; n: number; lemmas?: number }> = []) {
   const facts = factsOf(reg, b);
   const c = card(reg, b);
   const wf = reg.series.find((s) => s.id === b.ep.series_ref)?.workflow_ref;
