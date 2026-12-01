@@ -96,8 +96,13 @@ export function watchOf(reg: Registry, b: EpisodeBundle) {
   // the long's cover, not the Short's (whose file carries an S after the code: GHF01S_cover)
   const covers = b.resources.filter((r) => r.group_key === 'thumb' && r.local_path && pic.test(r.local_path)).map((r) => r.local_path as string);
   const cover = covers.find((c) => !/S_(cover|thumb)\./i.test(c)) ?? covers[0] ?? null;
+  // the Short: its own cut (2_SHORT), cover (…S_cover) and link, so a series can play its Shorts as it plays its longs
+  const shortPub = b.publications.find((p) => p.part_key === 'short' && p.url)?.url ?? null;
+  const shortCover = covers.find((c) => /S_(cover|thumb)\./i.test(c)) ?? null;
   return { thumb: youtubeThumb(watch), watch, cover: fullPath(reg, b, cover),
-    cut: fullPath(reg, b, local('delivery', film) ?? local('cut', film) ?? local('short', film)) };
+    cut: fullPath(reg, b, local('delivery', film) ?? local('cut', film) ?? local('short', film)),
+    short_cut: fullPath(reg, b, local('short', film)), short_cover: fullPath(reg, b, shortCover),
+    short_watch: shortPub, short_thumb: youtubeThumb(shortPub) };
 }
 
 /// Arabic letters without their marks and the punctuation around them, to find a word in its line.

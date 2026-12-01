@@ -42,8 +42,11 @@ test('the stage is derived, never stored', () => {
   assert.equal(stageOf(STAGES, ready), 'filmed');
   assert.deepEqual(stageStates(STAGES, ready).map((s) => s.state), ['done', 'done', 'done', 'done', 'current', 'next']);
   assert.equal(stageOf(STAGES, { ...ready, takes: 1, publications: ['long'] }), 'published');
-  // a later stage holding does not skip an earlier one that does not
-  assert.equal(stageOf(STAGES, facts({ publications: ['long'] })), 'planned');
+  // a middle stage holding does not skip an earlier one that does not …
+  assert.equal(stageOf(STAGES, facts({ takes: 1 })), 'planned');
+  // … but a published episode is finished, every step done (owner 2026-12-01: "8 episodes are published already")
+  assert.equal(stageOf(STAGES, facts({ publications: ['long'] })), 'published');
+  assert.ok(stageStates(STAGES, facts({ publications: ['long'] })).every((s) => s.state === 'done'));
 });
 
 test('the room turns a take into D1 rows: one take, one marker per scene shown', async () => {
