@@ -51,6 +51,10 @@ export interface StageState { key: string; state: 'done' | 'current' | 'next' }
 /// Each stage's state, in order: done while their rules hold from the start, then the current one, then next.
 export function stageStates(stages: StageDef[], f: EpisodeFacts): StageState[] {
   const ordered = [...stages].sort((a, b) => a.seq - b.seq);
+  // an episode whose last stage holds (published) is finished: every step counts as done, even one whose file a film
+  // from before that step existed never got (owner 2026-12-01: "8 episodes are published already")
+  const last = ordered[ordered.length - 1];
+  if (last && holds(last.done_rule, f)) return ordered.map((s) => ({ key: s.key, state: 'done' as const }));
   let open = true;
   return ordered.map((s) => {
     if (open && holds(s.done_rule, f)) return { key: s.key, state: 'done' as const };
