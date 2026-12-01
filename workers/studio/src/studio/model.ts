@@ -445,11 +445,16 @@ export function rootsGroup(reg: Registry, roots: Array<{ root: string; n: number
   const filmed = roots.filter((r) => films.has(r.root)).length;
   return {
     key: 'roots', label: `${label(reg, 'group.roots') ?? 'Roots in these āyāt'} · ${filmed} of ${roots.length} filmed`, icon: 'icon.group.roots',
+    // drawn as a grid of root slabs (owner 2026-12-01: "roots also 3D aesthetic grid"): each item carries its own fields —
+    // the root, how often it comes in these āyāt, and its film's number when filmed — so the app needs no text to parse
+    layout: 'roots',
     items: roots.map((r) => {
       const f = films.get(r.root);
       return f
-        ? { title: ltrLines(`${r.root} — ${f.ep.title_en} · root ${String(f.ep.no).padStart(2, '0')}`), url: `com.kmaps.app://studio/episode/${f.ep.id}`, local_path: null }
-        : { title: ltrLines(`${r.root} · ${r.n}× · ${label(reg, 'roots.not_filmed') ?? 'not filmed yet'}`), url: null, local_path: null };
+        ? { title: ltrLines(`${r.root} — ${f.ep.title_en} · root ${String(f.ep.no).padStart(2, '0')}`), url: `com.kmaps.app://studio/episode/${f.ep.id}`, local_path: null,
+            root: r.root, count: r.n, no: f.ep.no }
+        : { title: ltrLines(`${r.root} · ${r.n}× · ${label(reg, 'roots.not_filmed') ?? 'not filmed yet'}`), url: null, local_path: null,
+            root: r.root, count: r.n, no: null };
     }),
   };
 }
