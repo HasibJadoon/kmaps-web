@@ -996,7 +996,7 @@ async function lexiconRootRaw(env: QuranEnv, root: string, refresh: boolean) {
   return {
     asl: deep?.asl ?? null, core: deep?.core ?? null, layers: deep?.layers ?? [], stages: deep?.stages ?? [],
     sections: sectionsOf(K), lex: K.lex,
-    root, letters: root, picture: K.pic(root), count: rows.reduce((t, r) => t + r.n, 0),
+    root, rootUid: uid, letters: root, picture: K.pic(root), count: rows.reduce((t, r) => t + r.n, 0),
     // every word of the root: the Qurʾān's lemmas first (most used first), then the root's other words in AL, once each —
     // each with its form (its derivation, or its verb's form family) and how often the Qurʾān uses it
     lemmas: [...quranWords, ...moreWords.map((w) => ({ id: `AL:${w.id}`, lemma: w.lemma_text, count: 0,

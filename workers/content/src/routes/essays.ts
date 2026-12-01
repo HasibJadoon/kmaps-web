@@ -32,6 +32,40 @@ export function essayRoutes(router: Router<ContentEnv>) {
     }) });
   });
 
+  // A root's presentation (owner, 2026-12-02: the Root Synthesis view "proper, with images and infographics … narrative
+  // nodes … any root content linked here"): its authored narrative nodes (a 'root_presentation' doc, one cm_blocks row a
+  // node: block_type = kind, content_text = its line, attrs_json = how it is shown), its essay, its story deck and the
+  // essay's pictures — all found by the AL root id the docs carry (meta.root_uids). A doc about this one root first.
+  router.get('/cm/roots/:uid/presentation', async (_req, env, params) => {
+    const uid = decodeURIComponent(params.uid ?? '').trim();
+    if (!uid) return ok({ nodes: [], parts: null, essay: null, deck: null, images: [] });
+    const rows = await query<{ doc_id: string; doc_type: string; slug: string; title: string; meta_json: string | null; slides: number; body: string | null }>(env.DB_CM,
+      `SELECT d.doc_id, d.doc_type, d.slug, d.title, d.meta_json,
+              (SELECT COUNT(*) FROM cm_blocks b WHERE b.doc_id = d.doc_id) AS slides,
+              CASE WHEN d.doc_type = 'essay' THEN (SELECT b.content_text FROM cm_blocks b WHERE b.doc_id = d.doc_id AND b.block_type = 'markdown'
+                                                  ORDER BY b.seq_order LIMIT 1) END AS body
+         FROM cm_documents d
+        WHERE d.doc_type IN ('essay', 'deck', 'root_presentation') AND d.publication_state = 'published'
+          AND EXISTS (SELECT 1 FROM json_each(d.meta_json, '$.root_uids') j WHERE j.value = ?)
+        ORDER BY (json_array_length(d.meta_json, '$.root_uids') = 1) DESC, d.updated_at DESC`, [uid]);
+    const pick = (t: string) => rows.find((r) => r.doc_type === t) ?? null;
+    const essay = pick('essay'), deck = pick('deck'), pres = pick('root_presentation');
+    let nodes: unknown[] = [], parts: unknown = null;
+    if (pres) {
+      const blocks = await query<{ block_type: string; content_text: string | null; attrs_json: string }>(env.DB_CM,
+        `SELECT block_type, content_text, attrs_json FROM cm_blocks WHERE doc_id = ? ORDER BY seq_order`, [pres.doc_id]);
+      nodes = blocks.map((b) => {
+        let a: Record<string, unknown> = {};
+        try { a = JSON.parse(b.attrs_json || '{}'); } catch { /* a broken node shows its line only */ }
+        return { ...a, kind: b.block_type, text: b.content_text ?? (a.text as string | undefined) ?? null };
+      });
+      try { parts = (JSON.parse(pres.meta_json ?? '{}') as { parts?: unknown }).parts ?? null; } catch { parts = null; }
+    }
+    const images = [...(essay?.body ?? '').matchAll(/^::image\[(.*)\]\((\S+)\)$/gm)].map((m) => ({ alt: m[1], url: m[2] }));
+    return ok({ nodes, parts, essay: essay ? { slug: essay.slug, title: essay.title } : null,
+                deck: deck ? { slug: deck.slug, title: deck.title, slides: deck.slides } : null, images });
+  });
+
   router.get('/cm/essays/:slug', async (_req, env, params) => {
     const row = await queryOne<{ doc_id: string; slug: string; title: string; title_ar: string | null; meta_json: string | null; body: string | null }>(
       env.DB_CM,

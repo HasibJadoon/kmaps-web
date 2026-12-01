@@ -23,7 +23,7 @@ test("a root's expressions follow its words, grouped by family I → X, all of t
   const xs = [x('أ', 'iii', ['40:35', '40:56']), x('ب', 'i'), x('ج', 'vii'), x('د', 'ii'), x('ه', 'i'), x('و', 'iii')];
   const doc = rootReaderDoc({ root: 'جدل', lemmas: [{ id: 'L1', lemma: 'جِدَال', count: 2 }], expressions: xs }, []);
   const body = doc.body;
-  assert.ok(body.indexOf('{#words}') < body.indexOf('{#expressions}'));
+  assert.ok(body.indexOf('The Family · الأسرة') < body.indexOf('```expressions'), 'the words (part III) come before the expressions (part IV)');
   const groups = JSON.parse(body.split('```expressions\n')[1]!.split('\n```')[0]!);
   assert.deepEqual(groups.map((g: any) => [g.family, g.name, g.items.length]),
     [['i', 'مُجَرَّد', 2], ['ii', 'تَفْعِيل', 1], ['iii', 'مُفَاعَلَة', 2], ['vii', 'اِنْفِعَال', 1]]);
@@ -38,4 +38,45 @@ test('root page: dictionaries as small tiles in a row; the picture not repeated 
   assert.ok(md.includes('::word[الصحاح | ت 393هـ](com.kmaps.app://reader/al/reader/entry/jawhari_sihah/'), 'dictionary is a small tile');
   assert.ok(!md.includes('::door[الصحاح'), 'no big door card for a dictionary');
   assert.equal(md.split('سما الشيء يسمو').length - 1, 1, 'the first-meaning line appears once');
+});
+
+test('root page: six parts with headings; aṣl as a timeline once; dictionaries as tiles; graphics only when data fills them', () => {
+  const src = (book: string) => ({ book, page: 1, source: 'x', root: 'سمو' });
+  const asl = { primary: { ar: 'سما ارتفع', en: 'it rose', source: src('al-Khalīl') },
+                books: [{ ar: 'علو', en: 'height', source: src('Ibn Fāris') }, { ar: 'كل ما علاك', en: 'all above you', source: src('al-Jawharī') }] };
+  const doc = rootReaderDoc({ root: 'سمو', asl, picture: { ar: 'سما ارتفع', en: 'it rose' }, count: 381,
+    lemmas: [{ id: 'A', lemma: 'سَمَاء', count: 310 }, { id: 'B', lemma: 'اسْم', count: 39 }, { id: 'C', lemma: 'مُسَمًّى', count: 21 }] },
+    [{ slug: 'jawhari_sihah', title: 'الصحاح', key: 'سمو', death: 393 }]);
+  const b = doc.body;
+  assert.ok(b.includes('## :eye: The Picture · الصورة {#part-1}'));
+  assert.ok(b.includes('## :square.grid.3x3.fill: The Family · الأسرة'));
+  assert.ok(b.includes('"kind":"timeline"'), 'three aṣl books → a timeline');
+  assert.ok(b.includes('"kind":"hub"'), 'three words with counts → a hub');
+  assert.equal(b.split('سما ارتفع').length - 1, 2, 'the aṣl line once in the timeline, once in its quote — the picture does not repeat it');
+  assert.ok(b.includes('::word[الصحاح | ت 393هـ]'));
+  const thin = rootReaderDoc({ root: 'ابو', lemmas: [{ id: 'A', lemma: 'أَب', count: 1 }] }, []);
+  assert.ok(!thin.body.includes('```graphic'), 'no graphic when the data cannot fill one');
+});
+
+test('root page: an authored presentation is drawn node by node, with its pictures, audio and doors', () => {
+  const pres = {
+    nodes: [
+      { kind: 'lede', part: 'top', text: 'The height that gave us the sky and the name.' },
+      { kind: 'narration', part: 'I', title: 'Listen', audio: { url: '/api/ar/audio/roots/smw/p1.m4a', label: 'Listen · The Picture' } },
+      { kind: 'dictionaries', part: 'I' },
+      { kind: 'ayah', part: 'IV', ayah: { ref: '2:22', ar: 'وَٱلسَّمَآءَ بِنَآءٗ', en: 'and built the sky' } },
+    ],
+    essay: { slug: 'qr-keyterm-essay-smw-root', title: 'The Height' }, deck: { slug: 'qr-keyterm-story-smw-root', title: 'The story of سمو', slides: 19 },
+    images: [{ alt: 'rising', url: '/api/ar/audio/roots/smw/img/a.jpg' }, { alt: 'roof', url: '/api/ar/audio/roots/smw/img/b.jpg' }],
+  } as any;
+  const eps = [{ id: 'EP:bh-roots:0001', no: 1, title: 'Root #1', url: 'com.kmaps.app://episode/EP:bh-roots:0001' }];
+  const b = rootReaderDoc({ root: 'سمو' }, [{ slug: 'jawhari_sihah', title: 'الصحاح', key: 'سمو' }], pres, eps).body;
+  assert.ok(b.startsWith('::image[rising](/api/ar/audio/roots/smw/img/a.jpg)'), 'the hero picture first');
+  assert.ok(b.includes('::door[Slide view | The story of سمو · 19 slides](com.kmaps.app://deck/qr-keyterm-story-smw-root)'));
+  assert.ok(b.includes('::door[The full story | The Height](com.kmaps.app://essay/qr-keyterm-essay-smw-root)'));
+  assert.ok(b.includes('::door[Root Stories #1 | Root #1](com.kmaps.app://episode/EP:bh-roots:0001)'));
+  assert.ok(b.includes('::audio[Listen · The Picture](/api/ar/audio/roots/smw/p1.m4a)'));
+  assert.ok(b.includes('::word[الصحاح](com.kmaps.app://reader/al/reader/entry/jawhari_sihah/'), 'an empty dictionaries node is filled from the books');
+  assert.ok(b.includes('> ﴿وَٱلسَّمَآءَ بِنَآءٗ﴾'));
+  assert.ok(b.indexOf('The Picture · الصورة') < b.indexOf('In the Qurʾān · في القرآن'));
 });

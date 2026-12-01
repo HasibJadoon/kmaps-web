@@ -3,13 +3,13 @@ import type { Router } from '../../../shared/src/router';
 import { ok, notFound } from '../../../shared/src/response';
 import type { QuranEnv } from '../env';
 import { lexiconLemma, lexiconRoot } from './practice-sarf';
-import { lemmaReaderDoc, rootReaderDoc } from '../reader-lexicon';
+import { lemmaReaderDoc, rootReaderDoc, type RootEpisode, type RootPresentation } from '../reader-lexicon';
 
 // The lexicon's root and lemma pages in the app's one reader (owner, 2026-11-18): the same data the Forms & words
 // pages read (/qr/lexicon/root, /qr/lexicon/lemma), written out as reader documents; a root page also names every
 // dictionary that files the root (the AL worker's overview, keyed as each book files it), each a door into its entry.
 /// The reader pages' shape: bump it when what they carry changes.
-const READER_V = '2026-11-18c';
+const READER_V = '2026-12-02a';
 
 export function readerLexiconRoutes(router: Router<QuranEnv>) {
   // the page's shape is part of the cache key, so a new shape is never served from an older answer
@@ -31,7 +31,15 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
     };
     const [page, books] = await Promise.all([lexiconRoot(env, root, false), booksOf()]);
     if (!page) return notFound(`root ${root}`);
-    return ok(rootReaderDoc(page, books));
+    // the root's own reads: its presentation nodes, essay, slides and pictures (CM) and its Root Stories episodes (Studio)
+    const uid = (page as { rootUid?: string }).rootUid;
+    const get = async <T,>(svc: Fetcher | undefined, url: string): Promise<T | null> =>
+      svc ? svc.fetch(url).then(async (r) => (r.ok ? ((await r.json()) as { data: T }).data : null)).catch(() => null) : null;
+    const [pres, eps] = uid ? await Promise.all([
+      get<RootPresentation>(env.CONTENT, `https://cm/cm/roots/${encodeURIComponent(uid)}/presentation`),
+      get<{ episodes: RootEpisode[] }>(env.STUDIO, `https://st/st/roots/${encodeURIComponent(uid)}/episodes`),
+    ]) : [null, null];
+    return ok(rootReaderDoc(page, books, pres, eps?.episodes ?? []));
   }, { browser: 60, edge: 3600 }));
 
   router.get('/qr/reader/lemma/:id', (req, env, params) => cached(shaped(req), async () => {

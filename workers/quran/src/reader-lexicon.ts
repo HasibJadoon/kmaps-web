@@ -11,6 +11,8 @@ export interface ReaderDocument {
 
 type Src = { book: string; page?: number | null; source: string; root: string; block?: string | null };
 type Any = Record<string, any>;
+import { presentationMd, type RootEpisode, type RootPresentation } from './root-presentation';
+export type { RootEpisode, RootPresentation } from './root-presentation';
 
 const strip = (s: unknown): string =>
   typeof s === 'string' ? s.replace(/[‎‏⁦-⁩]/g, '').replace(/\s*\n+\s*/g, ' ').trim() : '';
@@ -72,66 +74,13 @@ function tableMd(t: Any): string[] {
   return out;
 }
 
-/// A root's page: the picture behind it, its first meaning book by book, every dictionary that files it (doors into
-/// the one reader's entries), its family in the Qurʾān with prepositions, how it is used, its arcs, near words,
-/// opposites, and its words (doors to their lemma pages).
-export function rootReaderDoc(page: Any, dictionaries: Array<{ slug: string; title: string; key: string; author?: string | null; death?: number | null }>): ReaderDocument {
-  const md: string[] = [];
-  const asl = page.asl;
-  // the opening picture, unless it only repeats the first meaning quoted just below (the same book line twice)
-  const same = (x?: string) => !!x && !!asl?.primary && [asl.primary.ar, asl.primary.en].some((y: string | undefined) => y && strip(y) === strip(x));
-  if (page.picture?.en && !same(page.picture.en)) md.push(strip(page.picture.en));
-  if (page.picture?.ar && !same(page.picture.ar)) md.push(strip(page.picture.ar));
-
-  if (asl?.primary || asl?.books?.length) {
-    md.push('## :lightbulb: Its first meaning · الأصل {#asl}');
-    if (asl.primary) {
-      md.push(`> ${strip(asl.primary.ar)}\n> *${strip(asl.primary.en)}*\n> **${cites([asl.primary.source])}**`);
-    }
-    for (const b of asl.books ?? []) md.push(`- ${strip(b.ar)} — *${strip(b.en)}*${b.source ? ` — ${cites([b.source])}` : ''}`);
-  }
-
-  if (dictionaries.length) {
-    md.push('## :books.vertical: In every dictionary · المعاجم {#books}');
-    // small tiles, six a row (owner, 2026-12-02: "link to lexicon all in a row, small cards"): the book, and its date
-    for (const d of dictionaries) {
-      md.push(`::word[${d.title}${d.death ? ` | ت ${d.death}هـ` : ''}](com.kmaps.app://reader/al/reader/entry/${encodeURIComponent(d.slug)}/${encodeURIComponent(d.key)})`);
-    }
-  }
-
-  for (const f of page.families ?? []) {
-    if (!f.lines?.length) continue;
-    md.push('## :point.3.connected.trianglepath.dotted: Same root in the Qurʾān · الأسرة {#family}');
-    if (f.gloss) md.push(strip(f.gloss));
-    for (const l of f.lines) {
-      md.push(`### ${l.form ? `Form ${strip(l.form)} · ` : ''}${strip(l.line)}`);
-      md.push(`${strip(l.meaning)}${l.inQuran != null ? ` — ${l.inQuran}× in the Qurʾān` : ''}`);
-      if (l.quote) md.push(`> ${strip(l.quote)}`);
-      md.push(...prepsMd(l.preps ?? []));
-    }
-  }
-  if (page.preps?.length) md.push('## :arrow.triangle.branch: Prepositions · حروف الجر {#preps}', ...prepsMd(page.preps));
-  if (page.constructions?.length) md.push('## :text.word.spacing: How it is used · التراكيب {#uses}', ...constructionsMd(page.constructions));
-
-  const arcs = (page.arcs ?? []).filter((a: Any) => a.steps?.length);
-  if (arcs.length) {
-    md.push('## :arrow.right.circle: How the meaning moves · المسار {#arcs}');
-    for (const a of arcs) {
-      md.push(`### ${strip(a.lemma)}${a.count != null ? ` · ${a.count}×` : ''}`);
-      a.steps.forEach((s: string, i: number) => md.push(`${i + 1}. ${strip(s)}`));
-    }
-  }
-  for (const n of page.nearOverview ?? []) {
-    md.push(`## :circle.grid.cross: Near in meaning · ${strip(n.titleAr ?? n.title)} {#near}`);
-    md.push(['| Word | What it says |', ...(n.members ?? []).map((m: Any) => `| ${strip(m.ar)} | ${strip(m.en)} |`)].join('\n'));
-  }
-  if (page.opposites?.length) md.push('## :arrow.left.arrow.right: Opposites · الأضداد {#opposites}', ...opposites(page.opposites));
-  for (const l of page.layers ?? []) md.push(`- ${strip(l.en ?? l.title ?? '')}${l.ar ? ` — ${strip(l.ar)}` : ''}`);
-  // the words as small tiles, six a row (owner, 2026-11-18): the word, and a tiny caption of its count and form
-  if (page.lemmas?.length) md.push('## :character.book.closed: Its words · الكلمات {#words}', ...page.lemmas.map(lemmaTile));
-  // every expression of the root, after its words; nothing when it has none
-  if (page.expressions?.length) md.push('## :quote.bubble: Its expressions · التعابير {#expressions}', expressionsBlock(page.expressions));
-
+/// A root's page (the Root Synthesis view): head + its presentation in six parts — authored narrative nodes from CM
+/// when the root has them, else the same parts from its mined data (root-presentation.ts) — with doors to its slides,
+/// its full story and its Root Stories episodes.
+export function rootReaderDoc(page: Any, dictionaries: Array<{ slug: string; title: string; key: string; author?: string | null; death?: number | null }>,
+                              pres: RootPresentation | null = null, episodes: RootEpisode[] = []): ReaderDocument {
+  const body = presentationMd(page, dictionaries, pres, episodes,
+                              () => (page.expressions?.length ? expressionsBlock(page.expressions) : null));
   const root = strip(page.root);
   return {
     docId: `QR:ROOT:${root}`,
@@ -141,7 +90,7 @@ export function rootReaderDoc(page: Any, dictionaries: Array<{ slug: string; tit
     badge: page.count != null ? `${page.count}× in the Qurʾān` : null,
     facts: [dictionaries.length ? `${dictionaries.length} dictionaries` : null, page.lemmas?.length ? `${page.lemmas.length} words` : null]
       .filter((x): x is string => !!x),
-    body: md.join('\n\n'),
+    body,
     marks: { ref: `QRROOT:${root}`, domain: 'lexicon' },
   };
 }
