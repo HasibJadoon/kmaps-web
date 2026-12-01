@@ -152,7 +152,7 @@ export function studioRoutes(router: Router<StudioEnv>) {
     const qs = new URLSearchParams();
     if (surah) qs.set('surah', String(surah));
     if (p) { qs.set('from', String(p.ayah_from)); qs.set('to', String(p.ayah_to)); }
-    const inScope = (await qr<{ roots: Array<{ root: string; n: number; first: string }> }>(`/qr/roots/in?${qs}`))?.roots ?? [];
+    const inScope = (await qr<{ roots: Array<{ root: string; n: number; lemmas?: number; first: string }> }>(`/qr/roots/in?${qs}`))?.roots ?? [];
     const mine = eps.filter((b) => b.ep.series_ref === id && b.ep.status === 'active');
     const filmed = new Map(mine.filter((b) => b.ep.kind === 'long' && b.ep.title_ar).map((b) => [b.ep.title_ar!, b]));
     const nameOf = (x?: Surah) => (x ? x.name_translit || x.name_en || '' : '');
@@ -171,7 +171,7 @@ export function studioRoutes(router: Router<StudioEnv>) {
       passages: (passages ?? []).map((x) => ({ no: x.passage_no, label: span(x.ayah_from, x.ayah_to), title: x.title_short ?? x.title ?? null })),
       roots: shown.map((r) => {
         const b = filmed.get(r.root);
-        return { root: r.root, n: r.n, first: r.first, count_label: `${r.n}×`,
+        return { root: r.root, n: r.n, lemmas: r.lemmas ?? null, first: r.first, count_label: `${r.n}×`,
                  episode: b ? { ...card(reg, b), shorts: mine.filter((x) => x.ep.parent_ref === b.ep.id).sort((x, y) => x.ep.no - y.ep.no).map((x) => card(reg, x)) } : null };
       }),
     });
@@ -186,10 +186,10 @@ export function studioRoutes(router: Router<StudioEnv>) {
     if (!b) return notFound(`episode ${id}`);
     // an episode on a range of āyāt lists the roots met in it, each linked to its root film (QR /qr/roots/in)
     const m = (b.ep.boundary_ref ?? '').match(/^QR:(\d+):(\d+)-(\d+)$/);
-    let roots: Array<{ root: string; n: number }> = [];
+    let roots: Array<{ root: string; n: number; lemmas?: number }> = [];
     if (m) {
       const r = await env.QR.fetch(`https://km-quran/qr/roots/in?surah=${m[1]}&from=${m[2]}&to=${m[3]}`).catch(() => null);
-      roots = r && r.ok ? (((await r.json()) as { data?: { roots: Array<{ root: string; n: number }> } }).data?.roots ?? []) : [];
+      roots = r && r.ok ? (((await r.json()) as { data?: { roots: Array<{ root: string; n: number; lemmas?: number }> } }).data?.roots ?? []) : [];
     }
     return ok(episodePage(reg, b, o.platform, eps, roots));
   });
