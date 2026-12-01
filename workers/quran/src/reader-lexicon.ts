@@ -77,10 +77,12 @@ function tableMd(t: Any): string[] {
 /// opposites, and its words (doors to their lemma pages).
 export function rootReaderDoc(page: Any, dictionaries: Array<{ slug: string; title: string; key: string; author?: string | null; death?: number | null }>): ReaderDocument {
   const md: string[] = [];
-  if (page.picture?.en) md.push(strip(page.picture.en));
-  if (page.picture?.ar) md.push(strip(page.picture.ar));
-
   const asl = page.asl;
+  // the opening picture, unless it only repeats the first meaning quoted just below (the same book line twice)
+  const same = (x?: string) => !!x && !!asl?.primary && [asl.primary.ar, asl.primary.en].some((y: string | undefined) => y && strip(y) === strip(x));
+  if (page.picture?.en && !same(page.picture.en)) md.push(strip(page.picture.en));
+  if (page.picture?.ar && !same(page.picture.ar)) md.push(strip(page.picture.ar));
+
   if (asl?.primary || asl?.books?.length) {
     md.push('## :lightbulb: Its first meaning · الأصل {#asl}');
     if (asl.primary) {
@@ -91,8 +93,9 @@ export function rootReaderDoc(page: Any, dictionaries: Array<{ slug: string; tit
 
   if (dictionaries.length) {
     md.push('## :books.vertical: In every dictionary · المعاجم {#books}');
+    // small tiles, six a row (owner, 2026-12-02: "link to lexicon all in a row, small cards"): the book, and its date
     for (const d of dictionaries) {
-      md.push(`::door[${d.title} | ${[d.author, d.death ? `ت ${d.death}هـ` : null].filter(Boolean).join(' · ')}](com.kmaps.app://reader/al/reader/entry/${encodeURIComponent(d.slug)}/${encodeURIComponent(d.key)})`);
+      md.push(`::word[${d.title}${d.death ? ` | ت ${d.death}هـ` : ''}](com.kmaps.app://reader/al/reader/entry/${encodeURIComponent(d.slug)}/${encodeURIComponent(d.key)})`);
     }
   }
 
