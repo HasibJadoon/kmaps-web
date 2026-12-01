@@ -131,3 +131,60 @@ test('fullPath: an indexed file gets its series folder root in front; rooted pat
   assert.equal(fullPath(r, b, 'icloud:a/b.jpg'), 'icloud:a/b.jpg');
   assert.equal(fullPath(r, b, null), null);
 });
+
+// ── the series tree and shared channels (0021) ─────────────────────────────────────────────────────────────
+import { seriesTree, channelOf } from '../src/studio/model';
+
+/// the fixture registry with a tree laid over it: a main-level series, a group, a sub-group with a series, an empty
+/// sub-group, and a series in a group whose only episodes are not active
+function treeReg(): Registry {
+  const r = structuredClone(reg) as Registry;
+  r.groups = [
+    { id: 'G:top', domain_key: 'QR', parent_ref: null, label_key: 'sgroup.top', seq: 1 },
+    { id: 'G:sub', domain_key: 'QR', parent_ref: 'G:top', label_key: 'sgroup.sub', seq: 1 },
+    { id: 'G:empty', domain_key: 'QR', parent_ref: 'G:top', label_key: 'sgroup.empty', seq: 2 },
+    { id: 'G:lonely', domain_key: 'QR', parent_ref: null, label_key: 'sgroup.lonely', seq: 2 },
+  ];
+  r.labels = { ...r.labels, 'sgroup.top': 'Top', 'sgroup.sub': 'Sub', 'sgroup.empty': 'Empty', 'sgroup.lonely': 'Lonely' };
+  r.series = r.series.map((s) => s.id === 'SER:bh-films' ? { ...s, group_ref: 'G:top' }
+    : s.id === 'SER:dz-qr' ? { ...s, group_ref: 'G:sub' }
+    : s.id === 'SER:bh-ita' ? { ...s, group_ref: 'G:lonely' }
+    : { ...s, group_ref: null });
+  return r;
+}
+
+test('the series tree: series at the main level and at any depth; empty branches pruned', () => {
+  const r = treeReg();
+  const fxEps = eps.filter((b) => b.ep.series_ref !== 'SER:bh-ita');          // bh-ita has nothing filmed here
+  const t = seriesTree(r, 'QR', fxEps);
+  assert.deepEqual(t.groups.map((g) => g.label), ['Top']);                     // Lonely pruned: its only series is empty
+  const top = t.groups[0];
+  assert.deepEqual(top.series.map((s) => s.id), ['SER:bh-films']);             // a series on a group
+  assert.deepEqual(top.groups.map((g) => g.label), ['Sub']);                   // Empty sub-group pruned
+  assert.deepEqual(top.groups[0].series.map((s) => s.id), ['SER:dz-qr']);      // a series on a sub-group
+  assert.equal(top.groups[0].depth, 1);
+  assert.ok(t.series.every((s) => s.total > 0));                               // main level: only filled series
+  assert.equal(top.total, top.series[0].total + top.groups[0].total);
+});
+
+test('a series shows once it is filled, at whatever level it hangs', () => {
+  const r = treeReg();
+  const before = seriesTree(r, 'QR', eps.filter((b) => b.ep.series_ref !== 'SER:bh-ita'));
+  assert.ok(!before.groups.some((g) => g.id === 'G:lonely'));
+  const after = seriesTree(r, 'QR', eps);
+  const lonely = after.groups.find((g) => g.id === 'G:lonely');
+  assert.equal(!!lonely, eps.some((b) => b.ep.series_ref === 'SER:bh-ita' && b.ep.status === 'active' && b.ep.kind === 'long'));
+});
+
+test('channels: an episode may take another channel on the same series; null falls back to the series', () => {
+  const b = ep('EP:dz-qr:002');
+  const series = reg.series.find((x) => x.id === b.ep.series_ref)!;
+  assert.equal(channelOf(reg, b)?.id, series.show_ref);
+  const other = reg.shows.find((x) => x.id !== series.show_ref)!;
+  const moved = { ...b, ep: { ...b.ep, show_ref: other.id } };
+  assert.equal(channelOf(reg, moved)?.id, other.id);
+  assert.equal(card(reg, moved).channel?.id, other.id);
+  const page = seriesPage(reg, b.ep.series_ref, [...eps.filter((x) => x.ep.id !== b.ep.id), moved], 'ios', series.show_ref);
+  const listed = JSON.stringify(page);
+  assert.ok(!listed.includes(`"id":"${b.ep.id}"`));                           // filtered out of its series' default channel
+});

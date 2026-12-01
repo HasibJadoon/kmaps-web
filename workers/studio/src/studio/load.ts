@@ -8,7 +8,7 @@ const all = <T>(res: D1Result<unknown>): T[] => (res.results ?? []) as T[];
 
 export async function loadRegistry(db: D1Database, locale = 'en'): Promise<Registry> {
   const q = (sql: string, ...b: unknown[]) => db.prepare(sql).bind(...b);
-  const [labels, tokens, domains, shows, stages, checks, sections, views, series, arcs, meta, layouts] = await db.batch([
+  const [labels, tokens, domains, shows, stages, checks, sections, views, series, arcs, meta, layouts, groups] = await db.batch([
     q(`SELECT key, text FROM st_label WHERE locale = ?`, locale),
     q(`SELECT key, kind, value FROM st_token`),
     q(`SELECT key, label_key, accent_token, motif, seq FROM st_domain WHERE active = 1 ORDER BY seq`),
@@ -21,12 +21,14 @@ export async function loadRegistry(db: D1Database, locale = 'en'): Promise<Regis
     q(`SELECT * FROM st_arc ORDER BY series_ref, seq`),
     q(`SELECT value FROM st_meta WHERE key = 'registry_version'`),
     q(`SELECT * FROM st_folder_layout ORDER BY id`),
+    q(`SELECT id, domain_key, parent_ref, label_key, seq FROM st_series_group ORDER BY domain_key, seq`),
   ]);
   return {
     version: (all<{ value: string }>(meta)[0]?.value) ?? '0',
     labels: Object.fromEntries(all<{ key: string; text: string }>(labels).map((l) => [l.key, l.text])),
     tokens: all(tokens), domains: all(domains), shows: all(shows), stages: all(stages), checks: all(checks),
     sections: all(sections), views: all(views), series: all(series), arcs: all(arcs), layouts: all(layouts),
+    groups: all(groups),
   };
 }
 
