@@ -211,7 +211,7 @@ async function derived(env: ArLinguisticsEnv, root: string, wordsPerRung = 3) {
 // the stages its meaning went through (ar_ling_root_tatawwur).
 
 /** Books the aṣl reads that the arc sources do not name. */
-const ASL_BOOK: Record<string, string> = {
+export const ASL_BOOK: Record<string, string> = {
   ibn_durayd_jamharat_lugha: 'Jamhara', azhari_tahdhib_lugha: 'al-Tahdhīb', ibn_sidah_muhkam: 'al-Muḥkam',
   zamakhshari_asas_balagha: 'al-Asās', ibn_sida_mukhassas: 'al-Mukhaṣṣaṣ',
 };

@@ -34,6 +34,7 @@ import { gramBySurahRoutes } from './routes/gram-by-surah';
 import { registryRoutes } from './routes/registry';
 import { dsRoutes } from './routes/ds';
 import { arcRoutes } from './routes/arcs';
+import { rootPresentRoutes } from './routes/root-present';
 import { sarfRoutes } from './routes/sarf';
 import { softFail } from '../../shared/src/soft-fail';
 
@@ -83,6 +84,7 @@ grammarRoutes(router);
 registryRoutes(router);
 dsRoutes(router);
 arcRoutes(router);
+rootPresentRoutes(router);
 sarfRoutes(router);
 drillSourceRoutes(router);
 drillGrammarRoutes(router);

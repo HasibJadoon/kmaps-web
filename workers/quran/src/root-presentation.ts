@@ -155,9 +155,9 @@ function wordsNodes(page: Any): RootNode[] {
   const hub = { kind: 'hub', termAr: strip(page.root), term: `${page.count ?? ''}× in the Qurʾān`,
                 items: top.map((l) => ({ icon: 'character.book.closed', ar: strip(l.lemma), en: `${l.count}×` })) };
   const inQ = ls.filter((l) => (l.count ?? 0) > 0);
-  const table = inQ.length ? { head: ['word', 'form', 'pattern', 'in the Qurʾān'],
+  const table = inQ.length ? { head: ['word', 'pattern', 'class', 'in the Qurʾān'],
     rows: inQ.slice(0, 8).map((l) => [`[${strip(l.lemma)}](com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)})`,
-                                      strip(l.form) || '—', strip(l.pattern) || '—', `${l.count}×`]) } : null;
+                                      strip(l.wazn ?? l.pattern) || '—', strip(l.cls ?? l.form) || '—', `${l.count}×`]) } : null;
   return [{ kind: 'words', part: 'III', title: `All its words · ${ls.length}`, icon: 'character.book.closed', graphic: fits(hub) ? hub : null, table,
             tiles: ls.map((l) => ({ label: strip(l.lemma), sub: [l.count ? `${l.count}×` : null, strip(l.form) || null].filter(Boolean).join(' · ') || null,
                                     url: `com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)}` })) }];
@@ -181,16 +181,90 @@ function aroundNodes(page: Any): RootNode[] {
   return out;
 }
 
+/// Each word's meanings in the Qurʾān — its nuances, each with how often and where (QR display rows).
+function meaningsNode(page: Any): RootNode | null {
+  const ws = (page.lemmas ?? []).filter((l: Any) => (l.meanings ?? []).length);
+  if (!ws.length) return null;
+  const lines: string[] = [];
+  for (const l of ws) {
+    lines.push(`**[${strip(l.lemma)}](com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)})**${l.count ? ` · ${l.count}×` : ''}`);
+    for (const m of l.meanings) {
+      const ay = (m.ayat ?? []).slice(0, 3).map((r: string) => `[${r}](${quranUrl(r)})`).join(' · ');
+      lines.push(`- ${strip(m.en)}${m.n ? ` — ${m.n}×` : ''}${ay ? ` · ${ay}` : ''}`);
+    }
+  }
+  return { kind: 'meanings', part: 'IV', title: 'Its meanings in the Qurʾān', icon: 'scope', text: lines.join('\n') };
+}
+
+/// The AL layers the registry marks for the root page, each drawn by its registry shape (fully from data: a new
+/// layer with a registry row shows here with no code change). Codes drawn elsewhere on the page are skipped.
+const DRAWN_ELSEWHERE = new Set(['200-LEM']);
+export function presentedNodes(page: Any): RootNode[] {
+  const out: RootNode[] = [];
+  for (const L of (page.present ?? []) as Any[]) {
+    if (DRAWN_ELSEWHERE.has(L.code)) continue;
+    const rows: Any[] = L.rows ?? [];
+    const base = { kind: `layer:${L.code}`, part: (L.part ?? 'II') as PartKey, title: strip(L.title) || null, icon: L.icon ?? null };
+    const t = (x: unknown, n: number) => short(strip(x), n);
+    switch (L.shape) {
+      case 'lede': out.push({ ...base, title: null, text: [t(rows[0]?.en, 200) && `**${t(rows[0]?.en, 200)}**`, t(rows[0]?.ar, 160)].filter(Boolean).join('\n\n') }); break;
+      case 'timeline': {
+        const g = { kind: 'timeline', items: rows.slice(0, 7).map((r, i) => ({ label: [t(r.label, 18), r.count ? `d. ${r.count}` : ''].filter(Boolean).join(' · ') || String(i + 1),
+          icon: r.note === 'primary' ? 'star.fill' : 'book.closed', ar: t(r.ar, 44), en: t(r.en, 64), ...(r.note === 'primary' ? { focus: true } : {}) })) };
+        const p = rows.find((r) => r.note === 'primary') ?? rows[0];
+        out.push({ ...base, title: base.title ? `${base.title} · ${rows.length}` : null, graphic: g,
+                   quotes: p ? [{ ar: p.ar, en: p.en, cite: p.label ?? null, url: p.source ? lexUrl({ source: p.source.slug, root: p.source.root }) : null }] : null });
+        break;
+      }
+      case 'steps': {
+        const items = rows.map((r) => ({ icon: 'arrow.up.right', ar: t(r.ar, 34), en: t(r.en, 54) }));
+        const g = items.length <= 5 ? { kind: 'steps', items } : items.length <= 7 ? { kind: 'timeline', items: items.map((x, i) => ({ ...x, label: String(i + 1) })) } : null;
+        out.push({ ...base, graphic: g, text: g ? null : rows.map((r, i) => `${i + 1}. **${strip(r.en)}**${r.ar ? ` — ${strip(r.ar)}` : ''}`).join('\n') });
+        break;
+      }
+      case 'chevrons':
+        for (const r of rows.slice(0, 2)) {
+          const steps: Any[] = (r.extra?.steps ?? []).slice(0, 5);
+          if (steps.length < 3) continue;
+          out.push({ ...base, title: strip(r.en) || base.title, graphic: { kind: 'chevrons', items: steps.map((x, i) => ({
+            icon: i === steps.length - 1 ? 'flag.checkered' : 'arrow.right.circle', en: t(x.en, 44), ...(x.ar ? { ar: t(x.ar, 30) } : {}) })) } });
+        }
+        break;
+      case 'petals': out.push({ ...base, graphic: { kind: 'petals', items: rows.slice(0, 4).map((r) => ({ icon: 'circle.hexagongrid', en: t(r.en ?? r.label, 32),
+                                ...(r.ar ? { ar: t(r.ar, 30) } : {}), label: t(r.note ?? r.en ?? '', 70) })) } }); break;
+      case 'badges': out.push({ ...base, graphic: { kind: 'badges', items: rows.slice(0, 4).map((r) => ({ icon: 'tag.fill', en: t(r.en, 24), ...(r.ar ? { ar: t(r.ar, 24) } : {}),
+                                points: [t(r.note ?? '', 48)].filter(Boolean), ...(r.label ? { label: t(r.label, 18) } : {}) })) } }); break;
+      case 'table': out.push({ ...base, table: { head: ['', 'what', 'note'], rows: rows.slice(0, 8).map((r) => [t(r.ar ?? r.label, 40), t(r.en ?? r.label, 90), t(r.note ?? r.ref ?? '', 60)]) } }); break;
+      case 'compare': {
+        const o = rows[0];
+        out.push({ ...base, graphic: { kind: 'compare', term: 'vs',
+          left: { label: t(o?.extra?.forEn ?? page.core?.en ?? page.root, 28) || strip(page.root), labelAr: strip(o?.extra?.forAr ?? page.root), items: [{ icon: 'arrow.up', en: t(o?.extra?.forEn ?? '', 40) || strip(page.root) }] },
+          right: { label: t(o?.en, 28), labelAr: strip(o?.ar), items: [{ icon: 'arrow.down', en: t(o?.note ?? o?.en, 40) }] } } });
+        break;
+      }
+      case 'tiles': out.push({ ...base, tiles: rows.map((r) => ({ label: strip(r.ar), sub: strip(r.label) || null, url: `com.kmaps.app://reader/qr/reader/root/${encodeURIComponent(strip(r.ar))}` })) }); break;
+      case 'quotes': out.push({ ...base, quotes: rows.slice(0, 3).map((r) => ({ en: t(r.en, 320), cite: r.source?.book ?? r.label ?? null })) }); break;
+      default: break;
+    }
+  }
+  return out;
+}
+
 /// A root with no authored presentation: the same six parts, from its data.
 export function fallbackNodes(page: Any, books: Book[]): RootNode[] {
   const nodes: RootNode[] = [];
   const pic = page.picture;
   const aslLine = [page.asl?.primary?.ar, page.asl?.primary?.en].map(strip);
   const lede = [pic?.en, pic?.ar].map(strip).filter((x) => x && !aslLine.includes(x));
-  if (page.core?.headline || lede.length) nodes.push({ kind: 'lede', part: 'top', text: [strip(page.core?.headline), ...lede].filter(Boolean).join('\n\n') });
-  nodes.push(...aslNodes(page));
+  const presented = presentedNodes(page);
+  const has = (code: string) => presented.some((n) => n.kind === `layer:${code}`);
+  if (!has('10-DNA') && (page.core?.headline || lede.length)) nodes.push({ kind: 'lede', part: 'top', text: [strip(page.core?.headline), ...lede].filter(Boolean).join('\n\n') });
+  if (!has('12-ASL')) nodes.push(...aslNodes(page));
+  if (!has('16-TAT') && !has('17-ARC')) nodes.push(...growthNodes(page));
+  nodes.push(...presented);
   const dict = dictionariesNode(books); if (dict) nodes.push(dict);
-  nodes.push(...growthNodes(page), ...familyNodes(page), ...wordsNodes(page));
+  nodes.push(...familyNodes(page), ...wordsNodes(page));
+  const mean = meaningsNode(page); if (mean) nodes.push(mean);
   const preps: Any[] = page.preps ?? [];
   if (preps.length) nodes.push({ kind: 'preps', part: 'III', title: 'With prepositions', icon: 'arrow.triangle.branch',
     table: { head: ['use', 'meaning'], rows: preps.slice(0, 8).map((p) => [strip(p.usage ?? p.prep), strip(p.meaning)]) } });
@@ -200,7 +274,7 @@ export function fallbackNodes(page: Any, books: Book[]): RootNode[] {
                  quotes: c.quote ? [{ ar: c.quote, en: c.quoteEn ?? null }] : null });
   }
   if (page.expressions?.length) nodes.push({ kind: 'expressions', part: 'IV', title: 'Its expressions', icon: 'quote.bubble' });
-  nodes.push(...aroundNodes(page));
+  nodes.push(...aroundNodes(page).filter((n) => !(n.kind === 'pair' && has('30-KIN'))));
   return nodes;
 }
 
@@ -215,6 +289,8 @@ function filled(n: RootNode, page: Any, books: Book[]): RootNode[] {
     case 'growth': return keep(growthNodes(page));
     case 'words': return keep(wordsNodes(page));
     case 'grid': { const f = familyNodes(page); return f.length ? keep(f) : [n]; }
+    case 'meanings': { const m = meaningsNode(page); return m ? keep([m]) : []; }
+    case 'layers': return presentedNodes(page).filter((x) => x.part === n.part);
     default: return [n];
   }
 }

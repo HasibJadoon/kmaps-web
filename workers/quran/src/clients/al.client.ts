@@ -119,6 +119,12 @@ export class AlClient {
     return callService(this.fetcher, `/al/root/deep/${encodeURIComponent(root)}`);
   }
 
+  /** A root's layers ready to present (/al/root/present/:root): every layer the registry marks for the root page, by
+   *  part, shape and order, each with its rows in one small shape. */
+  rootPresent(root: string): Promise<{ ok: true; data: { root: string; rootUid: string | null; layers: PresentLayer[] } }> {
+    return callService(this.fetcher, `/al/root/present/${encodeURIComponent(root)}`);
+  }
+
   /** Every expression of a root (التعابير), by its letters — for the root's page. */
   rootExpressions(root: string): Promise<{ ok: true; data: { root: string; expressions: RootExpression[] } }> {
     return callService(this.fetcher, `/al/root/expressions/${encodeURIComponent(root)}`);
@@ -176,3 +182,9 @@ export interface RootExpression {
   sourceSlug: string | null; source: string | null; lemma: string | null; lemmaId: string | null; refs: string[];
   explanation: string | null;
 }
+
+/** One presented layer of a root (AL GET /al/root/present/:root). */
+export type PresentRow = { ar?: string | null; en?: string | null; label?: string | null; note?: string | null; count?: number | null;
+  ref?: string | null; source?: { slug: string; book: string; root: string; page?: string | null } | null; extra?: Record<string, unknown> };
+export type PresentLayer = { code: string; part: string; shape: string; title: string | null; titleAr: string | null; icon: string | null;
+  order: number | null; rows: PresentRow[] };

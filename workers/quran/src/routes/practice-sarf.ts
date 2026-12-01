@@ -1,5 +1,6 @@
 import { query } from '../../../shared/src/db';
 import type { QuranEnv } from '../env';
+import type { PresentLayer } from '../clients/al.client';
 import { createAlClient, type AlSarfSheet, type ResolvedLemma, type RootExpression } from '../clients/al.client';
 import { withCard, shuffle, parseJson, rangeOf, interleave, quranRef, type Drill, type Scope } from './practice-kit';
 import { softFail } from '../../../shared/src/soft-fail';
@@ -941,13 +942,24 @@ async function lexiconRootRaw(env: QuranEnv, root: string, refresh: boolean) {
   if (!uid) return null;
   const gids = rows.map((r) => r.gid_lemma);
   const al = createAlClient(env);
-  const [D, deep, expressions] = await Promise.all([
+  const [D, deep, expressions, present, meaningRows] = await Promise.all([
     core(env, { roots: [root], uidOf: new Map([[root, uid]]), gids, rootOfGid: new Map(gids.map((g) => [g, root])) }, refresh),
     // the root, deeper — AL's: its aṣl by every book, its core, its meaning's layers, its stages
     al ? al.rootDeep(root).then((r) => r.data).catch(() => null) : Promise.resolve(null),
     // every expression of the root (التعابير), all of them
     al ? al.rootExpressions(root).then((r) => r.data.expressions ?? []).catch(() => []) : Promise.resolve([]),
+    // every layer the AL registry marks for the root page, ready to draw (part, shape, order, rows) — fully from data
+    al ? al.rootPresent(root).then((r) => r.data.layers ?? []).catch(() => [] as PresentLayer[]) : Promise.resolve([] as PresentLayer[]),
+    // each word's meanings in the Qurʾān, each with its count and its āyāt (QR's own display rows)
+    query<{ gid_lemma: string; quran_meanings_json: string | null }>(env.DB_QR,
+      `SELECT gid_lemma, quran_meanings_json FROM qr_morph_display_lemma WHERE gid_lemma IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(gids)]).catch(softFail([] as { gid_lemma: string; quran_meanings_json: string | null }[])),
   ]);
+  // a word's wazn and class from AL's 200-LEM layer (by AL lemma id), its meaning nuances from QR
+  const waznOf = new Map((present.find((l) => l.code === '200-LEM')?.rows ?? [])
+    .map((r) => [`AL:${String(r.extra?.lemmaId ?? '')}`, { wazn: r.label ?? null, cls: r.en ?? null, clsAr: r.note ?? null }]));
+  const meaningsOf = new Map(meaningRows.map((m) => [m.gid_lemma, parseJson<Array<{ ar?: string; en?: string; n?: number; ayat?: string[] }>>(m.quran_meanings_json, [])
+    .filter((x) => x.en)]));
   const K = await kitOf(env, D);
   // a word's form: its derivation as AL names it (اسم الفاعل، مصدر، بابُ نَصَرَ …), else its verb's form family, else — for a
   // book's headword AL knows only as a verb or a noun — that (فِعْل / اِسْم)
@@ -956,7 +968,9 @@ async function lexiconRootRaw(env: QuranEnv, root: string, refresh: boolean) {
     ?? (l?.verb_form ? K.name(`GT:form_family:form_${l.verb_form.toLowerCase()}`) : null)
     ?? (l?.pos && POS[l.pos] ? K.name(POS[l.pos]) : null) ?? null;
   const quranWords = rows.map((r) => ({ id: r.gid_lemma, lemma: D.lemmaTextOf(r.gid_lemma) ?? r.lemma ?? '', count: r.n,
-    form: formFor(D.lemmaOf(r.gid_lemma)), pattern: D.formOf(r.gid_lemma)?.pattern ?? null, arc: D.arcOf(r.gid_lemma, null) }));
+    form: formFor(D.lemmaOf(r.gid_lemma)), pattern: D.formOf(r.gid_lemma)?.pattern ?? waznOf.get(r.gid_lemma)?.wazn ?? null, arc: D.arcOf(r.gid_lemma, null),
+    wazn: waznOf.get(r.gid_lemma)?.wazn ?? null, cls: waznOf.get(r.gid_lemma)?.cls ?? null, clsAr: waznOf.get(r.gid_lemma)?.clsAr ?? null,
+    meanings: meaningsOf.get(r.gid_lemma) ?? [] }));
   const seen = new Set([...quranWords.map((q) => q.id.replace(/^AL:/, '')), ...quranWords.map((q) => spelling(q.lemma))]);
   const moreWords = D.wordsOf(root).filter((w) => {
     const k = spelling(w.lemma_text);
@@ -1021,6 +1035,8 @@ async function lexiconRootRaw(env: QuranEnv, root: string, refresh: boolean) {
     // every expression of the root — idioms, phrases, sayings, collocations, the Qurʾān's own — each with its type, book,
     // verses, explanation and verb-form family (AL's ar_ling_root_lemma_tabir, by the root's letters)
     expressions: familyExpressions,
+    // every presented AL layer (the root page draws each by its registry part and shape)
+    present,
   };
 }
 

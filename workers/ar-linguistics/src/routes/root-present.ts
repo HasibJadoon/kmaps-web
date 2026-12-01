@@ -1,0 +1,109 @@
+import type { Router } from '../../../shared/src/router';
+import { ok, badRequest } from '../../../shared/src/response';
+import { query } from '../../../shared/src/db';
+import { cached } from '../../../shared/src/cache';
+import { softFail } from '../../../shared/src/soft-fail';
+import type { ArLinguisticsEnv } from '../env';
+import { ASL_BOOK, SOURCES } from './arcs';
+
+// A root's layers, ready to PRESENT (owner, 2026-12-02: "all from data directly … fully dynamic … best for the long
+// term"): every layer the registry marks for the root page (ar_ling_reg_sub_layer.present_*, migration 0229), in its
+// part and order, each with its rows read from its own table and shaped to one small contract — {ar, en, label, note,
+// count, ref, source} — so the page draws any layer by its registry shape. A layer with no rows for the root is left out.
+// A new layer appears on every root page by its registry row plus one reader below.
+
+type Row = { ar?: string | null; en?: string | null; label?: string | null; note?: string | null; count?: number | null;
+             ref?: string | null; source?: { slug: string; book: string; root: string; page?: string | null } | null; extra?: Record<string, unknown> };
+type Reg = { sub_code: string; present_part: string; present_shape: string; present_title_en: string | null; present_title_ar: string | null;
+             present_icon: string | null; present_order: number | null };
+type Env = ArLinguisticsEnv;
+const book = (slug: string | null) => (slug ? ASL_BOOK[slug] ?? SOURCES[slug]?.short?.replace(/^the /, '') ?? slug : '');
+
+/// One reader per layer: the root's rows of that layer, in the shared shape.
+const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<Row[]>> = {
+  '10-DNA': async (env, root) => (await query<{ headline_en: string | null; headline_ar: string | null; core_en: string | null; core_ar: string | null }>(env.DB_AL,
+    `SELECT headline_en, headline_ar, core_en, core_ar FROM ar_ling_root_dna WHERE root_norm = ?`, [root]).catch(softFail([])))
+    .map((r) => ({ en: r.headline_en ?? r.core_en, ar: r.headline_ar ?? r.core_ar, note: r.core_en })),
+  '12-ASL': async (env, root) => (await query<{ source_slug: string | null; statement_ar: string; statement_en: string | null; page_ref: string | null;
+      death_hijri: number | null; is_primary: number }>(env.DB_AL,
+    `SELECT source_slug, statement_ar, statement_en, page_ref, death_hijri, is_primary FROM ar_ling_root_asl
+      WHERE root_norm = ? AND status = 'active' ORDER BY is_primary DESC, COALESCE(death_hijri, 9999), source_slug`, [root]).catch(softFail([])))
+    .map((r) => ({ ar: r.statement_ar, en: r.statement_en, label: book(r.source_slug), count: r.death_hijri, note: r.is_primary ? 'primary' : null,
+                   source: r.source_slug ? { slug: r.source_slug, book: book(r.source_slug), root, page: r.page_ref } : null })),
+  '16-TAT': async (env, root) => (await query<{ stage_no: number; stage_ar: string; stage_en: string | null; note_en: string | null }>(env.DB_AL,
+    `SELECT stage_no, stage_ar, stage_en, note_en FROM ar_ling_root_tatawwur WHERE root_norm = ? AND status <> 'rejected' ORDER BY stage_no`, [root]).catch(softFail([])))
+    .map((r) => ({ ar: r.stage_ar, en: r.stage_en, label: String(r.stage_no), note: r.note_en })),
+  '17-ARC': async (env, root) => {
+    const arcs = await query<{ id: string; arc_en: string | null; arc_ar: string | null }>(env.DB_AL,
+      `SELECT id, arc_en, arc_ar FROM ar_ling_sense_arc WHERE root_norm = ? AND scope_level = 'root' AND status <> 'rejected' ORDER BY is_primary DESC, id`, [root]).catch(softFail([]));
+    if (!arcs.length) return [];
+    const steps = await query<{ arc_id: string; step_no: number; label_en: string | null; label_ar: string | null }>(env.DB_AL,
+      `SELECT s.arc_id, s.step_no, r.label_en, r.label_ar FROM ar_ling_sense_arc_step s JOIN ar_ling_root_sense r ON r.id = s.sense_id
+        WHERE s.arc_id IN (${arcs.map(() => '?').join(',')}) ORDER BY s.arc_id, s.step_no`, arcs.map((a) => a.id)).catch(softFail([]));
+    return arcs.map((a) => ({ en: a.arc_en, ar: a.arc_ar, extra: { steps: steps.filter((s) => s.arc_id === a.id).map((s) => ({ en: s.label_en, ar: s.label_ar })) } }));
+  },
+  '15-AXIS': async (env, root) => (await query<{ axis_en: string; axis_ar: string | null; weight: number | null; note_en: string | null }>(env.DB_AL,
+    `SELECT axis_en, axis_ar, weight, note_en FROM ar_ling_root_sense_axis WHERE root_norm = ? AND status = 'live' ORDER BY weight DESC, axis_key`, [root]).catch(softFail([])))
+    .map((r) => ({ en: r.axis_en, ar: r.axis_ar, count: r.weight, note: r.note_en })),
+  '32-FIELD': async (env, root) => (await query<{ field_name_en: string | null; field_name_ar: string | null; note_md: string | null; is_primary: number; weight: number | null }>(env.DB_AL,
+    `SELECT f.field_name_en, f.field_name_ar, h.note_md, h.is_primary, h.weight FROM ar_ling_root_haql h LEFT JOIN ar_ling_reg_semantic_field f ON f.id = h.field_id
+      WHERE h.root_norm = ? AND h.status = 'live' ORDER BY h.is_primary DESC, h.weight DESC`, [root]).catch(softFail([])))
+    .map((r) => ({ en: r.field_name_en, ar: r.field_name_ar, note: r.note_md, label: r.is_primary ? 'primary' : null })),
+  '200-LEM': async (env, _root, uid) => (await query<{ lemma_id: string; lemma_text: string; wazn_ar: string | null; class_ar: string | null; class_en: string | null;
+      base_verb: string | null; transitivity: string | null; quote_ar: string | null; source_slug: string | null; is_quran_word: number }>(env.DB_AL,
+    `SELECT w.lemma_id, l.lemma_text, s.wazn_ar, g.name_ar AS class_ar, g.name_en AS class_en, w.base_verb, w.transitivity, w.quote_ar, w.source_slug, l.is_quran_word
+       FROM ar_ling_root_lemma_wazn w JOIN ar_ling_root_lemma l ON l.id = w.lemma_id
+       LEFT JOIN ar_ling_sarf_wazn s ON s.id = w.wazn_id LEFT JOIN ar_ling_gram_term g ON g.id = w.gram_term_ref
+      WHERE l.root_id = ? AND w.status = 'live' ORDER BY l.is_quran_word DESC, l.frequency_quran DESC`, [uid]).catch(softFail([])))
+    .map((r) => ({ ar: r.lemma_text, label: r.wazn_ar, en: r.class_en, note: r.class_ar,
+                   extra: { lemmaId: r.lemma_id, baseVerb: r.base_verb, transitivity: r.transitivity, quote: r.quote_ar, quran: !!r.is_quran_word },
+                   source: r.source_slug ? { slug: r.source_slug, book: book(r.source_slug), root: '' } : null })),
+  '20-GOV': async (env, root) => (await query<{ verb_ar: string; verb_form: string | null; transitivity: string | null; harf: string | null; meaning_en: string | null; qr_ref: string | null }>(env.DB_AL,
+    `SELECT verb_ar, verb_form, transitivity, harf, meaning_en, qr_ref FROM ar_ling_root_lemma_tadiya WHERE root_norm = ? AND status <> 'rejected' ORDER BY sort_order`, [root]).catch(softFail([])))
+    .map((r) => ({ ar: r.verb_ar, label: r.verb_form ? `Form ${r.verb_form}` : null, en: r.meaning_en, note: [r.transitivity, r.harf && r.harf !== '—' ? r.harf : null].filter(Boolean).join(' · '), ref: r.qr_ref })),
+  '24-ILAL': async (env, root) => (await query<{ lemma_text: string | null; rule_name: string | null; rule_description_md: string | null; example_before: string | null; example_after: string | null;
+      surface_before: string | null; surface_after: string | null }>(env.DB_AL,
+    `SELECT l.lemma_text, r.rule_name, r.rule_description_md, r.example_before, r.example_after, a.surface_before, a.surface_after
+       FROM ar_ling_root_lemma_ilal_apply a LEFT JOIN ar_ling_root_lemma_ilal r ON r.id = a.rule_id LEFT JOIN ar_ling_root_lemma l ON l.id = a.lemma_id
+      WHERE a.root_norm = ? AND a.status = 'live' ORDER BY a.lemma_id, a.step_no`, [root]).catch(softFail([])))
+    .map((r) => ({ ar: r.lemma_text, label: r.rule_name, en: r.rule_description_md,
+                   note: (r.surface_before && r.surface_after) ? `${r.surface_before} → ${r.surface_after}` : (r.example_before && r.example_after ? `${r.example_before} → ${r.example_after}` : null) })),
+  '02-VARI': async (env, _root, uid) => (await query<{ variant_text: string; variant_type: string | null; note_md: string | null }>(env.DB_AL,
+    `SELECT variant_text, variant_type, note_md FROM ar_ling_root_lugha WHERE root_id = ? AND COALESCE(variant_type, '') NOT LIKE 'final:%'`, [uid]).catch(softFail([])))
+    .map((r) => ({ ar: r.variant_text, label: r.variant_type, note: r.note_md })),
+  '30-KIN': async (env, root) => (await query<{ antonym_ar: string; antonym_en: string | null; note_en: string | null; for_word_ar: string | null; for_word_en: string | null }>(env.DB_AL,
+    `SELECT antonym_ar, antonym_en, note_en, for_word_ar, for_word_en FROM ar_ling_root_didd WHERE root_norm = ? AND status = 'live' ORDER BY sort_order`, [root]).catch(softFail([])))
+    .map((r) => ({ ar: r.antonym_ar, en: r.antonym_en, note: r.note_en, extra: { forAr: r.for_word_ar, forEn: r.for_word_en } })),
+  '06-TAQL': async (env, _root, uid) => {
+    const g = await query<{ group_key: string }>(env.DB_AL, `SELECT group_key FROM ar_ling_root_taqalib WHERE used_root_id = ? LIMIT 1`, [uid]).catch(softFail([]));
+    if (!g[0]) return [];
+    return (await query<{ permutation: string; is_used: number }>(env.DB_AL,
+      `SELECT permutation, is_used FROM ar_ling_root_taqalib WHERE group_key = ? ORDER BY perm_index`, [g[0].group_key]).catch(softFail([])))
+      .map((r) => ({ ar: r.permutation, label: r.is_used ? 'a root' : 'not used' }));
+  },
+  '52-SCHOL': async (env, root) => (await query<{ title_en: string | null; source_slug: string | null; body_plain: string | null; body_md: string | null }>(env.DB_AL,
+    `SELECT title_en, source_slug, body_plain, body_md FROM ar_ling_root_scholarship WHERE root_norm = ? AND status = 'live'`, [root]).catch(softFail([])))
+    .map((r) => ({ en: (r.body_plain ?? r.body_md ?? '').slice(0, 320), label: r.title_en,
+                   source: r.source_slug ? { slug: r.source_slug, book: book(r.source_slug), root } : null })),
+  '72-MEM': async (env, root) => (await query<{ title_en: string | null; body_en: string | null; lemma_ar: string | null }>(env.DB_AL,
+    `SELECT title_en, body_en, lemma_ar FROM ar_ling_learn_memlet WHERE root_norm = ? AND status = 'live' ORDER BY memlet_key`, [root]).catch(softFail([])))
+    .map((r) => ({ label: r.title_en, en: r.body_en, ar: r.lemma_ar })),
+};
+
+export function rootPresentRoutes(router: Router<ArLinguisticsEnv>) {
+  router.get('/al/root/present/:root', (req, env, params) => cached(req, async () => {
+    const root = decodeURIComponent(params.root ?? '').trim();
+    if (!root) return badRequest('root required');
+    const [reg, ids] = await Promise.all([
+      query<Reg>(env.DB_AL, `SELECT sub_code, present_part, present_shape, present_title_en, present_title_ar, present_icon, present_order
+                               FROM ar_ling_reg_sub_layer WHERE status = 'live' AND present_part IS NOT NULL ORDER BY present_order`).catch(softFail([] as Reg[])),
+      query<{ id: string }>(env.DB_AL, `SELECT id FROM ar_ling_roots WHERE root_text = ? LIMIT 1`, [root]).catch(softFail([] as { id: string }[])),
+    ]);
+    const uid = ids[0]?.id ?? '';
+    const layers = await Promise.all(reg.filter((r) => READERS[r.sub_code]).map(async (r) => ({
+      code: r.sub_code, part: r.present_part, shape: r.present_shape, title: r.present_title_en, titleAr: r.present_title_ar,
+      icon: r.present_icon, order: r.present_order, rows: await READERS[r.sub_code](env, root, uid),
+    })));
+    return ok({ root, rootUid: uid || null, layers: layers.filter((l) => l.rows.length) });
+  }, { browser: 60, edge: 3600 }));
+}

@@ -80,3 +80,22 @@ test('root page: an authored presentation is drawn node by node, with its pictur
   assert.ok(b.includes('> ﴿وَٱلسَّمَآءَ بِنَآءٗ﴾'));
   assert.ok(b.indexOf('The Picture · الصورة') < b.indexOf('In the Qurʾān · في القرآن'));
 });
+
+test('root page: AL layers drawn by their registry part and shape; word wazn and class; meanings with counts and āyāt', () => {
+  const present = [
+    { code: '10-DNA', part: 'top', shape: 'lede', title: 'The root in one line', rows: [{ en: 'The height from which come the sky and the name' }] },
+    { code: '15-AXIS', part: 'II', shape: 'petals', title: 'Directions of meaning', icon: 'arrow.up', rows: [{ en: 'height', ar: 'العلو', note: 'above you' }, { en: 'the name', ar: 'الاسم', note: 'lifts' }] },
+    { code: '24-ILAL', part: 'III', shape: 'table', title: 'Sound changes', icon: 'character.textbox', rows: [{ ar: 'سَمَآء', label: 'قلب', en: 'و → hamza', note: 'سَمَاو → سَمَاء' }] },
+    { code: '06-TAQL', part: 'V', shape: 'tiles', title: 'The letters, shuffled', rows: [{ ar: 'وسم', label: 'a root' }] },
+  ];
+  const lemmas = [{ id: 'AL:1', lemma: 'عَلِيم', count: 163, wazn: 'فَعِيل', cls: 'intensive', meanings: [
+    { en: 'a learned person', n: 11, ayat: ['7:109', '12:55'] }, { en: 'the All-Knowing', n: 152, ayat: ['2:29'] }] }];
+  const b = rootReaderDoc({ root: 'علم', count: 163, present, lemmas }, []).body;
+  assert.ok(b.includes('**The height from which come the sky and the name**'), 'the DNA line is the lede');
+  assert.ok(b.includes('"kind":"petals"') && b.indexOf('"kind":"petals"') < b.indexOf('The Family · الأسرة'), 'axes as petals, in part II');
+  assert.ok(b.includes('| سَمَآء | و → hamza | سَمَاو → سَمَاء |'), 'sound changes as a table in part III');
+  assert.ok(b.includes('::word[وسم | a root](com.kmaps.app://reader/qr/reader/root/'), 'permutations as tiles that open each root');
+  assert.ok(b.includes('| فَعِيل | intensive | 163× |'), 'each word with its wazn and class');
+  assert.ok(b.includes('- a learned person — 11× · [7:109](com.kmaps.app://quran/7/109) · [12:55]'), 'a meaning with its count and āyāt');
+  assert.ok(b.indexOf('Its meanings in the Qurʾān') > b.indexOf('In the Qurʾān · في القرآن'), 'meanings in part IV');
+});
