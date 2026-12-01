@@ -132,48 +132,70 @@ test('fullPath: an indexed file gets its series folder root in front; rooted pat
   assert.equal(fullPath(r, b, null), null);
 });
 
-// ── the series tree and shared channels (0021) ─────────────────────────────────────────────────────────────
-import { seriesTree, channelOf } from '../src/studio/model';
+// ── the Studio tree (0023) and shared channels ─────────────────────────────────────────────────────────────────────
+import { seriesTree, channelOf, nodeTree, nodeDoor, channelDoors, structureOf, tabsOf } from '../src/studio/model';
 
-/// the fixture registry with a tree laid over it: a main-level series, a group, a sub-group with a series, an empty
-/// sub-group, and a series in a group whose only episodes are not active
+/// the fixture registry with a node tree: studio → two channels → QR → groups (one nested, one empty) → series;
+/// SER:dz-qr is under both channels (shared data)
 function treeReg(): Registry {
   const r = structuredClone(reg) as Registry;
-  r.groups = [
-    { id: 'G:top', domain_key: 'QR', parent_ref: null, label_key: 'sgroup.top', seq: 1 },
-    { id: 'G:sub', domain_key: 'QR', parent_ref: 'G:top', label_key: 'sgroup.sub', seq: 1 },
-    { id: 'G:empty', domain_key: 'QR', parent_ref: 'G:top', label_key: 'sgroup.empty', seq: 2 },
-    { id: 'G:lonely', domain_key: 'QR', parent_ref: null, label_key: 'sgroup.lonely', seq: 2 },
+  const burhan = r.shows.find((x) => x.id !== 'SHOW:dozawiya')?.id ?? 'SHOW:burhan';
+  r.nodes = [
+    { id: 'N:s', parent_ref: null, kind: 'studio', ref: null, label_key: null, seq: 0, structure_json: '{}' },
+    { id: 'N:b', parent_ref: 'N:s', kind: 'channel', ref: burhan, label_key: 'show.burhan', seq: 1, structure_json: '{}' },
+    { id: 'N:d', parent_ref: 'N:s', kind: 'channel', ref: 'SHOW:dozawiya', label_key: 'show.dozawiya', seq: 2, structure_json: '{}' },
+    { id: 'N:b:QR', parent_ref: 'N:b', kind: 'domain', ref: 'QR', label_key: 'domain.QR', seq: 1, structure_json: '{"views":["series"],"tabs":[{"key":"x","label_key":"tab.x","kind":"files","folders":["A"]}]}' },
+    { id: 'N:b:QR:top', parent_ref: 'N:b:QR', kind: 'group', ref: null, label_key: 'sgroup.top', seq: 1, structure_json: '{}' },
+    { id: 'N:b:QR:films', parent_ref: 'N:b:QR:top', kind: 'series', ref: 'SER:bh-films', label_key: null, seq: 1, structure_json: '{}' },
+    { id: 'N:b:QR:sub', parent_ref: 'N:b:QR:top', kind: 'group', ref: null, label_key: 'sgroup.sub', seq: 2, structure_json: '{}' },
+    { id: 'N:b:QR:dzqr', parent_ref: 'N:b:QR:sub', kind: 'series', ref: 'SER:dz-qr', label_key: null, seq: 1, structure_json: '{}' },
+    { id: 'N:b:QR:empty', parent_ref: 'N:b:QR:top', kind: 'group', ref: null, label_key: 'sgroup.empty', seq: 3, structure_json: '{}' },
+    { id: 'N:d:QR', parent_ref: 'N:d', kind: 'domain', ref: 'QR', label_key: 'domain.QR', seq: 1, structure_json: '{}' },
+    { id: 'N:d:QR:t', parent_ref: 'N:d:QR', kind: 'group', ref: null, label_key: 'sgroup.top', seq: 1, structure_json: '{}' },
+    { id: 'N:d:QR:dzqr', parent_ref: 'N:d:QR:t', kind: 'series', ref: 'SER:dz-qr', label_key: null, seq: 1, structure_json: '{}' },
   ];
-  r.labels = { ...r.labels, 'sgroup.top': 'Top', 'sgroup.sub': 'Sub', 'sgroup.empty': 'Empty', 'sgroup.lonely': 'Lonely' };
-  r.series = r.series.map((s) => s.id === 'SER:bh-films' ? { ...s, group_ref: 'G:top' }
-    : s.id === 'SER:dz-qr' ? { ...s, group_ref: 'G:sub' }
-    : s.id === 'SER:bh-ita' ? { ...s, group_ref: 'G:lonely' }
-    : { ...s, group_ref: null });
+  r.labels = { ...r.labels, 'sgroup.top': 'Top', 'sgroup.sub': 'Sub', 'sgroup.empty': 'Empty', 'tab.x': 'X' };
   return r;
 }
+const burhanOf = (r: Registry) => r.nodes!.find((x) => x.id === 'N:b')!.ref!;
 
-test('the series tree: series at the main level and at any depth; empty branches pruned', () => {
+test('the node tree: groups at any depth, series on any node, empty branches pruned, one channel at a time', () => {
   const r = treeReg();
-  const fxEps = eps.filter((b) => b.ep.series_ref !== 'SER:bh-ita');          // bh-ita has nothing filmed here
-  const t = seriesTree(r, 'QR', fxEps);
-  assert.deepEqual(t.groups.map((g) => g.label), ['Top']);                     // Lonely pruned: its only series is empty
-  const top = t.groups[0];
-  assert.deepEqual(top.series.map((s) => s.id), ['SER:bh-films']);             // a series on a group
-  assert.deepEqual(top.groups.map((g) => g.label), ['Sub']);                   // Empty sub-group pruned
-  assert.deepEqual(top.groups[0].series.map((s) => s.id), ['SER:dz-qr']);      // a series on a sub-group
-  assert.equal(top.groups[0].depth, 1);
-  assert.ok(t.series.every((s) => s.total > 0));                               // main level: only filled series
-  assert.equal(top.total, top.series[0].total + top.groups[0].total);
+  const t = nodeTree(r, eps, 'N:d:QR');                                        // Do Zāwiya sees its own episodes only
+  assert.deepEqual(t.groups.map((g) => g.label), ['Top']);
+  assert.deepEqual(t.groups[0].series.map((x) => x.id), ['SER:dz-qr']);
+  const dz = eps.filter((b) => b.ep.series_ref === 'SER:dz-qr' && b.ep.kind === 'long' && b.ep.status === 'active' && channelOf(r, b)?.id === 'SHOW:dozawiya').length;
+  assert.equal(t.groups[0].series[0].total, dz);
+  const b = nodeTree(r, eps, 'N:b:QR');                                        // Burhan: the shared series has none of its episodes → pruned
+  assert.ok(!JSON.stringify(b).includes('"Empty"'));
+  assert.ok(b.groups.every((g) => g.series.length || g.groups.length));
 });
 
-test('a series shows once it is filled, at whatever level it hangs', () => {
+test('a series both channels record is a node under each, with each channel\'s episodes; merged once in the domain view', () => {
   const r = treeReg();
-  const before = seriesTree(r, 'QR', eps.filter((b) => b.ep.series_ref !== 'SER:bh-ita'));
-  assert.ok(!before.groups.some((g) => g.id === 'G:lonely'));
-  const after = seriesTree(r, 'QR', eps);
-  const lonely = after.groups.find((g) => g.id === 'G:lonely');
-  assert.equal(!!lonely, eps.some((b) => b.ep.series_ref === 'SER:bh-ita' && b.ep.status === 'active' && b.ep.kind === 'long'));
+  const b = eps.find((x) => x.ep.series_ref === 'SER:dz-qr' && x.ep.kind === 'long')!;
+  const moved = eps.map((x) => (x === b ? { ...x, ep: { ...x.ep, show_ref: burhanOf(r) } } : x));
+  const bt = nodeTree(r, moved, 'N:b:QR');
+  const inBurhan = JSON.stringify(bt).includes('"id":"SER:dz-qr"');
+  assert.ok(inBurhan);                                                          // now Burhan records one of its episodes
+  const merged = seriesTree(r, 'QR', moved);
+  const ids: string[] = [];
+  const walk = (t: { series: Array<{ id: string }>; groups: Array<{ series: Array<{ id: string }>; groups: unknown[] }> }) => { ids.push(...t.series.map((x) => x.id)); (t.groups as never[]).forEach(walk); };
+  walk(merged as never);
+  assert.equal(ids.filter((x) => x === 'SER:dz-qr').length, 1);                 // once, across both channels
+});
+
+test('structure is inherited downwards; tabs come from the node or the workflow; doors carry views with their channel', () => {
+  const r = treeReg();
+  assert.deepEqual(structureOf(r, 'N:b:QR:films').views, ['series']);
+  const film = eps.find((x) => x.ep.series_ref === 'SER:bh-films')!;
+  assert.deepEqual(tabsOf(r, film).map((t) => t.key), ['x']);                   // from the domain node's structure
+  const d = nodeDoor(r, eps, 'N:d:QR')!;
+  assert.equal(d.channel?.id, 'SHOW:dozawiya');
+  assert.ok(d.views.every((v) => !v.path || v.path.includes('channel=')));
+  const home = channelDoors(r, eps);
+  assert.deepEqual(home.map((c) => c.id), ['N:b', 'N:d']);
+  assert.ok(home.every((c) => c.domains.every((x) => !('tree' in x))));        // the home carries counts, not trees
 });
 
 test('channels: an episode may take another channel on the same series; null falls back to the series', () => {
@@ -185,6 +207,5 @@ test('channels: an episode may take another channel on the same series; null fal
   assert.equal(channelOf(reg, moved)?.id, other.id);
   assert.equal(card(reg, moved).channel?.id, other.id);
   const page = seriesPage(reg, b.ep.series_ref, [...eps.filter((x) => x.ep.id !== b.ep.id), moved], 'ios', series.show_ref);
-  const listed = JSON.stringify(page);
-  assert.ok(!listed.includes(`"id":"${b.ep.id}"`));                           // filtered out of its series' default channel
+  assert.ok(!JSON.stringify(page).includes(`"id":"${b.ep.id}"`));
 });
