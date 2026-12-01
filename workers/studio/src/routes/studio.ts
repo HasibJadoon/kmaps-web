@@ -17,7 +17,7 @@ import { actorRef } from '../../../shared/src/auth';
 import { badRequest, notFound, ok, unauthorized } from '../../../shared/src/response';
 import type { StudioEnv } from '../env';
 import { loadEpisodes, loadRegistry, resolveId } from '../studio/load';
-import { domainPage, episodePage, manifest, reactPage, nowPage, pipelinePage, runPage, sceneParams, seriesPage, studyPage } from '../studio/model';
+import { card, domainPage, episodePage, manifest, reactPage, nowPage, pipelinePage, runPage, sceneParams, seriesPage, studyPage } from '../studio/model';
 
 const opts = (req: Request) => {
   const sp = new URL(req.url).searchParams;
@@ -63,6 +63,44 @@ export function studioRoutes(router: Router<StudioEnv>) {
     const [reg, eps] = await Promise.all([loadRegistry(env.DB_ST, o.locale), loadEpisodes(env.DB_ST)]);
     if (!reg.series.some((s) => s.id === id)) return notFound(`series ${id}`);
     return ok(seriesPage(reg, id, eps, o.platform));
+  });
+
+  // A roots series is global — one film per Qurʾānic root; a sūra or a passage is only a view of it (owner 2026-12-01:
+  // "group by sūra — that's just a join, to view all roots of a sūra, and of a passage"). The roots in scope come from
+  // QR (/qr/roots/in, in the reading order from Sūra 40); each is joined to its filmed episode, if there is one, by
+  // the root itself (a long's title_ar), with its Shorts. ?surah=40 adds that sūra's passages, ?passage=N narrows to one.
+  router.get('/st/studio/series/:id/roots', async (req, env, { id }) => {
+    if (!actorRef(req)) return unauthorized('Authenticated user required');
+    const o = opts(req);
+    const sp = new URL(req.url).searchParams;
+    const surah = Number(sp.get('surah') ?? '') || null, pno = Number(sp.get('passage') ?? '') || null;
+    const [reg, eps] = await Promise.all([loadRegistry(env.DB_ST, o.locale), loadEpisodes(env.DB_ST)]);
+    if (!reg.series.some((s) => s.id === id)) return notFound(`series ${id}`);
+    type Passage = { passage_no: number; ayah_from: number; ayah_to: number; title: string | null; title_short?: string | null; name_en: string | null; name_ar: string | null };
+    let passages: Passage[] = [];
+    if (surah && env.QR) {
+      const r = await env.QR.fetch(`https://km-quran/qr/study/surahs/${surah}/passages`).catch(() => null);
+      passages = r && r.ok ? (((await r.json()) as { data?: Passage[] }).data ?? []) : [];
+    }
+    const p = pno ? passages.find((x) => x.passage_no === pno) : undefined;
+    const qs = new URLSearchParams();
+    if (surah) qs.set('surah', String(surah));
+    if (p) { qs.set('from', String(p.ayah_from)); qs.set('to', String(p.ayah_to)); }
+    const rr = env.QR ? await env.QR.fetch(`https://km-quran/qr/roots/in?${qs}`).catch(() => null) : null;
+    const roots = rr && rr.ok ? (((await rr.json()) as { data?: { roots: Array<{ root: string; n: number; first: string }> } }).data?.roots ?? []) : [];
+    const mine = eps.filter((b) => b.ep.series_ref === id && b.ep.status === 'active');
+    const filmed = new Map(mine.filter((b) => b.ep.kind === 'long' && b.ep.title_ar).map((b) => [b.ep.title_ar!, b]));
+    return ok({
+      series: id, surah, passage: p ? p.passage_no : null,
+      surah_name: passages[0] ? { en: passages[0].name_en, ar: passages[0].name_ar } : null,
+      passages: passages.map((x) => ({ no: x.passage_no, from: x.ayah_from, to: x.ayah_to, label: x.title_short ?? x.title ?? `${x.ayah_from}–${x.ayah_to}` })),
+      total: roots.length, filmed: roots.filter((r) => filmed.has(r.root)).length,
+      roots: roots.map((r) => {
+        const b = filmed.get(r.root);
+        return { root: r.root, n: r.n, first: r.first,
+                 episode: b ? { ...card(reg, b), shorts: mine.filter((x) => x.ep.parent_ref === b.ep.id).sort((x, y) => x.ep.no - y.ep.no).map((x) => card(reg, x)) } : null };
+      }),
+    });
   });
 
   router.get('/st/studio/episodes/:id', async (req, env, { id }) => {
