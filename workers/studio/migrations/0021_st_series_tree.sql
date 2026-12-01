@@ -56,3 +56,13 @@ UPDATE st_series SET group_ref = 'GRP:QR:tafsir'    WHERE id IN ('SER:bh-ita', '
 UPDATE st_series SET group_ref = 'GRP:QR:roots'     WHERE id = 'SER:bh-roots';
 UPDATE st_series SET group_ref = 'GRP:AR:reactions' WHERE id = 'SER:ar-react';
 UPDATE st_series SET group_ref = 'GRP:WV:bible'     WHERE id = 'SER:dz-wv';
+
+-- the owner's order inside Sūra series: Ink films, then Understanding 1–114
+UPDATE st_series SET seq = 4 WHERE id = 'SER:bh-films';
+UPDATE st_series SET seq = 5 WHERE id = 'SER:bh-qu';
+
+-- the owner's domain order: Qurʾān, Arabic, Worldview; a root's study doc is filed as 'study'
+UPDATE st_domain SET seq = 1 WHERE key = 'QR';
+UPDATE st_domain SET seq = 2 WHERE key = 'AR';
+UPDATE st_domain SET seq = 3 WHERE key = 'WV';
+INSERT INTO st_label (key, locale, text) VALUES ('group.study', 'en', 'Root study') ON CONFLICT(key, locale) DO UPDATE SET text = excluded.text;

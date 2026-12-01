@@ -24,6 +24,9 @@ const opts = (req: Request) => {
   return { platform: sp.get('platform') ?? 'ios', locale: sp.get('locale') ?? 'en' };
 };
 
+/// an āyah span as people write it: 40:6, not 40:6–6
+const span = (a: number, b: number) => (a === b ? String(a) : `${a}–${b}`);
+
 export function studioRoutes(router: Router<StudioEnv>) {
   router.get('/st/studio', async (req, env) => {
     if (!actorRef(req)) return unauthorized('Authenticated user required');
@@ -96,7 +99,7 @@ export function studioRoutes(router: Router<StudioEnv>) {
       whole: here.filter((x) => x.r.a === 0).map((x) => ({ ...card(reg, x.b), series_label: seriesLabel(x.b.ep.series_ref) })),
       passages: passages.map((p) => {
         const on = here.filter((x) => x.r.a > 0 && x.r.a <= p.ayah_to && x.r.b >= p.ayah_from);
-        return { no: p.passage_no, label: `${surah}:${p.ayah_from}–${p.ayah_to}`, title: p.title_short ?? p.title ?? null,
+        return { no: p.passage_no, label: `${surah}:${span(p.ayah_from, p.ayah_to)}`, title: p.title_short ?? p.title ?? null,
                  count_label: on.length ? `${on.length} episode${on.length === 1 ? '' : 's'}` : 'nothing filmed yet',
                  roots_path: roots ? `studio/series/${roots.id}/roots?surah=${surah}&passage=${p.passage_no}` : null,
                  episodes: on.map((x) => ({ ...card(reg, x.b), series_label: seriesLabel(x.b.ep.series_ref) })) };
@@ -148,13 +151,13 @@ export function studioRoutes(router: Router<StudioEnv>) {
     // every word the screen shows is made here; the app draws it and sends back the scope it was given
     return ok({
       scope: { surah, passage: p ? p.passage_no : null, filmed: onlyFilmed },
-      title: !surah ? 'Every Qurʾānic root' : `Sūra ${surah} · ${nameOf(cur)}${p ? ` · ${surah}:${p.ayah_from}–${p.ayah_to}` : ''}`,
+      title: !surah ? 'Every Qurʾānic root' : `Sūra ${surah} · ${nameOf(cur)}${p ? ` · ${surah}:${span(p.ayah_from, p.ayah_to)}` : ''}`,
       count_label: `${filmedN} of ${inScope.length} filmed`,
       surah_label: cur ? `Sūra ${surah} · ${nameOf(cur)}` : 'By sūra',
       // the sūra menu in the order the series films: 40 first, then 41 → 114, then 1 → 39
       surahs: (surahs ?? []).slice().sort((x, y) => ((x.id + 74) % 114) - ((y.id + 74) % 114))
         .map((x) => ({ no: x.id, label: `${x.id} · ${nameOf(x)}`, ar: x.name_ar ?? null })),
-      passages: (passages ?? []).map((x) => ({ no: x.passage_no, label: `${x.ayah_from}–${x.ayah_to}`, title: x.title_short ?? x.title ?? null })),
+      passages: (passages ?? []).map((x) => ({ no: x.passage_no, label: span(x.ayah_from, x.ayah_to), title: x.title_short ?? x.title ?? null })),
       roots: shown.map((r) => {
         const b = filmed.get(r.root);
         return { root: r.root, n: r.n, first: r.first, count_label: `${r.n}×`,
@@ -223,7 +226,8 @@ export function studioRoutes(router: Router<StudioEnv>) {
     const [reg, eps] = await Promise.all([loadRegistry(env.DB_ST, o.locale), loadEpisodes(env.DB_ST, eid)]);
     const b = eps[0];
     if (!b) return notFound(`episode ${id}`);
-    const slugs = b.resources.filter((r) => r.group_key === 'tafsir' && r.url?.startsWith('com.kmaps.app://essay/'))
+    // a passage's tafsīr scripts, or a root's study doc (group `study`) — both essays, read the same way
+    const slugs = b.resources.filter((r) => (r.group_key === 'tafsir' || r.group_key === 'study') && r.url?.startsWith('com.kmaps.app://essay/'))
       .sort((x, y) => x.seq - y.seq).map((r) => ({ slug: r.url!.slice('com.kmaps.app://essay/'.length), title: r.label_override ?? '' }));
     const docs = env.CONTENT ? (await Promise.all(slugs.map(async (s) => {
       const r = await env.CONTENT!.fetch(new Request(`https://content/cm/essays/${encodeURIComponent(s.slug)}`, { headers: req.headers }));
