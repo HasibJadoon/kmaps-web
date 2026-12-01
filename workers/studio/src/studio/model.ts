@@ -169,33 +169,141 @@ type TreeSeries = { id: string; label: string | null; subtitle: string | null; t
                     channels: Array<{ id: string; label: string | null }> };
 type TreeGroup = { id: string; label: string | null; depth: number; total: number; series: TreeSeries[]; groups: TreeGroup[] };
 
-/// A domain's series as a TREE (owner 2026-12-01: "new series can be added to any level — sub level or main level"):
-/// groups hold groups and series, a series hangs on any node (group_ref NULL = straight under the domain). Branches with
-/// nothing filmed are pruned — a series shows once it has an episode, a group once anything under it does ("only show
-/// when filled"). Order is each group's seq, then each series' seq.
-export function seriesTree(reg: Registry, domainKey: string, all: EpisodeBundle[]) {
-  const stats = seriesStats(reg, all).filter((s) => s.domain.key === domainKey);
-  const row = (id: string) => reg.series.find((x) => x.id === id);
-  const leaf = (s: typeof stats[number]): TreeSeries => {
-    const eps = all.filter((b) => b.ep.series_ref === s.id && b.ep.status === 'active' && b.ep.kind === 'long');
-    const ch = new Map<string, { id: string; label: string | null }>();
-    for (const b of eps) { const c = channelOf(reg, b); if (c) ch.set(c.id, c); }
-    return { id: s.id, label: s.label, subtitle: label(reg, row(s.id)?.subtitle_key) ?? null, total: s.total, published: s.published,
-             path: `studio/series/${s.id}`, channels: [...ch.values()] };
+// ── the Studio as one recursive tree of nodes (0023) ─────────────────────────────────────────────────────────────────
+// Owner 2026-12-01: "Studio → 2 channels → 3 domains each … easy is node base recursive, with a JSON column for structure".
+// st_node: studio → channel → domain → groups to any depth → series. A node's structure_json is inherited downwards; a
+// series both channels record is a node under each. Branches with nothing filmed are pruned ("only show when filled").
+
+type NodeRow = NonNullable<Registry['nodes']>[number];
+const kids = (reg: Registry, id: string | null) => (reg.nodes ?? []).filter((x) => x.parent_ref === id).sort((a, b) => a.seq - b.seq);
+const nodeById = (reg: Registry, id: string) => (reg.nodes ?? []).find((x) => x.id === id);
+
+/// the channel a node stands under (its nearest channel ancestor's SHOW:…), or null above the channels
+export function channelOfNode(reg: Registry, id: string): string | null {
+  for (let x = nodeById(reg, id); x; x = x.parent_ref ? nodeById(reg, x.parent_ref) : undefined) if (x.kind === 'channel') return x.ref;
+  return null;
+}
+/// a node's structure with everything above it folded in (the nearer node wins)
+export function structureOf(reg: Registry, id: string): Record<string, unknown> {
+  const chain: NodeRow[] = [];
+  for (let x = nodeById(reg, id); x; x = x.parent_ref ? nodeById(reg, x.parent_ref) : undefined) chain.unshift(x);
+  return chain.reduce((acc, x) => ({ ...acc, ...parse<Record<string, unknown>>(x.structure_json, {}) }), {} as Record<string, unknown>);
+}
+
+/// a series' long episodes, as one channel sees them (all channels when channel is null)
+const seriesEps = (reg: Registry, all: EpisodeBundle[], sid: string, channel: string | null) =>
+  all.filter((b) => b.ep.series_ref === sid && b.ep.status === 'active' && b.ep.kind === 'long' && (!channel || channelOf(reg, b)?.id === channel));
+
+function leafOf(reg: Registry, all: EpisodeBundle[], sid: string, channel: string | null): TreeSeries | null {
+  const row = reg.series.find((x) => x.id === sid);
+  if (!row || row.status !== 'active') return null;
+  const eps = seriesEps(reg, all, sid, channel);
+  if (!eps.length) return null;
+  const ch = new Map<string, { id: string; label: string | null }>();
+  for (const b of eps) { const c = channelOf(reg, b); if (c) ch.set(c.id, c); }
+  return { id: sid, label: label(reg, row.label_key), subtitle: label(reg, row.subtitle_key) ?? null, total: eps.length,
+           published: eps.filter((b) => stagesOf(reg, b).every((x) => x.state === 'done')).length,
+           path: `studio/series/${sid}${channel ? `?channel=${encodeURIComponent(channel)}` : ''}`, channels: [...ch.values()] };
+}
+
+/// a node's children as the tree the apps draw (series straight under it, then groups to any depth), pruned, for a channel
+export function nodeTree(reg: Registry, all: EpisodeBundle[], id: string, channel: string | null = channelOfNode(reg, id)) {
+  const build = (parent: string, depth: number): { series: TreeSeries[]; groups: TreeGroup[] } => {
+    const series: TreeSeries[] = []; const groups: TreeGroup[] = [];
+    for (const k of kids(reg, parent)) {
+      if (k.kind === 'series' && k.ref) { const l = leafOf(reg, all, k.ref, channel); if (l) series.push(l); }
+      else if (k.kind === 'group') {
+        const sub = build(k.id, depth + 1);
+        if (sub.series.length || sub.groups.length) groups.push({ id: k.id, label: label(reg, k.label_key), depth, series: sub.series, groups: sub.groups,
+          total: sub.series.reduce((n, x) => n + x.total, 0) + sub.groups.reduce((n, x) => n + x.total, 0) });
+      }
+    }
+    return { series, groups };
   };
-  const filled = stats.filter((s) => s.total > 0);
-  const groups = (reg.groups ?? []).filter((g) => g.domain_key === domainKey);
-  const build = (parent: string | null, depth: number): TreeGroup[] => groups
-    .filter((g) => g.parent_ref === parent).sort((a, b) => a.seq - b.seq)
-    .map((g) => {
-      const series = filled.filter((s) => row(s.id)?.group_ref === g.id).map(leaf);
-      const kids = build(g.id, depth + 1);
-      return { id: g.id, label: label(reg, g.label_key), depth, series, groups: kids,
-               total: series.reduce((n, s) => n + s.total, 0) + kids.reduce((n, k) => n + k.total, 0) };
-    })
-    .filter((g) => g.series.length > 0 || g.groups.length > 0);
-  const known = new Set(groups.map((g) => g.id));
-  return { series: filled.filter((s) => !row(s.id)?.group_ref || !known.has(row(s.id)!.group_ref!)).map(leaf), groups: build(null, 0) };
+  return build(id, 0);
+}
+
+/// A domain's series as a tree across both channels (the domain-first pages): each channel's domain node, merged — a group
+/// by its label, a series by its id (a series both channels record shows once, with all its episodes).
+export function seriesTree(reg: Registry, domainKey: string, all: EpisodeBundle[]) {
+  const doms = (reg.nodes ?? []).filter((x) => x.kind === 'domain' && x.ref === domainKey);
+  const seen = new Set<string>();                    // a series filed differently by each channel still shows once
+  const merge = (trees: Array<{ series: TreeSeries[]; groups: TreeGroup[] }>, depth = 0): { series: TreeSeries[]; groups: TreeGroup[] } => {
+    const series = new Map<string, TreeSeries>();
+    const byLabel = new Map<string, TreeGroup[]>();
+    for (const t of trees) {
+      for (const x of t.series) if (!seen.has(x.id)) { seen.add(x.id); series.set(x.id, leafOf(reg, all, x.id, null)!); }
+      for (const g of t.groups) byLabel.set(g.label ?? g.id, [...(byLabel.get(g.label ?? g.id) ?? []), g]);
+    }
+    const groups = [...byLabel.values()].map((gs) => {
+      const sub = merge(gs.map((g) => ({ series: g.series, groups: g.groups })), depth + 1);
+      return { id: gs[0].id, label: gs[0].label, depth, series: sub.series, groups: sub.groups,
+               total: sub.series.reduce((n, x) => n + x.total, 0) + sub.groups.reduce((n, x) => n + x.total, 0) };
+    }).filter((g) => g.series.length || g.groups.length);
+    return { series: [...series.values()].filter(Boolean), groups };
+  };
+  return merge(doms.map((d) => nodeTree(reg, all, d.id, channelOfNode(reg, d.id))));
+}
+
+/// A domain node as a door — the same shape as the domain-first doors, so the apps' DomainBody draws it unchanged:
+/// counts, the views (with this channel), the tree under it, its one line.
+export function nodeDoor(reg: Registry, all: EpisodeBundle[], id: string) {
+  const node = nodeById(reg, id);
+  if (!node || node.kind !== 'domain' || !node.ref) return null;
+  const channel = channelOfNode(reg, id);
+  const tree = nodeTree(reg, all, id, channel);
+  const flat: TreeSeries[] = [];
+  const walk = (t: { series: TreeSeries[]; groups: TreeGroup[] }) => { flat.push(...t.series); t.groups.forEach(walk); };
+  walk(tree);
+  const ids = new Set(flat.map((x) => x.id));
+  const eps = all.filter((b) => ids.has(b.ep.series_ref) && b.ep.status === 'active' && b.ep.kind === 'long' && (!channel || channelOf(reg, b)?.id === channel));
+  const open = eps.filter((b) => !stagesOf(reg, b).every((x) => x.state === 'done'));
+  const q = channel ? `?channel=${encodeURIComponent(channel)}` : '';
+  const sh = channel ? reg.shows.find((x) => x.id === channel) : undefined;
+  return { ...domainOf(reg, node.ref), node: id, path: `studio/nodes/${id}`,
+    channel: sh ? { id: sh.id, label: label(reg, sh.label_key) } : null,
+    series: ids.size, total: eps.length, published: eps.length - open.length, doing: open.length,
+    next: null, stages: stageFlow(reg, eps), series_list: flat.map((x) => ({ id: x.id, label: x.label, total: x.total, published: x.published, path: x.path })),
+    views: viewsOf(reg, node.ref).map((v) => ({ ...v, path: v.path ? `${v.path}${v.path.includes('?') ? '&' : '?'}${q.slice(1)}`.replace(/[?&]$/, '') : null })),
+    tree, structure: structureOf(reg, id),
+    summary: [n(ids.size, 'series', 'series'), n(eps.length, 'episode', 'episodes'), `${eps.length - open.length} published`].join(' · ') };
+}
+
+/// The home: each channel with its domains (counts only — a domain's tree loads when it is opened).
+export function channelDoors(reg: Registry, all: EpisodeBundle[]) {
+  const root = (reg.nodes ?? []).find((x) => x.kind === 'studio');
+  if (!root) return [];
+  return kids(reg, root.id).filter((c) => c.kind === 'channel').map((c) => {
+    const doms = kids(reg, c.id).filter((d) => d.kind === 'domain').map((d) => nodeDoor(reg, all, d.id)!).filter(Boolean)
+      .map(({ tree: _t, series_list: _s, stages: _f, ...door }) => door);
+    const total = doms.reduce((k, d) => k + d.total, 0), published = doms.reduce((k, d) => k + d.published, 0);
+    return { id: c.id, show: c.ref, label: label(reg, c.label_key), path: `studio/nodes/${c.id}`, domains: doms, total, published,
+             summary: [n(doms.reduce((k, d) => k + d.series, 0), 'series', 'series'), n(total, 'episode', 'episodes'), `${published} published`].join(' · ') };
+  });
+}
+
+/// A node's page: a domain → its door (tree, views); a channel or the Studio → its children as doors.
+export function nodePage(reg: Registry, all: EpisodeBundle[], id: string) {
+  const node = nodeById(reg, id);
+  if (!node) return null;
+  if (node.kind === 'domain') return { view: 'VIEW:node', id, kind: node.kind, label: label(reg, node.label_key), door: nodeDoor(reg, all, id) };
+  if (node.kind === 'channel') {
+    const ch = channelDoors(reg, all).find((c) => c.id === id);
+    return { view: 'VIEW:node', id, kind: node.kind, label: label(reg, node.label_key), channel: ch ?? null };
+  }
+  return { view: 'VIEW:node', id, kind: node.kind, label: label(reg, node.label_key), channels: channelDoors(reg, all) };
+}
+
+/// An episode's tabs: the series node's structure may name them; else its workflow's (st_workflow_tab). Each tab says which
+/// folders of the episode's iCloud folder it reads — the apps read them only when the tab is opened.
+export function tabsOf(reg: Registry, b: EpisodeBundle) {
+  const node = (reg.nodes ?? []).find((x) => x.kind === 'series' && x.ref === b.ep.series_ref && channelOfNode(reg, x.id) === channelOf(reg, b)?.id)
+    ?? (reg.nodes ?? []).find((x) => x.kind === 'series' && x.ref === b.ep.series_ref);
+  const custom = node ? (structureOf(reg, node.id).tabs as Array<{ key: string; label_key: string; kind: string; folders: string[] }> | undefined) : undefined;
+  if (custom?.length) return custom.map((t) => ({ key: t.key, label: label(reg, t.label_key), kind: t.kind, folders: t.folders }));
+  const wf = reg.series.find((x) => x.id === b.ep.series_ref)?.workflow_ref;
+  return (reg.tabs ?? []).filter((t) => t.workflow_ref === wf).sort((a, c) => a.seq - c.seq)
+    .map((t) => ({ key: t.key, label: label(reg, t.label_key), kind: t.kind, folders: parse<string[]>(t.folders_json, []) }));
 }
 
 const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
@@ -379,6 +487,7 @@ export function episodePage(reg: Registry, b: EpisodeBundle, platform: string, a
     slides: b.ep.slides_ref ? { ref: b.ep.slides_ref, url: `com.kmaps.app://doc/${b.ep.slides_ref}` } : null,
     checks,
     folder: folderOf(reg, b),
+    tabs: tabsOf(reg, b),
     takes: b.takes,
     publications: b.publications.map((p) => ({ part: p.part_key, part_label: label(reg, `part.${p.part_key}`), url: p.url, published_at: p.published_at,
       chapters: parse(p.chapters_json, []) })),
@@ -407,6 +516,7 @@ export function nowPage(reg: Registry, all: EpisodeBundle[], platform: string) {
   const pubAll = live.length - unfinished.length;
   const data = { next: next ? card(reg, next) : null, doing: doing.map((b) => card(reg, b)), published: published.map((b) => card(reg, b)),
     domains: domainDoors(reg, all),
+    channels: channelDoors(reg, all),
     flow: stageFlow(reg, live),
     totals: [
       { key: 'series', label: label(reg, 'total.series'), value: reg.series.filter((s) => s.status === 'active').length },
@@ -453,7 +563,11 @@ export function folderOf(reg: Registry, b: EpisodeBundle) {
   const base = `${lay.root_path}/${b.ep.folder_path}`;
   const subs = parse<string[]>(lay.subfolders_json, []);
   const files = b.resources.filter((r) => r.local_path);
-  return { root: lay.root_path, path: base, subfolders: subs.map((name) => ({
+  const wf = reg.series.find((x) => x.id === b.ep.series_ref)?.workflow_ref;
+  return { root: lay.root_path, path: base, rules: parse<Record<string, string>>(lay.asset_rules_json, {}),
+    // the pipeline's steps with the folder each one watches (0022) — the apps show progress the same way the folder holds it
+    steps: reg.stages.filter((x) => x.workflow_ref === wf).sort((x, y) => x.seq - y.seq).map((x) => ({ key: x.key, label: label(reg, x.label_key), folder: x.folder ?? null })),
+    subfolders: subs.map((name) => ({
     name, path: `${base}/${name}`,
     files: files.filter((f) => (f.local_path ?? '').includes(`/${name}/`)).map((f) => ({ title: ltrLines(f.label_override ?? (f.local_path ?? '').split('/').pop() ?? ''), local_path: fullPath(reg, b, f.local_path) })),
   })) };

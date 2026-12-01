@@ -17,7 +17,7 @@ import { actorRef } from '../../../shared/src/auth';
 import { badRequest, notFound, ok, unauthorized } from '../../../shared/src/response';
 import type { StudioEnv } from '../env';
 import { loadEpisodes, loadRegistry, resolveId } from '../studio/load';
-import { card, label, domainPage, episodePage, manifest, reactPage, nowPage, pipelinePage, runPage, sceneParams, seriesPage, studyPage } from '../studio/model';
+import { card, label, channelOf, nodePage, domainPage, episodePage, manifest, reactPage, nowPage, pipelinePage, runPage, sceneParams, seriesPage, studyPage } from '../studio/model';
 
 const opts = (req: Request) => {
   const sp = new URL(req.url).searchParams;
@@ -73,7 +73,9 @@ export function studioRoutes(router: Router<StudioEnv>) {
       const m = (r ?? '').match(/^QR:(\d+):(?:(\d+)-(\d+)|all|intro.*)$/);
       return m ? { s: Number(m[1]), a: m[2] ? Number(m[2]) : 0, b: m[3] ? Number(m[3]) : 9999 } : null;
     };
-    const placed = eps.filter((b) => b.ep.status === 'active' && b.ep.kind === 'long' && mineIds.has(b.ep.series_ref))
+    // ?channel=SHOW:… — one channel's episodes on each sūra (the channel → domain → Sūras view)
+    const chan = new URL(req.url).searchParams.get('channel');
+    const placed = eps.filter((b) => b.ep.status === 'active' && b.ep.kind === 'long' && mineIds.has(b.ep.series_ref) && (!chan || channelOf(reg, b)?.id === chan))
       .map((b) => ({ b, r: range(b.ep.boundary_ref) })).filter((x) => x.r) as Array<{ b: typeof eps[number]; r: { s: number; a: number; b: number } }>;
     const count = new Map<number, number>();
     for (const x of placed) count.set(x.r.s, (count.get(x.r.s) ?? 0) + 1);
@@ -105,6 +107,15 @@ export function studioRoutes(router: Router<StudioEnv>) {
                  episodes: on.map((x) => ({ ...card(reg, x.b), series_label: seriesLabel(x.b.ep.series_ref) })) };
       }),
     });
+  });
+
+  // a node of the Studio tree (0023): the Studio, a channel (its domains) or a domain (its tree and views)
+  router.get('/st/studio/nodes/:id', async (req, env, { id }) => {
+    if (!actorRef(req)) return unauthorized('Authenticated user required');
+    const o = opts(req);
+    const [reg, eps] = await Promise.all([loadRegistry(env.DB_ST, o.locale), loadEpisodes(env.DB_ST)]);
+    const page = nodePage(reg, eps, decodeURIComponent(id));
+    return page ? ok(page) : notFound(`node ${id}`);
   });
 
   router.get('/st/studio/series/:id', async (req, env, { id }) => {

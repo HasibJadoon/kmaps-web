@@ -6,13 +6,17 @@ export interface Registry {
   tokens: Array<{ key: string; kind: string; value: string }>;
   domains: Array<{ key: string; label_key: string; accent_token: string | null; motif: string | null; seq: number }>;
   shows: Array<{ id: string; label_key: string; art_ref: string | null; seq: number }>;
-  stages: Array<{ workflow_ref: string; key: string; seq: number; label_key: string; icon_token: string | null; tone_token: string | null; done_rule_json: string; shows_json: string }>;
+  stages: Array<{ workflow_ref: string; key: string; seq: number; label_key: string; icon_token: string | null; tone_token: string | null; done_rule_json: string; shows_json: string; folder?: string | null }>;
   checks: Array<{ workflow_ref: string; stage_key: string; key: string; seq: number; label_key: string }>;
   sections: Array<{ view_ref: string; key: string; seq: number; kind: string; label_key: string | null; bind: string | null; when_rule_json: string; platforms: string; layout: string | null }>;
   views: Array<{ id: string; label_key: string }>;
   series: Array<{ id: string; show_ref: string; domain_key: string; label_key: string; subtitle_key: string | null; workflow_ref: string; boundary_kind: string; manager_ref: string | null; cover_ref: string | null; seq: number; status: string; group_ref?: string | null }>;
   /** The series tree's groups (0021): a group holds groups and series; parent_ref NULL = a top group of its domain. */
   groups?: Array<{ id: string; domain_key: string; parent_ref: string | null; label_key: string; seq: number }>;
+  /** The Studio as one recursive tree (0023): studio → channel → domain → groups → series; structure inherited downwards. */
+  nodes?: Array<{ id: string; parent_ref: string | null; kind: string; ref: string | null; label_key: string | null; seq: number; structure_json: string }>;
+  /** An episode's tabs per workflow (0022), each with the folders it reads. */
+  tabs?: Array<{ workflow_ref: string; key: string; seq: number; label_key: string; kind: string; folders_json: string }>;
   arcs: Array<{ series_ref: string; key: string; label_key: string; seq: number }>;
   /** Each series' production folder (iCloud or local), its subfolders and which files mean what. */
   layouts?: Array<{ id: string; scope: string; owner_ref: string; root_path: string; episode_pattern: string | null; subfolders_json: string; asset_rules_json: string }>;
