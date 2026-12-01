@@ -123,7 +123,14 @@ export function studioRoutes(router: Router<StudioEnv>) {
     const [reg, eps] = await Promise.all([loadRegistry(env.DB_ST, o.locale), loadEpisodes(env.DB_ST)]);
     const b = eps.find((e) => e.ep.id === eid);
     if (!b) return notFound(`episode ${id}`);
-    return ok(episodePage(reg, b, o.platform, eps));
+    // an episode on a range of āyāt lists the roots met in it, each linked to its root film (QR /qr/roots/in)
+    const m = (b.ep.boundary_ref ?? '').match(/^QR:(\d+):(\d+)-(\d+)$/);
+    let roots: Array<{ root: string; n: number }> = [];
+    if (m) {
+      const r = await env.QR.fetch(`https://km-quran/qr/roots/in?surah=${m[1]}&from=${m[2]}&to=${m[3]}`).catch(() => null);
+      roots = r && r.ok ? (((await r.json()) as { data?: { roots: Array<{ root: string; n: number }> } }).data?.roots ?? []) : [];
+    }
+    return ok(episodePage(reg, b, o.platform, eps, roots));
   });
 
   // Recording: the episode's scenes (from its scene doc in km_content, over CONTENT), for the presenter screen.

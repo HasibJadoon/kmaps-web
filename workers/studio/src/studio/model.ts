@@ -263,7 +263,28 @@ export function relatedOf(reg: Registry, b: EpisodeBundle, all: EpisodeBundle[])
   return groups;
 }
 
-export function episodePage(reg: Registry, b: EpisodeBundle, platform: string, all: EpisodeBundle[] = []) {
+/// The roots met in an episode's āyāt, each joined to its root film where there is one (owner 2026-12-01: "passage and
+/// roots" — a root is filmed once and the same video is referenced from every passage it occurs in). `roots` is QR's
+/// /qr/roots/in for the episode's range, in reading order; the roots series' longs are matched by the root itself.
+export function rootsGroup(reg: Registry, roots: Array<{ root: string; n: number }>, all: EpisodeBundle[]) {
+  if (!roots.length) return null;
+  const rootSeries = new Set(reg.series.filter((x) => x.boundary_kind === 'quran_root').map((x) => x.id));
+  const films = new Map(all.filter((x) => rootSeries.has(x.ep.series_ref) && x.ep.kind === 'long' && x.ep.status === 'active' && x.ep.title_ar)
+    .map((x) => [x.ep.title_ar!, x]));
+  const filmed = roots.filter((r) => films.has(r.root)).length;
+  return {
+    key: 'roots', label: `${label(reg, 'group.roots') ?? 'Roots in these āyāt'} · ${filmed} of ${roots.length} filmed`, icon: 'icon.group.roots',
+    items: roots.map((r) => {
+      const f = films.get(r.root);
+      return f
+        ? { title: ltrLines(`${r.root} — ${f.ep.title_en} · root ${String(f.ep.no).padStart(2, '0')}`), url: `com.kmaps.app://studio/episode/${f.ep.id}`, local_path: null }
+        : { title: ltrLines(`${r.root} · ${r.n}× · ${label(reg, 'roots.not_filmed') ?? 'not filmed yet'}`), url: null, local_path: null };
+    }),
+  };
+}
+
+export function episodePage(reg: Registry, b: EpisodeBundle, platform: string, all: EpisodeBundle[] = [],
+                            roots: Array<{ root: string; n: number }> = []) {
   const facts = factsOf(reg, b);
   const c = card(reg, b);
   const wf = reg.series.find((s) => s.id === b.ep.series_ref)?.workflow_ref;
@@ -289,7 +310,7 @@ export function episodePage(reg: Registry, b: EpisodeBundle, platform: string, a
     people: peopleOf(reg, b),
     stages: stagesOf(reg, b),
     resources: groups,
-    related: relatedOf(reg, b, all),
+    related: [rootsGroup(reg, roots, all), ...relatedOf(reg, b, all)].filter((g) => g !== null),
     // an Arabic video's scenes (scenes_ref AR:ARTX:…) open the reaction view; a scene doc opens the presenter
     scenes: b.ep.scenes_ref
       ? (b.ep.scenes_ref.startsWith('AR:')
