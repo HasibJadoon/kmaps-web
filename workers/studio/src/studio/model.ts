@@ -465,6 +465,18 @@ export function studyPage(reg: Registry, b: EpisodeBundle, docs: Array<{ title: 
     return { title: ltrLines(d.title), parts };
   });
   const rows = [];
+  // No āyah range (a root episode, boundary ROOT:<id>): its study is the essay's own sections in order — each
+  // `## ` heading a row, with every column's text under that heading (owner 2026-12-01: Study was empty for a root).
+  if (!m) {
+    const heads = [...new Set(cols.flatMap((c) => c.parts.map((p) => p.heading)))];
+    for (const h of heads) {
+      rows.push({ ayah: h, cells: cols.map((c) => {
+        const p = c.parts.find((x) => x.heading === h);
+        return p && p.text ? { mufassir: c.title, heading: p.heading, text: p.text, shared: null } : { mufassir: c.title, silent };
+      }) });
+    }
+    return { view: 'VIEW:study', id: b.ep.id, sections: fill(sectionsOf(reg, 'VIEW:study', platform), { ayat: { columns: cols.map((c) => c.title), intro: [], rows } }) };
+  }
   for (let a = from; a <= to; a++) {
     rows.push({ ayah: `${surah}:${a}`, cells: cols.map((c) => {
       const p = c.parts.find((x) => x.ayat.includes(a));
