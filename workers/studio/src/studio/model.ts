@@ -61,6 +61,8 @@ export function card(reg: Registry, b: EpisodeBundle) {
     id: b.ep.id, no: b.ep.no, kind: b.ep.kind, title_en: b.ep.title_en, title_ar: b.ep.title_ar, boundary: boundaryLabel(b.ep.boundary_ref),
     boundary_ref: b.ep.boundary_ref,
     series: s ? { id: s.id, label: label(reg, s.label_key) } : null,
+    // who records it: the episode's own channel, else its series' (0021 — both channels can take the same series)
+    channel: channelOf(reg, b),
     arc: b.ep.arc_key ? label(reg, reg.arcs.find((a) => a.series_ref === b.ep.series_ref && a.key === b.ep.arc_key)?.label_key) : null,
     // a stage still in hand reads as the work being done ("To publish"); a finished episode as its last stage ("Published")
     stage: st ? { key: st.key, label: (st.state === 'current' ? reg.labels[`stage.${st.key}.now`] : null) ?? st.label, icon: st.icon, tone: st.tone,
@@ -155,6 +157,47 @@ export function seriesStats(reg: Registry, all: EpisodeBundle[]) {
   });
 }
 
+/// The channel an episode is recorded for: its own (st_episode.show_ref), else its series' (owner 2026-12-01: "both
+/// channels can share the same series data — Ali and Hasib take it on the same data").
+export function channelOf(reg: Registry, b: EpisodeBundle) {
+  const id = b.ep.show_ref ?? reg.series.find((x) => x.id === b.ep.series_ref)?.show_ref ?? null;
+  const sh = id ? reg.shows.find((x) => x.id === id) : undefined;
+  return sh ? { id: sh.id, label: label(reg, sh.label_key) } : null;
+}
+
+type TreeSeries = { id: string; label: string | null; subtitle: string | null; total: number; published: number; path: string;
+                    channels: Array<{ id: string; label: string | null }> };
+type TreeGroup = { id: string; label: string | null; depth: number; total: number; series: TreeSeries[]; groups: TreeGroup[] };
+
+/// A domain's series as a TREE (owner 2026-12-01: "new series can be added to any level — sub level or main level"):
+/// groups hold groups and series, a series hangs on any node (group_ref NULL = straight under the domain). Branches with
+/// nothing filmed are pruned — a series shows once it has an episode, a group once anything under it does ("only show
+/// when filled"). Order is each group's seq, then each series' seq.
+export function seriesTree(reg: Registry, domainKey: string, all: EpisodeBundle[]) {
+  const stats = seriesStats(reg, all).filter((s) => s.domain.key === domainKey);
+  const row = (id: string) => reg.series.find((x) => x.id === id);
+  const leaf = (s: typeof stats[number]): TreeSeries => {
+    const eps = all.filter((b) => b.ep.series_ref === s.id && b.ep.status === 'active' && b.ep.kind === 'long');
+    const ch = new Map<string, { id: string; label: string | null }>();
+    for (const b of eps) { const c = channelOf(reg, b); if (c) ch.set(c.id, c); }
+    return { id: s.id, label: s.label, subtitle: label(reg, row(s.id)?.subtitle_key) ?? null, total: s.total, published: s.published,
+             path: `studio/series/${s.id}`, channels: [...ch.values()] };
+  };
+  const filled = stats.filter((s) => s.total > 0);
+  const groups = (reg.groups ?? []).filter((g) => g.domain_key === domainKey);
+  const build = (parent: string | null, depth: number): TreeGroup[] => groups
+    .filter((g) => g.parent_ref === parent).sort((a, b) => a.seq - b.seq)
+    .map((g) => {
+      const series = filled.filter((s) => row(s.id)?.group_ref === g.id).map(leaf);
+      const kids = build(g.id, depth + 1);
+      return { id: g.id, label: label(reg, g.label_key), depth, series, groups: kids,
+               total: series.reduce((n, s) => n + s.total, 0) + kids.reduce((n, k) => n + k.total, 0) };
+    })
+    .filter((g) => g.series.length > 0 || g.groups.length > 0);
+  const known = new Set(groups.map((g) => g.id));
+  return { series: filled.filter((s) => !row(s.id)?.group_ref || !known.has(row(s.id)!.group_ref!)).map(leaf), groups: build(null, 0) };
+}
+
 /// The dashboard's doors: each domain with its series, its counts and the episode to pick up next.
 export function domainDoors(reg: Registry, all: EpisodeBundle[]) {
   const stats = seriesStats(reg, all);
@@ -164,8 +207,8 @@ export function domainDoors(reg: Registry, all: EpisodeBundle[]) {
     const open = eps.filter((b) => !stagesOf(reg, b).every((x) => x.state === 'done')).sort((a, b) => stageIndex(reg, b) - stageIndex(reg, a) || a.ep.no - b.ep.no);
     return { ...domainOf(reg, d.key), path: `studio/domains/${d.key}`, series: mine.length, total: eps.length,
       published: eps.length - open.length, doing: open.length, next: open[0] ? card(reg, open[0]) : null,
-      stages: stageFlow(reg, eps), series_list: mine.map((s) => ({ id: s.id, label: s.label, total: s.total, published: s.published, path: `studio/series/${s.id}` })),
-      views: viewsOf(reg, d.key) };
+      stages: stageFlow(reg, eps), series_list: mine.filter((s) => s.total > 0).map((s) => ({ id: s.id, label: s.label, total: s.total, published: s.published, path: `studio/series/${s.id}` })),
+      views: viewsOf(reg, d.key), tree: seriesTree(reg, d.key, all) };
   });
 }
 
@@ -421,9 +464,10 @@ export function domainPage(reg: Registry, key: string, all: EpisodeBundle[], pla
   return { view: 'VIEW:domain', id: key, sections: fill(sectionsOf(reg, 'VIEW:domain', platform), { header: door, series, doing }) };
 }
 
-export function seriesPage(reg: Registry, seriesId: string, all: EpisodeBundle[], platform: string) {
+export function seriesPage(reg: Registry, seriesId: string, all: EpisodeBundle[], platform: string, channel: string | null = null) {
   const s = seriesStats(reg, all).find((x) => x.id === seriesId) ?? null;
-  const eps = all.filter((b) => b.ep.series_ref === seriesId && b.ep.status === 'active');
+  // ?channel=SHOW:… narrows to one channel's episodes; the series (its data) is the same for both
+  const eps = all.filter((b) => b.ep.series_ref === seriesId && b.ep.status === 'active' && (!channel || channelOf(reg, b)?.id === channel));
   const arcs = reg.arcs.filter((a) => a.series_ref === seriesId).sort((a, b) => a.seq - b.seq).map((a) => ({
     key: a.key, label: label(reg, a.label_key),
     episodes: eps.filter((b) => b.ep.arc_key === a.key && b.ep.kind === 'long').sort((x, y) => x.ep.no - y.ep.no).map((b) => ({

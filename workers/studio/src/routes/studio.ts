@@ -109,7 +109,7 @@ export function studioRoutes(router: Router<StudioEnv>) {
     const o = opts(req);
     const [reg, eps] = await Promise.all([loadRegistry(env.DB_ST, o.locale), loadEpisodes(env.DB_ST)]);
     if (!reg.series.some((s) => s.id === id)) return notFound(`series ${id}`);
-    return ok(seriesPage(reg, id, eps, o.platform));
+    return ok(seriesPage(reg, id, eps, o.platform, new URL(req.url).searchParams.get('channel')));
   });
 
   // A roots series is global — one film per Qurʾānic root; a sūra or a passage is only a view of it (owner 2026-12-01:
