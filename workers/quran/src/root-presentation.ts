@@ -74,6 +74,13 @@ export function fits(g: Any | null | undefined): boolean {
   return !r || (Array.isArray(g.items) && g.items.length >= r[0] && g.items.length <= r[1]);
 }
 
+/// A usage note as plain words: no transliteration in brackets, no shouted capitals, the first clause only.
+export function plainMeaning(x: unknown): string {
+  let s = strip(x).replace(/\s*\([^)]*(?:[āīūḥṣḍṭẓʿʾ]|[a-z]-[a-z])[^)]*\)/g, '').replace(/\b([A-Z]{2,})\b/g, (w) => w.toLowerCase());
+  s = s.split(/(?<=[a-z)])\.\s/)[0].replace(/[.;:,]+$/, '').trim();
+  return s.length > 90 ? `${s.slice(0, s.lastIndexOf(' ', 88))}…` : s;
+}
+
 /// A construction as a reader says it: the word and its particle, no grammar labels — «كَتَبَ (على) + مفعول» → «كَتَبَ على».
 export function plainUse(c: unknown): string {
   return strip(c).replace(/\(([^)]+)\)/g, ' $1').replace(/\s*\+\s*(مفعول(\s*به)?|جوابُ?\s*قَسَم)/g, '').replace(/\s*\+\s*/g, ' ').replace(/\s+/g, ' ').trim();
@@ -303,6 +310,18 @@ export function presentedNodes(page: Any): RootNode[] {
       // fewer than three: fall through to badges
       case 'badges': out.push({ ...base, graphic: { kind: 'badges', items: rows.slice(0, cap(4)).map((r) => ({ icon: ic('tag.fill'), en: brief(r.en, 16), ...(r.ar ? { ar: t(r.ar, 20) } : {}),
                                 points: [brief(r.note ?? '', 24)].filter(Boolean), ...(r.label ? { label: t(r.label, 18) } : {}) })) } }); break;
+      case 'uses': {
+        // how the root's verbs are used, as a reader asks it (owner, 2026-12-02: "not good" — a grid of grammar terms):
+        // the verb with its particle, then what it means in plain words, each once; Qurʾān uses first, a tap opens the āyah
+        const seen = new Set<string>();
+        const items = rows.map((r) => ({ w: [strip(r.ar), strip(r.harf)].filter(Boolean).join(' '), en: plainMeaning(r.meaning), ref: /^\d+:\d+$/.test(strip(r.ref)) ? strip(r.ref) : null }))
+          .filter((x) => x.w && x.en && !seen.has(x.en.toLowerCase()) && seen.add(x.en.toLowerCase()))
+          .sort((a, b) => Number(!!b.ref) - Number(!!a.ref));
+        if (items.length) out.push({ ...base, gloss: { general: [], groups: items.slice(0, cap(10)).map((x) => ({ w: x.w, n: null, url: null, words: [x.en],
+          detail: { title: x.w, sub: null, lines: [{ ar: null, en: x.en, cite: x.ref ? `${L.refLabel ?? 'Qurʾān'} ${x.ref}` : null }],
+                    more: x.ref ? { label: L.ayahLabel ?? 'Read the āyah', url: quranUrl(x.ref) } : null } })) } });
+        break;
+      }
       case 'table': out.push({ ...base, table: { head: ['', 'what', 'note'], rows: rows.slice(0, cap(8)).map((r) => [t(r.ar ?? r.label, 40), t(r.en ?? r.label, 90), t(r.note ?? r.ref ?? '', 60)]) } }); break;
       case 'compare': {
         const o = rows[0];

@@ -97,7 +97,8 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
        LEFT JOIN ar_ling_gram_term ro ON ro.id = t.taddiya_route_term_id
       WHERE t.root_norm = ? AND t.status <> 'rejected' ORDER BY t.sort_order`, [root]).catch(softFail([])))
     .map((r) => ({ ar: r.verb_ar, label: r.form_ar ?? r.form_en, en: [r.trans_en, r.route_en].filter(Boolean).join(' · ') || r.meaning_en,
-                   note: [r.trans_ar, r.route_ar, r.harf && r.harf !== '—' ? r.harf : null].filter(Boolean).join(' · '), ref: r.qr_ref })),
+                   note: [r.trans_ar, r.route_ar, r.harf && r.harf !== '—' ? r.harf : null].filter(Boolean).join(' · '), ref: r.qr_ref,
+                   meaning: r.meaning_en, harf: r.harf && r.harf !== '—' ? r.harf : null })),
   '24-ILAL': async (env, root) => (await query<{ lemma_text: string | null; rule_name: string | null; rule_description_md: string | null; example_before: string | null; example_after: string | null;
       surface_before: string | null; surface_after: string | null }>(env.DB_AL,
     `SELECT l.lemma_text, r.rule_name, r.rule_description_md, r.example_before, r.example_after, a.surface_before, a.surface_after

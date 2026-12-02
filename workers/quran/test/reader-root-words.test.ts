@@ -151,3 +151,10 @@ test("root page: the general meaning — the root's own sense words, then each w
   assert.deepEqual(g.general, ['height', 'loftiness', 'to rise high']);
   assert.deepEqual(g.groups.map((x: any) => [x.w, x.words]), [['سَمَآء', ['the heavens', 'the sky above you']], ['اسْم', ["a name, a person's name"]]], 'each sense whole, each once on the page');
 });
+
+test('a usage note in plain words: no transliteration, no capitals, first clause', async () => {
+  const { plainMeaning } = await import('../src/root-presentation');
+  assert.equal(plainMeaning('to sew / stitch (a waterskin) with two thongs — the concrete "join" sense (kataba s-siqāʾa)'), 'to sew / stitch (a waterskin) with two thongs — the concrete "join" sense');
+  assert.equal(plainMeaning('INTRANSITIVE — the only such form. تَكَتَّبَتِ الخيلُ (the horse massed)'), 'intransitive — the only such form');
+  assert.equal(plainMeaning('to write TO someone — send a letter'), 'to write to someone — send a letter');
+});
