@@ -4,13 +4,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rootReaderDoc } from '../src/reader-lexicon';
 
-test("a root's Qurʾān words are one table row each, each word a link to its page", () => {
+test("a root's Qurʾān words are cards in one grid, each a link to its page", () => {
   const doc = rootReaderDoc({ root: 'جدل', lemmas: [
     { id: 'L1', lemma: 'جِدَال', form: 'اِسْم', count: 2 },
     { id: 'L2', lemma: '‏جَدَل', form: 'اِسْم', count: 2 },
   ] }, []);
-  assert.ok(doc.body.includes('| [جِدَال](com.kmaps.app://reader/qr/reader/lemma/L1) | — | اِسْم | 2× |'));
-  assert.ok(doc.body.includes('| [جَدَل](com.kmaps.app://reader/qr/reader/lemma/L2) | — | اِسْم | 2× |'));
+  assert.ok(doc.body.includes('::lemma[جِدَال | — | اِسْم | 2 | —](com.kmaps.app://reader/qr/reader/lemma/L1)'));
+  assert.ok(doc.body.includes('::lemma[جَدَل | — | اِسْم | 2 | —](com.kmaps.app://reader/qr/reader/lemma/L2)'));
   assert.ok(!doc.body.includes('expressions'), 'no expressions section when the root has none');
 });
 
@@ -97,7 +97,7 @@ test('root page: AL layers drawn by their registry part and shape; word wazn and
   assert.ok(b.includes('"kind":"petals"') && b.indexOf('"kind":"petals"') < b.indexOf('The Family · الأسرة'), 'axes as petals, in part II');
   assert.ok(b.includes('| سَمَآء | و → hamza | سَمَاو → سَمَاء |'), 'sound changes as a table in part III');
   assert.ok(b.includes('::word[وسم | a root](com.kmaps.app://reader/qr/reader/root/'), 'permutations as tiles that open each root');
-  assert.ok(b.includes('| فَعِيل | intensive | 163× |'), 'each word with its wazn and class');
+  assert.ok(/::lemma\[[^|\]]+ \| فَعِيل \| intensive \| 163 \|/.test(b), 'each word with its wazn and class');
   assert.ok(b.includes('- a learned person — 11× · [7:109](com.kmaps.app://quran/7/109) · [12:55]'), 'a meaning with its count and āyāt');
   assert.ok(b.indexOf('Its meanings in the Qurʾān') > b.indexOf('In the Qurʾān · في القرآن'), 'meanings in part IV');
 });

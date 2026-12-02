@@ -21,6 +21,8 @@ export type RootNode = {
   quotes?: Array<{ ar?: string | null; en?: string | null; cite?: string | null; url?: string | null }> | null;
   ayah?: { ref: string; ar?: string | null; en?: string | null } | null;
   tiles?: Array<{ label: string; sub?: string | null; url: string }> | null;
+  /// a root's words as cards (word · pattern · class · times · short meaning), three a row — `::lemma[…](…)`
+  lemmas?: Array<{ w: string; pattern?: string | null; cls?: string | null; n?: number | null; en?: string | null; url: string }> | null;
   doors?: Array<{ label: string; sub?: string | null; url: string }> | null;
 };
 /** The root's published reads (CM GET /cm/roots/:uid/presentation): its presentation nodes, essay, deck, pictures. */
@@ -85,6 +87,8 @@ export function nodeMd(n: RootNode): string[] {
     out.push([`| ${n.table.head.map(cell).join(' | ')} |`, `|${n.table.head.map(() => '---').join('|')}|`,
               ...n.table.rows.map((r) => `| ${r.map(cell).join(' | ')} |`)].join('\n'));
   }
+  const f = (x: unknown) => strip(x).replace(/\|/g, '/');
+  for (const c of n.lemmas ?? []) out.push(`::lemma[${[f(c.w), f(c.pattern) || '—', f(c.cls) || '—', c.n ?? '—', f(c.en) || '—'].join(' | ')}](${c.url})`);
   for (const t of n.tiles ?? []) out.push(`::word[${strip(t.label)}${t.sub ? ` | ${strip(t.sub)}` : ''}](${t.url})`);
   for (const d of n.doors ?? []) out.push(`::door[${strip(d.label)}${d.sub ? ` | ${strip(d.sub)}` : ''}](${d.url})`);
   return out;
@@ -166,9 +170,11 @@ function wordsNodes(page: Any): RootNode[] {
   const others = ls.filter((l) => !(l.count > 0)).filter((l) => { const k = bare(l.lemma); if (!k || seen.has(k)) return false; seen.add(k); return true; });
   const out: RootNode[] = [];
   // the Qurʾān's words once: word · pattern · class (its GT name in Arabic) · how often (owner: no word shown three times)
+  // every Qurʾān word of the root as a card, most used first (owner, 2026-12-02: "all Qurʾān lemmas as a grid on the root")
+  const gloss = (l: Any) => short(strip((l.meanings ?? [])[0]?.en ?? l.arc ?? ''), 34);
   if (inQ.length) out.push({ kind: 'words', part: 'III', title: `Its words in the Qurʾān · ${inQ.length}`, icon: 'character.book.closed',
-    table: { head: ['word', 'pattern', 'class', 'times'], rows: inQ.map((l) => [`[${strip(l.lemma)}](${link(l)})`, strip(l.wazn ?? l.pattern) || '—',
-                                                                           strip(l.clsAr ?? l.cls ?? l.form) || '—', `${l.count}×`]) } });
+    lemmas: [...inQ].sort((a, b) => Number(b.count) - Number(a.count)).map((l) => ({ w: strip(l.lemma), pattern: strip(l.wazn ?? l.pattern) || null,
+      cls: strip(l.clsAr ?? l.cls ?? l.form) || null, n: Number(l.count) || null, en: gloss(l) || null, url: link(l) })) });
   if (others.length) out.push({ kind: 'words-more', part: 'III', title: `More words in the dictionaries · ${others.length}`, icon: 'books.vertical',
     tiles: others.map((l) => ({ label: strip(l.lemma), sub: strip(l.form) || null, url: link(l) })) });
   return out;
@@ -300,7 +306,7 @@ export function fallbackNodes(page: Any, books: Book[]): RootNode[] {
 
 /// An authored node that names a data layer but carries none of it, filled from the page.
 function filled(n: RootNode, page: Any, books: Book[]): RootNode[] {
-  const empty = !n.graphic && !n.table && !n.tiles?.length && !n.quotes?.length;
+  const empty = !n.graphic && !n.table && !n.tiles?.length && !n.lemmas?.length && !n.quotes?.length;
   if (!empty) return [n];
   const keep = (xs: RootNode[]) => xs.map((x, i) => (i === 0 ? { ...x, part: n.part, title: n.title ?? x.title, text: n.text ?? x.text, image: n.image ?? x.image, audio: n.audio ?? x.audio } : { ...x, part: n.part }));
   switch (n.kind) {
