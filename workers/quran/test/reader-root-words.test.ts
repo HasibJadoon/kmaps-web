@@ -20,7 +20,7 @@ test("a root's expressions follow its words, grouped by family I → X, all of t
   const xs = [x('أ', 'iii', ['40:35', '40:56']), x('ب', 'i'), x('ج', 'vii'), x('د', 'ii'), x('ه', 'i'), x('و', 'iii')];
   const doc = rootReaderDoc({ root: 'جدل', lemmas: [{ id: 'L1', lemma: 'جِدَال', count: 2 }], expressions: xs }, []);
   const body = doc.body;
-  assert.ok(body.indexOf('The Family · الأسرة') < body.indexOf('```expressions'), 'the words (part III) come before the expressions (part IV)');
+  assert.ok(body.indexOf('Its words · كلماته') < body.indexOf('```expressions'), 'the words (part III) come before the expressions (part IV)');
   const groups = JSON.parse(body.split('```expressions\n')[1]!.split('\n```')[0]!);
   assert.deepEqual(groups.map((g: any) => [g.family, g.name, g.items.length]),
     [['i', 'مُجَرَّد', 2], ['ii', 'تَفْعِيل', 1], ['iii', 'مُفَاعَلَة', 2], ['vii', 'اِنْفِعَال', 1]]);
@@ -45,11 +45,11 @@ test('root page: six parts with headings; the Core Picture as author rows; dicti
     lemmas: [{ id: 'A', lemma: 'سَمَاء', count: 310 }, { id: 'B', lemma: 'اسْم', count: 39 }, { id: 'C', lemma: 'مُسَمًّى', count: 21 }] },
     [{ slug: 'jawhari_sihah', title: 'الصحاح', key: 'سمو', death: 393 }]);
   const b = doc.body;
-  assert.ok(b.includes('## Core Picture · الصورة الأصلية {#part-I}'), 'one heading, no subtitle under it');
-  assert.ok(b.includes('## The Family · الأسرة'));
+  assert.ok(b.includes('## Where the meaning starts · أصل المعنى {#part-I}'), 'one heading, no subtitle under it');
+  assert.ok(b.includes('## Its words · كلماته'));
   const g = [...b.matchAll(/```gloss\n(.+)\n```/g)].map((m) => JSON.parse(m[1])).find((x) => x.groups.length)!;
   assert.deepEqual(g.groups.map((x: any) => [x.w, x.words[0]]), [['al-Khalīl', 'it rose'], ['Ibn Fāris', 'height'], ['al-Jawharī', 'all above you']], 'author → what he gives');
-  assert.ok(b.includes('Its words in the Qurʾān · 3'), 'three Qurʾān words → one table');
+  assert.ok(b.includes('### Its words in the Qurʾān'), 'its Qurʾān words → one table, no count in the heading');
   assert.ok(b.split('سما ارتفع').length - 1 <= 1, 'the aṣl line at most once — no quote repeating it');
   assert.ok(b.includes('::word[الصحاح | ت 393هـ]'));
   const thin = rootReaderDoc({ root: 'ابو', lemmas: [{ id: 'A', lemma: 'أَب', count: 1 }] }, []);
@@ -78,7 +78,7 @@ test('root page: an authored presentation is drawn node by node, with its pictur
   assert.ok(b.includes('::word[Full story | read](com.kmaps.app://essay/qr-keyterm-essay-smw-root)'));
   assert.ok(b.includes('::word[Root Stories | #1](com.kmaps.app://episode/EP:bh-roots:0001)'));
   assert.ok(!b.includes('::door['), 'no big cards');
-  assert.ok(b.indexOf('More on this root') > b.indexOf('In the Qurʾān · في القرآن'), 'the links at the end, once');
+  assert.ok(b.indexOf('Watch and read more') > b.indexOf('In the Qurʾān · في القرآن'), 'the links at the end, once');
   assert.equal(b.split('::word[Slides').length - 1, 1);
   assert.ok(!b.includes('::audio['), 'no Listen pills in the body');
   const v = rootReaderDoc({ root: 'سمو' }, [], pres, eps).voice;
@@ -99,7 +99,7 @@ test('root page: AL layers drawn by their registry part and shape; word wazn and
     { en: 'a learned person', n: 11, ayat: ['7:109', '12:55'] }, { en: 'the All-Knowing', n: 152, ayat: ['2:29'] }] }];
   const b = rootReaderDoc({ root: 'علم', count: 163, present, lemmas }, []).body;
   assert.ok(b.includes('**The height from which come the sky and the name**'), 'the DNA line is the lede');
-  assert.ok(b.includes('"kind":"petals"') && b.indexOf('"kind":"petals"') < b.indexOf('The Family · الأسرة'), 'axes as petals, in part II');
+  assert.ok(b.includes('"kind":"petals"') && b.indexOf('"kind":"petals"') < b.indexOf('Its words · كلماته'), 'axes as petals, in part II');
   assert.ok(b.includes('| سَمَآء | و → hamza | سَمَاو → سَمَاء |'), 'sound changes as a table in part III');
   assert.ok(b.includes('::word[وسم | a root](com.kmaps.app://reader/qr/reader/root/'), 'permutations as tiles that open each root');
   assert.ok(/::lemma\[[^|\]]+ \| فَعِيل \| intensive \| 163 \|/.test(b), 'each word with its wazn and class');

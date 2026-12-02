@@ -25,7 +25,7 @@ export type RootNode = {
   lemmas?: Array<{ w: string; pattern?: string | null; cls?: string | null; n?: number | null; en?: string | null; url: string }> | null;
   doors?: Array<{ label: string; sub?: string | null; url: string }> | null;
   /// rows: a lead line, then each row its handle and its words (```gloss)
-  gloss?: { general: string[]; groups: Array<{ w: string; n: number | null; url: string | null; words: string[] }> } | null;
+  gloss?: { general: string[]; groups: Array<{ w: string; n: number | null; url: string | null; words: string[]; detail?: Any }> } | null;
 };
 /** The root's published reads (CM GET /cm/roots/:uid/presentation): its presentation nodes, essay, deck, pictures. */
 export type RootPresentation = {
@@ -39,12 +39,14 @@ type Book = { slug: string; title: string; key: string; author?: string | null; 
 
 /// The six parts' default headings; a presentation may name its own (meta.parts).
 export const PARTS: Record<Exclude<PartKey, 'top'>, { en: string; ar: string; sub: string; icon: string }> = {
-  I: { en: 'Core Picture', ar: 'الصورة الأصلية', sub: '', icon: 'eye' },
-  II: { en: 'How It Grew', ar: 'نموّ المعنى', sub: 'From the first picture to every sense', icon: 'stairs' },
-  III: { en: 'The Family', ar: 'الأسرة', sub: 'Every form and word, by real usage', icon: 'square.grid.3x3.fill' },
-  IV: { en: 'In the Qurʾān', ar: 'في القرآن', sub: 'Where it stands, and what the commentators say', icon: 'book.fill' },
-  V: { en: 'Around It', ar: 'ما حوله', sub: 'Its neighbours, its opposite, its debates', icon: 'circle.grid.cross' },
-  VI: { en: 'Seen Whole', ar: 'الصورة كاملة', sub: 'The root in one view', icon: 'sparkles' },
+  // headings a Qurʾān student would use (owner, 2026-12-02: "from the reader's side, not technical"): plain words, no
+  // subtitle under them
+  I: { en: 'Where the meaning starts', ar: 'أصل المعنى', sub: '', icon: 'eye' },
+  II: { en: 'How the meaning grew', ar: 'نموّ المعنى', sub: '', icon: 'stairs' },
+  III: { en: 'Its words', ar: 'كلماته', sub: '', icon: 'square.grid.3x3.fill' },
+  IV: { en: 'In the Qurʾān', ar: 'في القرآن', sub: '', icon: 'book.fill' },
+  V: { en: 'Words around it', ar: 'ما حوله', sub: '', icon: 'circle.grid.cross' },
+  VI: { en: 'Remember it', ar: 'للحفظ', sub: '', icon: 'sparkles' },
 };
 const ORDER: PartKey[] = ['top', 'I', 'II', 'III', 'IV', 'V', 'VI'];
 
@@ -70,6 +72,11 @@ export function fits(g: Any | null | undefined): boolean {
   if (g.kind === 'compare') return !!g.left && !!g.right;
   const r = FITS[g.kind];
   return !r || (Array.isArray(g.items) && g.items.length >= r[0] && g.items.length <= r[1]);
+}
+
+/// A construction as a reader says it: the word and its particle, no grammar labels — «كَتَبَ (على) + مفعول» → «كَتَبَ على».
+export function plainUse(c: unknown): string {
+  return strip(c).replace(/\(([^)]+)\)/g, ' $1').replace(/\s*\+\s*(مفعول(\s*به)?|جوابُ?\s*قَسَم)/g, '').replace(/\s*\+\s*/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /// One node as reader markdown: its sub-heading, picture, line, graphic, table, quotes, āyah card, tiles and doors.
@@ -131,7 +138,7 @@ function aslNodes(page: Any): RootNode[] {
 
 function dictionariesNode(books: Book[]): RootNode | null {
   if (!books.length) return null;
-  return { kind: 'dictionaries', part: 'I', title: `In every dictionary · ${books.length}`, icon: 'books.vertical',
+  return { kind: 'dictionaries', part: 'I', title: 'Read it in the dictionaries', icon: 'books.vertical',
            tiles: books.map((d) => ({ label: d.title, sub: d.death ? `ت ${d.death}هـ` : null,
                                       url: `com.kmaps.app://reader/al/reader/entry/${encodeURIComponent(d.slug)}/${encodeURIComponent(d.key)}` })) };
 }
@@ -142,7 +149,7 @@ function growthNodes(page: Any): RootNode[] {
   if (stages.length >= 3) {
     const items = stages.map((s) => ({ icon: 'arrow.up.right', ar: short(strip(s.ar ?? ''), 34), en: short(strip(s.en ?? ''), 54) }));
     const g = items.length <= 5 ? { kind: 'steps', items } : items.length <= 7 ? { kind: 'timeline', items: items.map((x, i) => ({ ...x, label: String(i + 1) })) } : null;
-    out.push({ kind: 'growth', part: 'II', title: 'How the meaning grew', icon: 'stairs', graphic: g,
+    out.push({ kind: 'growth', part: 'II', title: 'Step by step', icon: 'stairs', graphic: g,
                text: g ? null : stages.map((s, i) => `${i + 1}. **${strip(s.en ?? '')}**${s.ar ? ` — ${strip(s.ar)}` : ''}`).join('\n') });
   }
   for (const l of (page.layers ?? []).filter((x: Any) => (x.steps?.length ?? 0) >= 3).slice(0, 2)) {
@@ -158,7 +165,7 @@ function familyNodes(page: Any): RootNode[] {
   for (const f of page.families ?? []) {
     const rows = (f.lines ?? []).map((l: Any) => [l.form ? `Form ${strip(l.form)}` : '—', strip(l.line), strip(l.meaning),
                                                   l.inQuran != null ? `${l.inQuran}×` : '—']);
-    if (rows.length) out.push({ kind: 'grid', part: 'III', title: 'The forms it takes', icon: 'square.grid.3x3.fill',
+    if (rows.length) out.push({ kind: 'grid', part: 'III', title: 'Its verb forms', icon: 'square.grid.3x3.fill',
                                 text: f.gloss ? strip(f.gloss) : null, table: { head: ['form', 'word', 'meaning', 'in the Qurʾān'], rows } });
   }
   return out;
@@ -177,10 +184,10 @@ function wordsNodes(page: Any): RootNode[] {
   // every Qurʾān word of the root as a card, most used first (owner, 2026-12-02: "all Qurʾān lemmas as a grid on the root")
   // the meaning's own short gloss — the words before its " — " explanation — without quote marks
   const gloss = (l: Any) => short(strip((l.meanings ?? [])[0]?.en ?? l.arc ?? '').split(' — ')[0].replace(/["“”]/g, '').trim(), 30);
-  if (inQ.length) out.push({ kind: 'words', part: 'III', title: `Its words in the Qurʾān · ${inQ.length}`, icon: 'character.book.closed',
+  if (inQ.length) out.push({ kind: 'words', part: 'III', title: 'Its words in the Qurʾān', icon: 'character.book.closed',
     lemmas: [...inQ].sort((a, b) => Number(b.count) - Number(a.count)).map((l) => ({ w: strip(l.lemma), pattern: strip(l.wazn ?? l.pattern) || null,
       cls: strip(l.clsAr ?? l.cls ?? l.form) || null, n: Number(l.count) || null, en: gloss(l) || null, url: link(l) })) });
-  if (others.length) out.push({ kind: 'words-more', part: 'III', title: `More words in the dictionaries · ${others.length}`, icon: 'books.vertical',
+  if (others.length) out.push({ kind: 'words-more', part: 'III', title: 'More words, from the dictionaries', icon: 'books.vertical',
     tiles: others.map((l) => ({ label: strip(l.lemma), sub: strip(l.form) || null, url: link(l) })) });
   return out;
 }
@@ -197,7 +204,7 @@ function aroundNodes(page: Any): RootNode[] {
   }
   for (const n of page.nearOverview ?? []) {
     const rows = (n.members ?? []).slice(0, 8).map((m: Any) => [strip(m.ar), strip(m.en)]);
-    if (rows.length) out.push({ kind: 'near', part: 'V', title: `Near in meaning · ${strip(n.titleAr ?? n.title)}`, icon: 'circle.grid.cross',
+    if (rows.length) out.push({ kind: 'near', part: 'V', title: 'Close in meaning', icon: 'circle.grid.cross',
                                 table: { head: ['word', 'what it says'], rows } });
   }
   return out;
@@ -241,7 +248,14 @@ export function presentedNodes(page: Any): RootNode[] {
         const byAge = [...rows].sort((a, b) => (a.count ?? 9999) - (b.count ?? 9999));
         void p;   // no lead line: the agreed reading is one of the rows (Ibn Durayd's for كتب), never said twice
         out.push({ ...base, title: null, gloss: { general: [],
-          groups: byAge.map((r) => ({ w: strip(r.who ?? r.label ?? ''), n: null, url: r.source ? lexUrl({ source: r.source.slug, root: r.source.root }) : null, words: [strip(r.en)] }))
+          groups: byAge.map((r) => {
+            const url = r.source ? lexUrl({ source: r.source.slug, root: r.source.root }) : null;
+            // the evidence a tap opens: the book's own words, then up to two of its examples — three at most
+            const detail = { title: strip(r.who ?? r.label ?? ''), sub: [strip(r.source?.book ?? r.label ?? ''), r.count ? `ت ${r.count}هـ` : ''].filter(Boolean).join(' · ') || null,
+              lines: [{ ar: strip(r.ar) || null, en: strip(r.en) || null }, ...((r.examples ?? []) as string[]).slice(0, 2).map((x) => ({ ar: strip(x), en: null }))].filter((l) => l.ar || l.en),
+              more: url ? { label: 'Open the book', url } : null };
+            return { w: strip(r.who ?? r.label ?? ''), n: null, url, words: [strip(r.en)], detail };
+          })
             .filter((g) => g.w && g.words[0]) } });
         break;
       }
@@ -256,7 +270,11 @@ export function presentedNodes(page: Any): RootNode[] {
       }
       case 'steps': {
         const items = rows.map((r) => ({ icon: ic('arrow.up.right'), ar: t(r.ar, 24), en: brief(r.en, 26) }));
-        const g = items.length <= 5 ? { kind: 'steps', items } : items.length <= 7 ? { kind: 'timeline', items: items.map((x, i) => ({ ...x, label: String(i + 1) })) } : null;
+        // each step's fuller line, opened from the graphic (the reader's shared detail popup)
+        const details = rows.map((r) => ({ title: strip(r.en) || null, lines: [{ ar: strip(r.ar) || null, en: strip(r.note) || null }].filter((l) => l.ar || l.en) }))
+          .filter((d) => d.lines.length);
+        const g0 = items.length <= 5 ? { kind: 'steps', items } : items.length <= 7 ? { kind: 'timeline', items: items.map((x, i) => ({ ...x, label: String(i + 1) })) } : null;
+        const g = g0 && details.length ? { ...g0, details, detail_label: 'Each step, explained' } : g0;
         out.push({ ...base, graphic: g, text: g ? null : rows.map((r, i) => `${i + 1}. **${strip(r.en)}**${r.ar ? ` — ${strip(r.ar)}` : ''}`).join('\n') });
         break;
       }
@@ -264,7 +282,7 @@ export function presentedNodes(page: Any): RootNode[] {
         for (const r of rows.slice(0, cap(2))) {
           const steps: Any[] = (r.extra?.steps ?? []).slice(0, 5);
           if (steps.length < 3) continue;
-          out.push({ ...base, title: strip(r.en) || base.title, graphic: { kind: 'chevrons', items: steps.map((x, i) => ({
+          out.push({ ...base, title: base.title, graphic: { kind: 'chevrons', items: steps.map((x, i) => ({
             icon: i === steps.length - 1 ? 'flag.checkered' : 'arrow.right.circle', en: brief(x.en, 18), ...(x.ar ? { ar: t(x.ar, 20) } : {}) })) } });
         }
         break;
@@ -312,11 +330,11 @@ export function fallbackNodes(page: Any, books: Book[]): RootNode[] {
   if (preps.length) nodes.push({ kind: 'preps', part: 'III', title: 'With prepositions', icon: 'arrow.triangle.branch',
     table: { head: ['use', 'meaning'], rows: preps.slice(0, 8).map((p) => [strip(p.usage ?? p.prep), strip(p.meaning)]) } });
   for (const c of (page.constructions ?? []).slice(0, 4)) {
-    nodes.push({ kind: 'use', part: 'IV', title: `${strip(c.construction)}${c.count != null ? ` · ${c.count}×` : ''}`, icon: 'text.word.spacing',
+    nodes.push({ kind: 'use', part: 'IV', title: `${plainUse(c.construction)}${c.count != null ? ` · ${c.count}×` : ''}`, icon: 'text.word.spacing',
                  text: [strip(c.line), strip(c.lineAr), strip(c.note)].filter(Boolean).join('\n\n') || null,
                  quotes: c.quote ? [{ ar: c.quote, en: c.quoteEn ?? null }] : null });
   }
-  if (page.expressions?.length) nodes.push({ kind: 'expressions', part: 'IV', title: 'Its expressions', icon: 'quote.bubble' });
+  if (page.expressions?.length) nodes.push({ kind: 'expressions', part: 'IV', title: 'Set phrases', icon: 'quote.bubble' });
   nodes.push(...aroundNodes(page).filter((n) => !(n.kind === 'pair' && has('30-KIN'))));
   return nodes;
 }
@@ -400,7 +418,7 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   // at the very top, the root's meaning at a glance as a chip cloud (owner, 2026-12-02: "general root meaning — like
   // this, infographic style"): the root's own sense words, then each Qurʾān word with its senses — each word opens its page
   const general = rootGeneral(page);
-  if (general.general.length || general.groups.length) md.push('### General meaning · المعنى العام', '```gloss\n' + JSON.stringify(general) + '\n```');
+  if (general.general.length || general.groups.length) md.push('### What it means · معناه', '```gloss\n' + JSON.stringify(general) + '\n```');
   for (const d of dicts) md.push(...nodeMd({ ...d, part: 'top' }));
   const top = nodes.filter((n) => n.part === 'top');
   if (!top.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
@@ -425,7 +443,7 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
       md.push(...nodeMd(n));
     }
   }
-  if (links.length) md.push(...nodeMd({ kind: 'links', part: 'VI', title: 'More on this root', icon: 'square.grid.2x2', tiles: links }));
+  if (links.length) md.push(...nodeMd({ kind: 'links', part: 'VI', title: 'Watch and read more', icon: 'square.grid.2x2', tiles: links }));
   return md.join('\n\n');
 }
 

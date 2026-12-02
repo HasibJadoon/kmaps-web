@@ -23,16 +23,35 @@ const book = (slug: string | null) => (slug ? ASL_BOOK[slug] ?? SOURCES[slug]?.s
 /// a book's name in Arabic script for anything shown (no transliteration on the page)
 const bookAr = (slug: string | null) => (slug ? SOURCES[slug]?.ar ?? book(slug) : '');
 
+/// A book's own examples of the root, beside the line that states its first meaning (owner, 2026-12-02: "evidence —
+/// examples, max 3, simple, from the sources"): short sentences of the same entry that use the root, never verse lines
+/// (they carry *), never the stated line again — at most two, so with the stated line the evidence is three.
+export function examplesOf(text: string | null, statement: string, root: string): string[] {
+  if (!text) return [];
+  const fold = (x: string) => x.replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/\s+/g, ' ').trim();
+  const st = fold(statement);
+  const re = new RegExp([...root].join('[\\u0600-\\u06FF]{0,2}'));
+  const out: string[] = [];
+  for (const raw of text.split(/(?<=[.؟!؛])\s+|\n+/)) {
+    const s0 = raw.trim().replace(/[.:،؛]+$/, '').trim(); const f = fold(s0);
+    if (s0.length < 8 || s0.length > 110 || s0.includes('*') || !/[\u0600-\u06FF]{3}/.test(s0) || /[A-Za-z]{3}/.test(s0)) continue;
+    if (!re.test(f) || st.includes(f) || f.includes(st) || out.some((o) => fold(o) === f)) continue;
+    out.push(s0); if (out.length === 2) break;
+  }
+  return out;
+}
+
 /// One reader per layer: the root's rows of that layer, in the shared shape.
 const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<Row[]>> = {
   '10-DNA': async (env, root) => (await query<{ headline_en: string | null; headline_ar: string | null; core_en: string | null; core_ar: string | null }>(env.DB_AL,
     `SELECT headline_en, headline_ar, core_en, core_ar FROM ar_ling_root_dna WHERE root_norm = ?`, [root]).catch(softFail([])))
     .map((r) => ({ en: r.headline_en ?? r.core_en, ar: r.headline_ar ?? r.core_ar, note: r.core_en })),
   '12-ASL': async (env, root) => (await query<{ source_slug: string | null; statement_ar: string; statement_en: string | null; page_ref: string | null;
-      death_hijri: number | null; is_primary: number; authority_ar: string | null }>(env.DB_AL,
-    `SELECT source_slug, statement_ar, statement_en, page_ref, death_hijri, is_primary, authority_ar FROM ar_ling_root_asl
-      WHERE root_norm = ? AND status = 'active' ORDER BY is_primary DESC, COALESCE(death_hijri, 9999), source_slug`, [root]).catch(softFail([])))
-    .map((r) => ({ ar: r.statement_ar, en: r.statement_en, label: (r.source_slug && SOURCES[r.source_slug]?.ar) || book(r.source_slug), count: r.death_hijri, note: r.is_primary ? 'primary' : null, who: r.authority_ar,
+      death_hijri: number | null; is_primary: number; authority_ar: string | null; text_plain: string | null }>(env.DB_AL,
+    `SELECT a.source_slug, a.statement_ar, a.statement_en, a.page_ref, a.death_hijri, a.is_primary, a.authority_ar, b.text_plain
+       FROM ar_ling_root_asl a LEFT JOIN ar_ling_lexicon_block b ON b.id = a.block_id
+      WHERE a.root_norm = ? AND a.status = 'active' ORDER BY a.is_primary DESC, COALESCE(a.death_hijri, 9999), a.source_slug`, [root]).catch(softFail([])))
+    .map((r) => ({ ar: r.statement_ar, en: r.statement_en, label: (r.source_slug && SOURCES[r.source_slug]?.ar) || book(r.source_slug), count: r.death_hijri, note: r.is_primary ? 'primary' : null, who: r.authority_ar, examples: examplesOf(r.text_plain, r.statement_ar, root),
                    source: r.source_slug ? { slug: r.source_slug, book: bookAr(r.source_slug), root, page: r.page_ref } : null })),
   '16-TAT': async (env, root) => (await query<{ stage_no: number; stage_ar: string; stage_en: string | null; note_en: string | null }>(env.DB_AL,
     `SELECT stage_no, stage_ar, stage_en, note_en FROM ar_ling_root_tatawwur WHERE root_norm = ? AND status <> 'rejected' ORDER BY stage_no`, [root]).catch(softFail([])))

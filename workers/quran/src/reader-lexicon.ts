@@ -263,8 +263,7 @@ export function rootReaderDoc(page: Any, dictionaries: Array<{ slug: string; tit
     kicker: 'Root',
     kickerAr: 'الجذر',
     badge: page.count != null ? `${page.count}× in the Qurʾān` : null,
-    facts: [dictionaries.length ? `${dictionaries.length} dictionaries` : null, page.lemmas?.length ? `${page.lemmas.length} words` : null]
-      .filter((x): x is string => !!x),
+    facts: [],   // no count line under the title (owner: plain, for a reader) — the page shows the books and words itself
     body,
     voice: presentationVoice(pres),
     marks: { ref: `QRROOT:${root}`, domain: 'lexicon' },
