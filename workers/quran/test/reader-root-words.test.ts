@@ -102,8 +102,11 @@ test('root page: AL layers drawn by their registry part and shape; word wazn and
   assert.ok(b.includes('| سَمَآء | و → hamza | سَمَاو → سَمَاء |'), 'sound changes as a table in part III');
   assert.ok(b.includes('::word[وسم | a root](com.kmaps.app://reader/qr/reader/root/'), 'permutations as tiles that open each root');
   assert.ok(/::lemma\[[^|\]]+ \| فَعِيل \| intensive \| 163 \|/.test(b), 'each word with its wazn and class');
-  assert.ok(b.includes('- a learned person — 11× · [7:109](com.kmaps.app://quran/7/109) · [12:55]'), 'a meaning with its count and āyāt');
-  assert.ok(b.indexOf('Its meanings in the Qurʾān') > b.indexOf('In the Qurʾān · في القرآن'), 'meanings in part IV');
+  const glance = JSON.parse(b.split('```glance\n')[1].split('\n```')[0]).items;
+  assert.deepEqual(glance.map((x: any) => [x.w, x.en, x.n]), [['عَلِيم', 'a learned person', 11], ['عَلِيم', 'the All-Knowing', 152]], 'each meaning with its word and count');
+  assert.equal(glance[0].url, 'com.kmaps.app://reader/qr/reader/lemma/AL%3A1', 'a tile opens its word (its āyāt are there)');
+  assert.ok(b.indexOf('```glance') >= 0 && b.indexOf('```glance') < b.search(/^## /m), 'the words\' meanings as tiles at the top');
+  assert.ok(!b.includes('Each word’s meanings in the Qurʾān') && !b.includes("Each word's meanings"), 'not again in part IV');
 });
 
 test('word page: what it is (pattern, class), its meanings with counts and āyāt, senses — never an empty bullet; root as a tile', () => {
@@ -127,4 +130,14 @@ test('root page: the Qurʾān words once (a table), other dictionary words as ti
   assert.equal(b.split('سَمَآء').length - 1, 1, 'a Qurʾān word once');
   assert.ok(!b.includes('"kind":"hub"'), 'no hub repeating the table');
   assert.equal(b.split('::word[سما').length - 1, 1, 'سما / سَمَا collapse to one tile; سماء (in the table) is not a tile');
+});
+
+test("root page: every Qurʾān meaning of its words at the top, each once, with its word and particle", async () => {
+  const { rootGlance } = await import('../src/root-presentation');
+  const g = rootGlance({ lemmas: [
+    { lemma: 'كِتَاب', count: 260, meanings: [{ ar: 'الكتاب: المنزل', en: 'a revealed scripture — the Book', n: 200 }] },
+    { lemma: 'كَتَبَ', count: 49, meanings: [{ ar: 'كتب: خطّ', en: 'to write down', n: 5 }, { ar: 'كتب عليه: فرض', en: 'to decree on someone — a duty', n: 4 }] },
+    { lemma: 'كَاتِب', count: 0, meanings: [{ ar: 'x', en: 'a scribe', n: 0 }] },
+  ] });
+  assert.deepEqual(g.map((x) => [x.w, x.en, x.p]), [['كِتَاب', 'a revealed scripture', null], ['كَتَبَ', 'to write down', null], ['كَتَبَ', 'to decree on someone', 'عَلَى']]);
 });

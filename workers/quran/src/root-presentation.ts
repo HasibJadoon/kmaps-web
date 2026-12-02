@@ -291,7 +291,7 @@ export function fallbackNodes(page: Any, books: Book[]): RootNode[] {
   nodes.push(...presented);
   const dict = dictionariesNode(books); if (dict) nodes.push(dict);
   nodes.push(...familyNodes(page), ...wordsNodes(page));
-  const mean = meaningsNode(page); if (mean) nodes.push(mean);
+  // the words' Qurʾān meanings are the tiles at the top of the page (rootGlance): not said again in part IV
   const preps: Any[] = page.preps ?? [];
   if (preps.length) nodes.push({ kind: 'preps', part: 'III', title: 'With prepositions', icon: 'arrow.triangle.branch',
     table: { head: ['use', 'meaning'], rows: preps.slice(0, 8).map((p) => [strip(p.usage ?? p.prep), strip(p.meaning)]) } });
@@ -316,10 +316,33 @@ function filled(n: RootNode, page: Any, books: Book[]): RootNode[] {
     case 'growth': return keep(growthNodes(page));
     case 'words': return keep(wordsNodes(page));
     case 'grid': { const f = familyNodes(page); return f.length ? keep(f) : [n]; }
-    case 'meanings': { const m = meaningsNode(page); return m ? keep([m]) : []; }
+    case 'meanings': return [];   // shown once, as the tiles at the top (rootGlance)
     case 'layers': return presentedNodes(page).filter((x) => x.part === n.part);
     default: return [n];
   }
+}
+
+/// Every Qurʾān meaning of a root's words, each once: the word, its meaning (the short gloss before " — "), the
+/// particle its Arabic gloss names (كتب عليه → عَلَى), its count; the most used words first.
+const PARTICLES: Array<[RegExp, string]> = [[/^(ل|لـ|له|لها|لهم|لك|لكم|لنا)$/, 'لِ'], [/^(علي|على|عليه|عليها|عليهم|عليكم)$/, 'عَلَى'],
+  [/^(في|فيه|فيها|فيهم)$/, 'فِي'], [/^(إلى|الى|إليه|اليه|إليهم)$/, 'إِلَى'], [/^(ب|بـ|به|بها|بهم)$/, 'بِ'], [/^(من|منه|منها)$/, 'مِنْ'],
+  [/^(عن|عنه|عنها)$/, 'عَنْ'], [/^(مع|معه|معهم)$/, 'مَعَ']];
+export function rootGlance(page: Any): Array<{ w: string; en: string; ar: string | null; p: string | null; n: number | null; url?: string }> {
+  const bare = (x: string) => strip(x).replace(/[\u064B-\u0655\u0670\u0640]/g, '');
+  const out: Array<{ w: string; en: string; ar: string | null; p: string | null; n: number | null; url?: string }> = [];
+  const seen = new Set<string>();
+  const words = [...(page.lemmas ?? [])].filter((l: Any) => (Number(l.count) || 0) > 0 && (l.meanings ?? []).length)
+    .sort((a: Any, b: Any) => Number(b.count) - Number(a.count));
+  for (const l of words) for (const m of l.meanings) {
+    const en = strip(m.en).split(' — ')[0].trim(); if (!en) continue;
+    const key = en.toLowerCase(); if (seen.has(key)) continue; seen.add(key);
+    const head = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/);
+    const pb = head.length >= 2 ? bare(head[1]) : '';
+    out.push({ w: strip(l.lemma), en, ar: strip(m.ar ?? '').split(':').slice(1).join(':').trim() || null,
+      p: pb ? PARTICLES.find(([r]) => r.test(pb))?.[1] ?? null : null, n: Number(m.n) || null,
+      ...(l.id ? { url: `com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)}` } : {}) });
+  }
+  return out;
 }
 
 /// The whole page body: the parts in order, each a numbered band with its subtitle, its picture at its opening.
@@ -336,6 +359,10 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   const free = pics.filter((p) => !used.has(p.url));
   const links = linksOf(pres, episodes);
   const md: string[] = [];
+  // at the very top, every meaning the Qurʾān gives the root's words (owner, 2026-12-02: "same here — the root's range
+  // of meanings"): each tile its word, its meaning, the particle that brings it, how often — most used words first
+  const glance = rootGlance(page);
+  if (glance.length) md.push('### Its meanings in the Qurʾān · معانيه في القرآن', '```glance\n' + JSON.stringify({ items: glance }) + '\n```');
   for (const d of dicts) md.push(...nodeMd({ ...d, part: 'top' }));
   const top = nodes.filter((n) => n.part === 'top');
   if (!top.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
