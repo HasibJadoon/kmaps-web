@@ -548,6 +548,8 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
                                expressionsMd: () => string | null): string {
   const authored = (pres?.nodes ?? []).length > 0;
   const all = authored ? pres!.nodes.flatMap((n) => filled(n, page, books)) : fallbackNodes(page, books);
+  // an authored page keeps its own parts, but the memory pictures (72-MEM) are data every root page shows in part VI
+  if (authored && !all.some((n) => n.kind === 'layer:72-MEM')) all.push(...presentedNodes(page).filter((n) => n.kind === 'layer:72-MEM'));
   // every dictionary that files the root, right under the root's name (owner, 2026-12-02: "this right under root")
   const dicts = all.filter((n) => n.kind === 'dictionaries');
   const nodes = all.filter((n) => n.kind !== 'dictionaries');
