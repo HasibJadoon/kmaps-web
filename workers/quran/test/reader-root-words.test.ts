@@ -68,7 +68,11 @@ test('root page: an authored presentation is drawn node by node, with its pictur
   } as any;
   const eps = [{ id: 'EP:bh-roots:0001', no: 1, title: 'Root #1', url: 'com.kmaps.app://episode/EP:bh-roots:0001' }];
   const b = rootReaderDoc({ root: 'سمو' }, [{ slug: 'jawhari_sihah', title: 'الصحاح', key: 'سمو' }], pres, eps).body;
-  assert.ok(b.startsWith('::image[rising](/api/ar/audio/roots/smw/img/a.jpg)'), 'the hero picture first');
+  // the dictionaries right under the root's name, then the hero picture
+  const firstImg = b.indexOf('::image[rising](/api/ar/audio/roots/smw/img/a.jpg)');
+  assert.ok(firstImg >= 0 && !/^## /m.test(b.slice(0, firstImg)), 'the hero picture before the first part');
+  const dictAt = b.indexOf('::word[الصحاح');
+  assert.ok(dictAt < 0 || dictAt < firstImg, 'the dictionaries first, right under the root');
   assert.ok(b.includes('::word[Slides | 19 slides](com.kmaps.app://deck/qr-keyterm-story-smw-root)'));
   assert.ok(b.includes('::word[Full story | read](com.kmaps.app://essay/qr-keyterm-essay-smw-root)'));
   assert.ok(b.includes('::word[Root Stories | #1](com.kmaps.app://episode/EP:bh-roots:0001)'));

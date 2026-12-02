@@ -326,13 +326,17 @@ function filled(n: RootNode, page: Any, books: Book[]): RootNode[] {
 export function presentationMd(page: Any, books: Book[], pres: RootPresentation | null, episodes: RootEpisode[],
                                expressionsMd: () => string | null): string {
   const authored = (pres?.nodes ?? []).length > 0;
-  const nodes = authored ? pres!.nodes.flatMap((n) => filled(n, page, books)) : fallbackNodes(page, books);
+  const all = authored ? pres!.nodes.flatMap((n) => filled(n, page, books)) : fallbackNodes(page, books);
+  // every dictionary that files the root, right under the root's name (owner, 2026-12-02: "this right under root")
+  const dicts = all.filter((n) => n.kind === 'dictionaries');
+  const nodes = all.filter((n) => n.kind !== 'dictionaries');
   // pictures: the hero first, then one at the opening of each part that has none of its own
   const pics = [...(pres?.images ?? [])];
   const used = new Set(nodes.map((n) => n.image?.url).filter(Boolean));
   const free = pics.filter((p) => !used.has(p.url));
   const links = linksOf(pres, episodes);
   const md: string[] = [];
+  for (const d of dicts) md.push(...nodeMd({ ...d, part: 'top' }));
   const top = nodes.filter((n) => n.part === 'top');
   if (!top.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
   for (const n of top) md.push(...nodeMd(n));
