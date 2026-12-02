@@ -102,7 +102,7 @@ export function readerSourceRoutes(router: Router<QuranEnv>) {
     const doc: Doc = {
       docId: `QR:TAFSIR:${book}:${s}:${a}`, title: clean(head.book_title_ar) || book, kicker: 'Tafsīr', kickerAr: clean(head.author_name_ar) || null,
       badge: `${s}:${a}`, facts: [clean(head.author_name_ar), head.death_year_hijri ? `ت ${head.death_year_hijri}هـ` : ''].filter(Boolean),
-      body: [card, ...md].filter(Boolean).join('\n\n'), marks: { ref: `QRTAFSIR:${book}:${s}:${a}`, domain: 'quran' },
+      body: [card, `### ${clean(head.author_name_ar) || clean(head.book_title_ar) || book}`, ...md].filter(Boolean).join('\n\n'), marks: { ref: `QRTAFSIR:${book}:${s}:${a}`, domain: 'quran' },
     };
     return ok(doc);
   }, { browser: 60, edge: 3600 }));
@@ -126,7 +126,8 @@ export function readerSourceRoutes(router: Router<QuranEnv>) {
     const card = await ayahCard(env, s, a);
     const doc: Doc = {
       docId: `QR:IRAB:${book}:${s}:${a}`, title: clean(use[0].source_title) || book, kicker: 'Iʿrāb', kickerAr: 'الإعراب', badge: `${s}:${a}`,
-      body: [card, ...md].filter(Boolean).join('\n\n'), marks: { ref: `QRIRAB:${book}:${s}:${a}`, domain: 'quran' },
+      // a heading between the āyah card and the book, so the two panels never run together
+      body: [card, md[0]?.startsWith('### ') ? null : `### ${clean(use[0].source_title) || book}`, ...md].filter(Boolean).join('\n\n'), marks: { ref: `QRIRAB:${book}:${s}:${a}`, domain: 'quran' },
     };
     return ok(doc);
   }, { browser: 60, edge: 3600 }));
