@@ -124,7 +124,7 @@ function aslNodes(page: Any): RootNode[] {
   // the Core Picture: the agreed first meaning, then each author and what he gives (owner, 2026-12-02: "author → presents")
   const byAge = [...rows].sort((a, b) => (a.deathHijri ?? 9999) - (b.deathHijri ?? 9999));
   return [{ kind: 'asl', part: 'I', title: null, icon: 'lightbulb',
-            gloss: { general: asl?.primary?.en ? [strip(asl.primary.en)] : [],
+            gloss: { general: [],
                      groups: byAge.map((r) => ({ w: strip(r.who ?? r.source?.author ?? r.source?.book ?? ''), n: null, url: r.source ? lexUrl(r.source) : null, words: [strip(r.en)] }))
                        .filter((g) => g.w && g.words[0]) } }];
 }
@@ -239,7 +239,8 @@ export function presentedNodes(page: Any): RootNode[] {
         // oldest first, each once (owner, 2026-12-02: "just Core Picture main heading, then author → presents")
         const p = rows.find((r) => r.note === 'primary');
         const byAge = [...rows].sort((a, b) => (a.count ?? 9999) - (b.count ?? 9999));
-        out.push({ ...base, title: null, gloss: { general: p?.en ? [strip(p.en)] : [],
+        void p;   // no lead line: the agreed reading is one of the rows (Ibn Durayd's for كتب), never said twice
+        out.push({ ...base, title: null, gloss: { general: [],
           groups: byAge.map((r) => ({ w: strip(r.who ?? r.label ?? ''), n: null, url: r.source ? lexUrl({ source: r.source.slug, root: r.source.root }) : null, words: [strip(r.en)] }))
             .filter((g) => g.w && g.words[0]) } });
         break;
@@ -295,7 +296,7 @@ export function presentedNodes(page: Any): RootNode[] {
 export function fallbackNodes(page: Any, books: Book[]): RootNode[] {
   const nodes: RootNode[] = [];
   const pic = page.picture;
-  // the Core Picture rows say the first meaning in English; its Arabic line is said only here
+  // the Core Picture rows say each book's first meaning in English; the picture's Arabic line is said only here
   const aslLine = [page.asl?.primary?.en].map(strip);
   const lede = [pic?.en, pic?.ar].map(strip).filter((x) => x && !aslLine.includes(x));
   const presented = presentedNodes(page);
