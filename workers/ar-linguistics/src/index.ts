@@ -35,6 +35,7 @@ import { registryRoutes } from './routes/registry';
 import { dsRoutes } from './routes/ds';
 import { arcRoutes } from './routes/arcs';
 import { rootPresentRoutes } from './routes/root-present';
+import { presentNodeRoutes } from './routes/present-nodes';
 import { sarfRoutes } from './routes/sarf';
 import { softFail } from '../../shared/src/soft-fail';
 
@@ -85,6 +86,7 @@ registryRoutes(router);
 dsRoutes(router);
 arcRoutes(router);
 rootPresentRoutes(router);
+presentNodeRoutes(router);
 sarfRoutes(router);
 drillSourceRoutes(router);
 drillGrammarRoutes(router);

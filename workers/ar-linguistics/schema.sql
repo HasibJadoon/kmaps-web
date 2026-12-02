@@ -4105,3 +4105,31 @@ CREATE TRIGGER trig_alsc_fts_ad AFTER DELETE ON ar_ling_source_chunk BEGIN INSER
 CREATE TRIGGER trig_alsc_fts_ai AFTER INSERT ON ar_ling_source_chunk BEGIN INSERT INTO ar_ling_source_chunks_fts(rowid, heading_norm, text_ar, text_en) VALUES (new.rowid, COALESCE(new.heading_norm,''), COALESCE(new.text_ar,''), COALESCE(new.text_en,'')); END;
 
 CREATE TRIGGER trig_alsc_fts_au AFTER UPDATE ON ar_ling_source_chunk BEGIN INSERT INTO ar_ling_source_chunks_fts(ar_ling_source_chunks_fts, rowid, heading_norm, text_ar, text_en) VALUES ('delete', old.rowid, COALESCE(old.heading_norm,''), COALESCE(old.text_ar,''), COALESCE(old.text_en,'')); INSERT INTO ar_ling_source_chunks_fts(rowid, heading_norm, text_ar, text_en) VALUES (new.rowid, COALESCE(new.heading_norm,''), COALESCE(new.text_ar,''), COALESCE(new.text_en,'')); END;
+
+CREATE TABLE ar_ling_present_node (
+  id TEXT PRIMARY KEY,                                         -- PN:<scope>:<key>[:<path>]
+  parent_id TEXT REFERENCES ar_ling_present_node(id) ON DELETE CASCADE,   -- NULL for a page node
+  page_id TEXT NOT NULL,                                       -- the page node's id (itself for a page node)
+  seq INTEGER NOT NULL,                                        -- order within the page, depth-first
+  depth INTEGER NOT NULL DEFAULT 0,                            -- 0 page · 1 band · 2 section · 3 sub-section …
+  kind TEXT NOT NULL,                                          -- page · band · section · block
+  scope TEXT NOT NULL CHECK (scope IN ('root', 'lemma')),
+  root_norm TEXT NOT NULL,
+  lemma_id TEXT,
+  sub_code TEXT REFERENCES ar_ling_reg_sub_layer(sub_code),    -- the root layer this node presents
+  title_en TEXT, title_ar TEXT, icon TEXT, anchor TEXT,
+  body_md TEXT NOT NULL DEFAULT '',                            -- reader markdown, ready to show
+  head_json TEXT CHECK (head_json IS NULL OR json_valid(head_json)),           -- page node: title, kicker, badge, facts, voice
+  refs_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(refs_json)),
+  build_v TEXT NOT NULL,
+  built_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX ar_ling_present_node_page ON ar_ling_present_node (page_id, seq);
+CREATE INDEX ar_ling_present_node_parent ON ar_ling_present_node (parent_id, seq);
+
+CREATE VIEW ar_ling_present_backlink_v AS
+SELECT n.id AS node_id, n.page_id, n.scope, n.root_norm, n.lemma_id, n.sub_code, n.anchor,
+       json_extract(r.value, '$.t') AS ref_type,
+       COALESCE(json_extract(r.value, '$.ref'), json_extract(r.value, '$.id'), json_extract(r.value, '$.root')) AS ref_key,
+       json_extract(r.value, '$.source') AS ref_source, json_extract(r.value, '$.book') AS ref_book
+  FROM ar_ling_present_node n, json_each(n.refs_json) r;

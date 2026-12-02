@@ -4,6 +4,7 @@ import { ok, notFound } from '../../../shared/src/response';
 import type { QuranEnv } from '../env';
 import { lexiconLemma, lexiconRoot } from './practice-sarf';
 import { createAlClient } from '../clients/al.client';
+import { docNodes, rootPageId, lemmaPageId } from '../present-nodes';
 import { lemmaReaderDoc, rootReaderDoc, type FamilyUse, type RootEpisode, type RootPresentation } from '../reader-lexicon';
 
 // The lexicon's root and lemma pages in the app's one reader (owner, 2026-11-18): the same data the Forms & words
@@ -15,8 +16,45 @@ const READER_V = '2026-12-02v';
 export function readerLexiconRoutes(router: Router<QuranEnv>) {
   // the page's shape is part of the cache key, so a new shape is never served from an older answer
   const shaped = (req: Request) => { const u = new URL(req.url); u.searchParams.set('v', READER_V); return new Request(u.toString(), req); };
+  // a page is read from its presentation nodes (AL ar_ling_present_node) when they are built; else composed here
+  const fromNodes = async (env: QuranEnv, pageId: string): Promise<unknown | null> => {
+    if (!env.AR_LINGUISTICS) return null;
+    const r = await env.AR_LINGUISTICS.fetch(`https://al/al/reader/present/${encodeURIComponent(pageId)}`).catch(() => null);
+    return r?.ok ? ((await r.json()) as { data: unknown }).data : null;
+  };
   router.get('/qr/reader/root/:root', (req, env, params) => cached(shaped(req), async () => {
     const root = decodeURIComponent(params.root ?? '').trim();
+    const built = await fromNodes(env, rootPageId(root));
+    if (built) return ok(built);
+    const doc = await buildRootDoc(env, root);
+    return doc ? ok(doc) : notFound(`root ${root}`);
+  }, { browser: 60, edge: 3600 }));
+
+  router.get('/qr/reader/lemma/:id', (req, env, params) => cached(shaped(req), async () => {
+    const id = decodeURIComponent(params.id ?? '').trim();
+    const built = await fromNodes(env, lemmaPageId(id));
+    if (built) return ok(built);
+    const doc = await buildLemmaDoc(env, id);
+    return doc ? ok(doc) : notFound(`lemma ${id}`);
+  }, { browser: 60, edge: 3600 }));
+
+  // the build step: a page composed from the root layers, cut into its node tree, for the seeder to store in AL
+  // (GET /qr/present/build/root/:root · /qr/present/build/lemma/:id — read only; nothing is written here)
+  router.get('/qr/present/build/root/:root', async (_req, env, params) => {
+    const root = decodeURIComponent(params.root ?? '').trim();
+    const doc = await buildRootDoc(env, root);
+    return doc ? ok({ nodes: docNodes(doc, { scope: 'root', root }) }) : notFound(`root ${root}`);
+  });
+  router.get('/qr/present/build/lemma/:id', async (_req, env, params) => {
+    const id = decodeURIComponent(params.id ?? '').trim();
+    const doc = await buildLemmaDoc(env, id);
+    const root = (doc as { root?: string } | null)?.root ?? '';
+    return doc ? ok({ nodes: docNodes(doc, { scope: 'lemma', root, lemmaId: id }) }) : notFound(`lemma ${id}`);
+  });
+}
+
+/// A root's page composed from its layers (and its CM narrative, its Studio episodes).
+export async function buildRootDoc(env: QuranEnv, root: string) {
     type Overview = { sources: Array<{ source_slug: string; title_ar?: string; title_short_ar?: string; author?: string;
       author_death_ah?: number | null; sections?: number; root_norm?: string; found_under?: string; isUnbuilt?: boolean }> };
     type Book = { slug: string; title: string; key: string; author?: string | null; death?: number | null };
@@ -31,7 +69,7 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
       }));
     };
     const [page, books] = await Promise.all([lexiconRoot(env, root, false), booksOf()]);
-    if (!page) return notFound(`root ${root}`);
+    if (!page) return null;
     // the root's own reads: its presentation nodes, essay, slides and pictures (CM) and its Root Stories episodes (Studio)
     const uid = (page as { rootUid?: string }).rootUid;
     const get = async <T,>(svc: Fetcher | undefined, url: string): Promise<T | null> =>
@@ -40,13 +78,13 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
       get<RootPresentation>(env.CONTENT, `https://cm/cm/roots/${encodeURIComponent(uid)}/presentation`),
       get<{ episodes: RootEpisode[] }>(env.STUDIO, `https://st/st/roots/${encodeURIComponent(uid)}/episodes`),
     ]) : [null, null];
-    return ok(rootReaderDoc(page, books, pres, eps?.episodes ?? []));
-  }, { browser: 60, edge: 3600 }));
+    return rootReaderDoc(page, books, pres, eps?.episodes ?? []);
+}
 
-  router.get('/qr/reader/lemma/:id', (req, env, params) => cached(shaped(req), async () => {
-    const id = decodeURIComponent(params.id ?? '').trim();
+/// A word's page composed from its layers.
+export async function buildLemmaDoc(env: QuranEnv, id: string) {
     const page = await lexiconLemma(env, id, false) as Record<string, unknown> | null;
-    if (!page) return notFound(`lemma ${id}`);
+    if (!page) return null;
     // how often the Qurʾān uses each seat of the root's verb family, for the Bayyinah-style chart
     const root = String(page.root ?? '').replace(/\s+/g, '');
     // Lane's range of meaning, for each form's chart and for a noun's own page
@@ -70,6 +108,5 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
       const rootPage = await lexiconRoot(env, root, false).catch(() => null) as { lemmas?: unknown[] } | null;
       page.formVerbs = rootPage?.lemmas ?? [];
     }
-    return ok(lemmaReaderDoc(page));
-  }, { browser: 60, edge: 3600 }));
+    return { ...lemmaReaderDoc(page), root: String(page.root ?? '').replace(/\s+/g, '') };
 }
