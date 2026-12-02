@@ -36,3 +36,9 @@ test('every reference a node makes, typed, for backlinks', () => {
     { t: 'lemma', id: 'AL:x' }, { t: 'tafsir', book: 'razi', ref: '40:2' },
   ]);
 });
+
+test('a Lane section is filed under 010-SRC even when its title says range of meaning', () => {
+  const n = docNodes({ body: '## :tablecells: The verb family · الصرف {#tables}\n\n#### Its range in Lane · نطاق المعنى عند لين (Form II) · 2 senses\n\n- x' },
+    { scope: 'lemma', root: 'سمو', lemmaId: 'AL:2' });
+  assert.equal(n[2].sub_code, '010-SRC');
+});

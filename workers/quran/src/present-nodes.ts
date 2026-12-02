@@ -25,7 +25,7 @@ const BY_ANCHOR: Record<string, string> = {
   preps: '20-GOV', uses: '20-GOV', near: '80-KIN', opposites: '30-KIN', expressions: '82-EXPR',
 };
 const BY_TITLE: Array<[RegExp, string]> = [
-  [/preposition|التعدية/i, '20-GOV'], [/range of meaning|نطاق المعنى/i, '14-SENSE'], [/\bin lane\b|لين/i, '010-SRC'],
+  [/\bin lane\b|عند لين|^لين/i, '010-SRC'], [/preposition|التعدية/i, '20-GOV'], [/range of meaning|نطاق المعنى/i, '14-SENSE'],
   [/dictionar|in every book|المعاجم/i, '010-SRC'], [/verb|grid|family|الصرف/i, '22-BAB'], [/words|lemma|اللفظ/i, '200-LEM'],
   [/opposite|ضد/i, '30-KIN'], [/near|synonym/i, '80-KIN'], [/expression|تعبير/i, '82-EXPR'], [/sound change|iʿlāl|إعلال/i, '24-ILAL'],
   [/variant|لغات/i, '02-VARI'], [/field|حقل/i, '32-FIELD'], [/axes|moves along|محاور/i, '15-AXIS'], [/grew|evolution|تطور/i, '16-TAT'],
