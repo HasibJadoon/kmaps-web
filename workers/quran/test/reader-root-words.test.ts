@@ -160,16 +160,17 @@ test('a usage note in plain words: no transliteration, no capitals, first clause
   assert.equal(plainMeaning('to write TO someone — send a letter'), 'to write to someone — send a letter');
 });
 
-test('where the meaning starts: each reading once — books grouped as the sides of one graphic, their words in the popup', async () => {
+test('where the meaning starts: each reading once — a brick wall per reading, its books the bricks, their words in the popup', async () => {
   const { presentedNodes } = await import('../src/root-presentation');
   const row = (who: string, d: number, en: string, reading: string, primary = false) => ({ who, count: d, en, ar: 'نص', reading, note: primary ? 'primary' : null, source: { slug: 'x', root: 'كتب', book: 'ك' } });
   const page = { root: 'كتب', present: [{ code: '12-ASL', part: 'I', shape: 'authors', title: 'Where the meaning starts', rows: [
     row('الجوهري', 393, 'writing; the book', 'writing'), row('ابن دريد', 321, 'joining one thing to another', 'joining one thing to another', true),
     row('ابن منظور', 711, 'to write a thing', 'writing'), row('الخليل', 170, 'stitching', 'joining one thing to another')] }] };
   const ns = presentedNodes(page);
-  assert.equal(ns.length, 1, 'one graphic under the one heading');
-  const t = ns[0].meaningTiles!;
-  assert.equal(ns[0].part, 'top', 'no part of its own, no heading');
-  assert.deepEqual(t.map((x: any) => [x.en, x.n, x.star]), [['joining one thing to another', 2, true], ['writing', 2, false]], 'a tile per first meaning, oldest first');
-  assert.deepEqual(t[0].details.map((d: any) => d.title), ['الخليل', 'ابن دريد'], 'each tile opens only its own books');
+  assert.equal(ns.length, 2, 'one brick wall per reading');
+  assert.ok(ns.every((n) => n.part === 'I' && !n.title), 'under the part heading, no titles of their own');
+  const g = ns.map((n) => n.graphic as any);
+  assert.deepEqual(g.map((x) => [x.kind, x.term, x.items.length]), [['bricks', 'joining one thing to another', 2], ['bricks', 'writing', 2]], 'the agreed reading first');
+  assert.deepEqual(g[0].items.map((x: any) => [x.slab, x.icon]), [['الخليل', 'book.closed'], ['ابن دريد', 'star.fill']], 'bricks oldest first, the agreed one starred');
+  assert.deepEqual(g[0].details.map((d: any) => d.title), ['الخليل', 'ابن دريد'], 'each wall opens only its own books');
 });

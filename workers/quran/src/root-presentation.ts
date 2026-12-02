@@ -266,27 +266,23 @@ export function presentedNodes(page: Any): RootNode[] {
           if (!g) { g = { en: strip(r.reading) || strip(r.en), ar: strip(r.readingAr) || null, rows: [] }; groups.push(g); } g.rows.push(r); }
         if (p) groups.sort((a, b) => Number(b.rows.includes(p)) - Number(a.rows.includes(p)));
         const who = (r: Any) => strip(r.who ?? r.label ?? '');
-        const chip = (r: Any) => ({ icon: r === p ? 'star.fill' : 'book.closed', en: [who(r), r.count ? `${r.count}هـ` : ''].filter(Boolean).join(' · ') });
         const details = byAge.map((r) => {
           const url = r.source ? lexUrl({ source: r.source.slug, root: r.source.root }) : null;
           return { title: who(r), sub: [strip(r.source?.book ?? r.label ?? ''), r.count ? `ت ${r.count}هـ` : ''].filter(Boolean).join(' · ') || null,
             lines: [{ ar: strip(r.ar) || null, en: strip(r.en) || null }, ...((r.examples ?? []) as string[]).slice(0, 2).map((x) => ({ ar: strip(x), en: null }))].filter((l) => l.ar || l.en),
             more: url ? { label: 'Open the book', url } : null };
         });
-        // each reading ONCE, as a small brick wall (owner, 2026-12-02: "design the infographic — all like bricks; only
-        // the unique ones"): the reading is the foundation, its books the bricks laid on it in time order — each brick
-        // its author, the book and the year, the agreed one starred; its books' own words open from the wall's button
-        // ONE picture, read at a glance (owner, 2026-12-02: "useful for the user — one compact picture; the books are
-        // footnotes and links"): where the meaning starts and where it goes — the readings in the order the books first
-        // give them (oldest first), one plain line saying who gives which; each book's words are the footnotes behind
-        // the button, and the books themselves are the dictionary links at the top
-        const byFirst = [...groups].sort((a, b) => Math.min(...a.rows.map((r) => r.count ?? 9999)) - Math.min(...b.rows.map((r) => r.count ?? 9999)));
-        const oldest = (g: typeof groups[number]) => [...g.rows].sort((a, b) => (a.count ?? 9999) - (b.count ?? 9999))[0];
-        // one row of tiles, no heading (owner, 2026-12-02: "each meaning a tile and an icon to view the books — all in
-        // one row"): each first meaning its Arabic, its meaning, how many books give it; its tile opens those books' words
-        const tiles = byFirst.map((g) => ({ ar: g.ar ?? null, en: g.en, n: g.rows.length, star: !!p && g.rows.includes(p),
-          details: details.filter((d) => g.rows.some((r) => who(r) === d.title)) }));
-        out.push({ ...base, part: 'top', title: null, meaningTiles: tiles });
+        // THE structure, always (owner, 2026-12-02: "this will always be like that structure … this is good"): each
+        // reading once, as a brick wall — the reading the gold foundation (English + Arabic), its books the bricks laid
+        // on it in time order (author, book, year; the agreed one starred), and under each wall its books' own words
+        // behind one button (the shared popup)
+        groups.forEach((g, gi) => {
+          const items = g.rows.map((r) => ({ icon: r === p ? 'star.fill' : 'book.closed', slab: who(r),
+            ar: strip(r.source?.book ?? '') || who(r), en: r.count ? `${r.count}هـ` : '' }));
+          const mine = details.filter((d) => g.rows.some((r) => who(r) === d.title));
+          out.push({ ...base, kind: gi === 0 ? base.kind : `${base.kind}:${gi}`, title: null,
+            graphic: { kind: 'bricks', term: g.en, termAr: g.ar ?? '', items, details: mine, detail_label: 'Each book’s own words' } });
+        });
         break;
       }
       case 'timeline': {
