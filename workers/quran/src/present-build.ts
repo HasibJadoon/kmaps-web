@@ -56,7 +56,12 @@ function rangeRows(t: Any, verb: string, meanings: Any[], lane: Any | null, cons
     add(r, { en: strip(x.meaning), ar: null, n: null, src: null }, ref ? [ref] : []);
   }
   // Lane's senses for this form: those with a particle in their Arabic go under it, the rest under the verb alone
-  for (const sns of (lane?.senses ?? []).slice(0, 12)) {
+  // only a clean line about THIS verb (owner, 2026-12-03, اكتتب: "is a quasi- syn", «الكتتاب فى الفرض …»): no fragment
+  // of Lane's cross-references, and an Arabic head that is the verb itself
+  const head = bareAr(verb);
+  const clean = (sns: Any) => { const en = strip(sns.en ?? ''); const a0 = bareAr(strip(sns.ar ?? '').split(/\s+/)[0] ?? '');
+    return en.split(/\s+/).length >= 3 && !/quasi-|\bsyn\b|\bsee\b/i.test(en) && (!a0 || !head || a0.startsWith(head)); };
+  for (const sns of (lane?.senses ?? []).filter(clean).slice(0, 12)) {
     const toks = strip(sns.ar ?? '').split(/\s+/);
     const p = toks.slice(1).map((w: string) => particle(w)).find(Boolean) ?? null;
     add(rowOf(p), { en: strip(sns.en), ar: strip(sns.ar) || null, n: null, src: 'Lane' });
