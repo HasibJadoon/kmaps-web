@@ -109,7 +109,10 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
 export function rootPresentRoutes(router: Router<ArLinguisticsEnv>) {
   // GET /al/root/lane-forms/:root — Lane's article as each form's (and each noun's) range of meaning: label, the Arabic
   // use Lane glosses, his English (lib/lane-senses.ts). Read straight from his blocks, so every root Lane files has it.
-  router.get('/al/root/lane-forms/:root', (req, env, params) => cached(req, async () => {
+  // the extractor's version is part of the cache key: a better reading of Lane is never served from an older one
+  const LANE_V = '2026-12-02c';
+  const laneKey = (req: Request) => { const u = new URL(req.url); u.searchParams.set('v', LANE_V); return new Request(u.toString(), req); };
+  router.get('/al/root/lane-forms/:root', (req, env, params) => cached(laneKey(req), async () => {
     const root = decodeURIComponent(params.root ?? '').trim();
     if (!root) return badRequest('root required');
     const blocks = await query<LaneBlock>(env.DB_AL,

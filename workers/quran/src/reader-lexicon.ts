@@ -194,7 +194,7 @@ export function formSenseMd(t: Any, meanings: Any[], constructions: Any[], lane:
     if (!p || rows.some((r) => r.p === p)) continue;
     // its count from the constructions, else from the Qurʾān meaning that names this particle
     const fromMeaning = meanings.find((m) => { const k = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/); return k.length >= 2 && particle(k[1]) === p; });
-    rows.push({ p, meaning: strip(x.meaning), name: strip(x.name), n: countOf(p) ?? (Number(fromMeaning?.n) || null), at: x.quote ? `${strip(x.quote).replace(/\s*\d+:\d+\s*$/, '')} ${quoteRef(x.quote)}`.trim() : '' });
+    rows.push({ p, meaning: strip(x.meaning), name: strip(x.name), n: countOf(p) || (Number(fromMeaning?.n) || null), at: x.quote ? `${strip(x.quote).replace(/\s*\d+:\d+\s*$/, '')} ${quoteRef(x.quote)}`.trim() : '' });
   }
   for (const m of meanings) {
     const toks = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/);
