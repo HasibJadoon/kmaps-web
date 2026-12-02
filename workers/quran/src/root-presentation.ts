@@ -197,7 +197,8 @@ function meaningsNode(page: Any): RootNode | null {
   if (!ws.length) return null;
   const lines: string[] = [];
   for (const l of ws) {
-    lines.push(`**[${strip(l.lemma)}](com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)})**${l.count ? ` · ${l.count}×` : ''}`);
+    // the word alone on its line: an Arabic word and a count on one line reorder right-to-left ("×310 · سماء")
+    lines.push(`**[${strip(l.lemma)}](com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)})**`);
     for (const m of l.meanings) {
       const ay = (m.ayat ?? []).slice(0, 3).map((r: string) => `[${r}](${quranUrl(r)})`).join(' · ');
       lines.push(`- ${strip(m.en)}${m.n ? ` — ${m.n}×` : ''}${ay ? ` · ${ay}` : ''}`);
