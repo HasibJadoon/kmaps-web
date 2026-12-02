@@ -273,10 +273,15 @@ export function presentedNodes(page: Any): RootNode[] {
         // each reading ONCE, as a small brick wall (owner, 2026-12-02: "design the infographic — all like bricks; only
         // the unique ones"): the reading is the foundation, its books the bricks laid on it in time order — each brick
         // its author, the book and the year, the agreed one starred; its books' own words open from the wall's button
-        // ONE graphic under the part's one heading (owner: "one heading, compact"): a wall per reading, stacked
-        const sections = groups.map((g) => ({ title: g.en, titleAr: g.ar ?? '', items: g.rows.map((r) => ({ icon: r === p ? 'star.fill' : 'book.closed', slab: who(r),
-          ar: strip(r.source?.book ?? '') || who(r), en: r.count ? `${r.count}هـ` : '' })) }));
-        out.push({ ...base, title: null, graphic: { kind: 'bricks', sections, details, detail_label: L.detailLabel ?? 'Each book’s own words' } });
+        // each reading ONCE, as a bar (owner, 2026-12-02: book names in bricks were "not useful for the end user"): the
+        // reading as the title, its Arabic, the clearest book's own words as the line (the agreed book, else the oldest),
+        // how many books give it on the tab; every book and its words stay behind the one button
+        const items = groups.map((g) => {
+          const best = g.rows.find((r) => r === p) ?? g.rows[0];
+          return { icon: (!!p && g.rows.includes(p)) ? 'star.fill' : 'book.closed.fill', en: g.en, ar: g.ar ?? undefined,
+            label: `${strip(best.en)} — ${who(best)}، ${strip(best.source?.book ?? '')}`, ref: `${g.rows.length} ${g.rows.length === 1 ? 'book' : 'books'}` };
+        });
+        out.push({ ...base, title: null, graphic: { kind: 'bars', items, details, detail_label: L.detailLabel ?? 'Each book’s own words' } });
         break;
       }
       case 'timeline': {

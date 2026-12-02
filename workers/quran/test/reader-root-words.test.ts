@@ -169,8 +169,8 @@ test('where the meaning starts: each reading once — books grouped as the sides
   const ns = presentedNodes(page);
   assert.equal(ns.length, 1, 'one graphic under the one heading');
   const g = ns[0].graphic;
-  assert.equal(g.kind, 'bricks');
-  assert.deepEqual(g.sections.map((x: any) => x.title), ['joining one thing to another', 'writing'], 'a wall per reading, the agreed one first');
-  assert.deepEqual(g.sections[0].items.map((i: any) => [i.slab, i.icon]), [['الخليل', 'book.closed'], ['ابن دريد', 'star.fill']], 'books as bricks, oldest first, the agreed one starred');
+  assert.equal(g.kind, 'bars');
+  assert.deepEqual(g.items.map((x: any) => [x.en, x.ref, x.icon]), [['joining one thing to another', '2 books', 'star.fill'], ['writing', '2 books', 'book.closed.fill']], 'a bar per reading, the agreed one first, its book count on the tab');
+  assert.ok(g.items[0].label.startsWith('joining one thing to another — ابن دريد'), 'the agreed book’s own words as the line');
   assert.equal(g.details.length, 4, 'one button opens every book’s words');
 });
