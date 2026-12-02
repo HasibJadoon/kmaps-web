@@ -71,10 +71,13 @@ export function nodeMd(n: RootNode): string[] {
   if (n.image?.url) out.push(`::image[${strip(n.image.alt ?? '')}](${n.image.url})`);
   if (n.text) out.push(n.text.trim());
   if (n.ayah?.ref && n.ayah.ar) out.push(`> ﴿${strip(n.ayah.ar)}﴾\n> ${strip(n.ayah.en ?? '')} [(${n.ayah.ref})](${quranUrl(n.ayah.ref)})`);
+  // each voice its own block (owner, 2026-12-02: "make line new concept"): who says it and what it means on a plain
+  // line, then their Arabic alone in a panel — never merged into the āyah's panel or the next scholar's
   for (const q of n.quotes ?? []) {
-    const lines = [q.ar && `> ${strip(q.ar)}`, q.en && `> *${strip(q.en)}*`,
-                   q.cite && `> **${q.url ? `[${strip(q.cite)}](${q.url})` : strip(q.cite)}**`].filter(Boolean);
-    if (lines.length) out.push(lines.join('\n'));
+    const who = q.cite ? `**${q.url ? `[${strip(q.cite)}](${q.url})` : strip(q.cite)}**` : '';
+    const lead = [who, q.en ? strip(q.en) : ''].filter(Boolean).join(' — ');
+    if (lead) out.push(lead);
+    if (q.ar) out.push(`> ${strip(q.ar)}`);
   }
   if (fits(n.graphic)) out.push('```graphic\n' + JSON.stringify(n.graphic) + '\n```');
   if (n.table?.head?.length && n.table.rows?.length) {
