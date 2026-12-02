@@ -323,7 +323,7 @@ export function presentedNodes(page: Any): RootNode[] {
         const icons = typeof L.itemIcon === 'string' && L.itemIcon && L.itemIcon !== 'circle.hexagongrid' ? [L.itemIcon] : ['lightbulb.fill', 'arrow.triangle.branch', 'scalemass.fill', 'link'];   // the generic grid placeholder says nothing
         // a long line (a memory picture's story) keeps its first sentence on the bar; the whole of it opens from the
         // graphic's button (owner, 2026-12-02: the petals cut the words off — "use different for this")
-        const first = (x: string) => { const m = x.match(/^.{20,}?[.!?](?=\s|$)/); return m ? m[0] : x; };
+        const first = (x: string) => { const m = x.match(/^.{45,}?[.!?](?=\s|$)/); return m ? m[0] : x; };   // a short opener takes the next sentence with it
         const shown = rows.slice(0, cap(4));
         const items = shown.map((r, i) => ({ icon: icons[i % icons.length], en: head(r), ...(r.ar && /[\u0600-\u06FF]/.test(strip(r.ar)) ? { ar: t(r.ar, 30) } : {}), label: first(line(r)) }))
           .filter((x) => x.en);
