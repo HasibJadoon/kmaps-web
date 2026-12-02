@@ -26,6 +26,8 @@ export type RootNode = {
   doors?: Array<{ label: string; sub?: string | null; url: string }> | null;
   /// rows: a lead line, then each row its handle and its words (```gloss)
   gloss?: { general: string[]; groups: Array<{ w: string; n: number | null; url: string | null; words: string[]; detail?: Any }> } | null;
+  /// the root's first meanings as one row of tiles (```tiles)
+  meaningTiles?: Array<{ ar: string | null; en: string; n: number; star: boolean; details: Any[] }> | null;
 };
 /** The root's published reads (CM GET /cm/roots/:uid/presentation): its presentation nodes, essay, deck, pictures. */
 export type RootPresentation = {
@@ -104,6 +106,7 @@ export function nodeMd(n: RootNode): string[] {
     if (q.ar) out.push(`> ${strip(q.ar)}`);
   }
   if (n.gloss?.groups?.length) out.push('```gloss\n' + JSON.stringify(n.gloss) + '\n```');
+  if (n.meaningTiles?.length) out.push('```tiles\n' + JSON.stringify({ items: n.meaningTiles }) + '\n```');
   if (fits(n.graphic)) out.push('```graphic\n' + JSON.stringify(n.graphic) + '\n```');
   if (n.table?.head?.length && n.table.rows?.length) {
     out.push([`| ${n.table.head.map(cell).join(' | ')} |`, `|${n.table.head.map(() => '---').join('|')}|`,
@@ -279,12 +282,11 @@ export function presentedNodes(page: Any): RootNode[] {
         // the button, and the books themselves are the dictionary links at the top
         const byFirst = [...groups].sort((a, b) => Math.min(...a.rows.map((r) => r.count ?? 9999)) - Math.min(...b.rows.map((r) => r.count ?? 9999)));
         const oldest = (g: typeof groups[number]) => [...g.rows].sort((a, b) => (a.count ?? 9999) - (b.count ?? 9999))[0];
-        // meanings only (owner, 2026-12-02: "the person wants to see meanings"): each reading in the books' own plainest
-        // words — the agreed book's, else the oldest — no book names or counts (those are the footnotes)
-        const meaningOf = (g: typeof groups[number]) => strip((g.rows.find((r) => r === p) ?? oldest(g)).en);
-        const item = { icon: 'lightbulb.fill', en: byFirst.map((g) => g.en).join(' → '), ar: byFirst.map((g) => g.ar).filter(Boolean).join(' ← ') || undefined,
-          label: byFirst.map((g, i) => `${i === 0 ? 'First' : 'Then'}: ${meaningOf(g)}`).join(' · ') };
-        out.push({ ...base, title: null, graphic: { kind: 'bars', items: [item], details, detail_label: L.detailLabel ?? 'Footnotes: each book’s words' } });
+        // one row of tiles, no heading (owner, 2026-12-02: "each meaning a tile and an icon to view the books — all in
+        // one row"): each first meaning its Arabic, its meaning, how many books give it; its tile opens those books' words
+        const tiles = byFirst.map((g) => ({ ar: g.ar ?? null, en: g.en, n: g.rows.length, star: !!p && g.rows.includes(p),
+          details: details.filter((d) => g.rows.some((r) => who(r) === d.title)) }));
+        out.push({ ...base, part: 'top', title: null, meaningTiles: tiles });
         break;
       }
       case 'timeline': {
@@ -535,7 +537,7 @@ export function uniqueNodes(nodes: RootNode[], page: Any, general: { general: st
     }
     n.gloss?.groups.forEach((g) => g.words.forEach(add)); n.quotes?.forEach((q) => add(q.en)); n.table?.rows.forEach((r) => add(r[1]));
     if (n.text) add(n.text);
-    const empty = !n.gloss && !n.text && !n.quotes?.length && !n.table && !n.graphic && !n.tiles?.length && !n.lemmas?.length && !n.image && !n.ayah && !n.doors?.length && !n.audio;
+    const empty = !n.gloss && !n.text && !n.quotes?.length && !n.table && !n.graphic && !n.tiles?.length && !n.lemmas?.length && !n.image && !n.ayah && !n.doors?.length && !n.audio && !n.meaningTiles?.length;
     if (!empty || n.kind === 'expressions' || n.kind === 'narration') out.push(n);
   }
   return out;
@@ -560,10 +562,12 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   // this, infographic style"): the root's own sense words, then each Qurʾān word with its senses — each word opens its page
   const general = rootGeneral(page);
   if (general.general.length || general.groups.length) md.push('### What it means · معناه', '```graphic\n' + JSON.stringify(meaningBars(page, general)) + '\n```');
+  // the first meanings' tiles sit right under it, before the dictionaries (no heading)
+  for (const n of all.filter((x) => x.meaningTiles?.length)) md.push(...nodeMd({ ...n, title: null }));
   for (const d of dicts) md.push(...nodeMd({ ...d, part: 'top' }));
   // every fact once (owner, 2026-12-02: "remove all duplication — just coherent, unique information"): the root's own
   // line is the meaning line above, so no lede says it again; then each later row that repeats a phrase is dropped
-  const kept = uniqueNodes(nodes.filter((n) => !(general.general.length && (n.kind === 'lede' || n.kind === 'layer:10-DNA'))), page, general);
+  const kept = uniqueNodes(nodes.filter((n) => !n.meaningTiles?.length && !(general.general.length && (n.kind === 'lede' || n.kind === 'layer:10-DNA'))), page, general);
   nodes.length = 0; nodes.push(...kept);
   const said = saidUses(page);
   const top = nodes.filter((n) => n.part === 'top');

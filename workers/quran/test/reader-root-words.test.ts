@@ -168,10 +168,8 @@ test('where the meaning starts: each reading once — books grouped as the sides
     row('ابن منظور', 711, 'to write a thing', 'writing'), row('الخليل', 170, 'stitching', 'joining one thing to another')] }] };
   const ns = presentedNodes(page);
   assert.equal(ns.length, 1, 'one graphic under the one heading');
-  const g = ns[0].graphic;
-  assert.equal(g.kind, 'bars');
-  assert.equal(g.items.length, 1, 'one picture');
-  assert.equal(g.items[0].en, 'joining one thing to another → writing', 'the readings in the order the books first give them');
-  assert.equal(g.items[0].label, 'First: joining one thing to another · Then: writing; the book', 'meanings only — no book names or counts');
-  assert.equal(g.details.length, 4, 'one button opens every book’s words');
+  const t = ns[0].meaningTiles!;
+  assert.equal(ns[0].part, 'top', 'no part of its own, no heading');
+  assert.deepEqual(t.map((x: any) => [x.en, x.n, x.star]), [['joining one thing to another', 2, true], ['writing', 2, false]], 'a tile per first meaning, oldest first');
+  assert.deepEqual(t[0].details.map((d: any) => d.title), ['الخليل', 'ابن دريد'], 'each tile opens only its own books');
 });
