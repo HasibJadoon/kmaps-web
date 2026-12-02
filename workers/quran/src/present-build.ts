@@ -64,8 +64,7 @@ function rangeRows(t: Any, verb: string, meanings: Any[], lane: Any | null, cons
   // a row's count: the constructions that name its particle
   const countOf = (p: string | null) => p ? constructions.filter((c) => { const m = strip(c.construction ?? '').match(/\(([^)]+)\)/); return m && particle(m[1]) === p; })
     .reduce((n, c) => n + (Number(c.count) || 0), 0) || null : null;
-  const alone = (t.chips ?? []).map(strip).find((c: string) => /متعد|لازم|تعدية/.test(c)) ?? null;
-  return rows.filter((r) => r.meanings.length).map((r) => ({ use: r.p ? `${verb} + ${r.p}` : verb, p: r.p, kind: r.p ? r.kind : alone,
+  return rows.filter((r) => r.meanings.length).map((r) => ({ use: r.p ? `${verb} + ${r.p}` : verb, p: r.p, kind: r.p ? r.kind : null,
     n: countOf(r.p), meanings: r.meanings.slice(0, 6), refs: r.refs.slice(0, 6) }));
 }
 
@@ -110,6 +109,17 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
     glance.push({ en: en.length > 46 ? `${en.slice(0, 45)}…` : en, ar: m.ar ?? null, p: m.p ?? null, n: m.n ?? null, src: m.src ?? null });
   };
 
+  // the uses the Qurʾān builds the word into (its constructions): when it has them they ARE the meanings block — one row
+  // each, its particle, count and āyah — and nothing below says them again
+  const consP = (c: Any): string | null => {
+    const s0 = strip(c.construction ?? ''); const m = s0.match(/\(([^)]+)\)/);
+    if (m) return particle(m[1]) ?? strip(m[1]);
+    const rest = s0.split('+').slice(1).map((x) => x.trim()).filter((x) => x && !/^مفعول/.test(x));
+    return rest.length ? (particle(rest[rest.length - 1]) ?? rest.join(' ')) : null;
+  };
+  const cons: Any[] = page.constructions ?? [];
+  const fanP = new Set(cons.map(consP).filter((x): x is string => !!x));
+
   // I · The word: a hub of what it is, the grammar book's line on its form
   {
     const items = props.filter((p) => !p.id.startsWith('GT:jumud') && !p.id.startsWith('GT:form_family')).map((p) => ({ icon: gt[p.id]?.icon ?? 'tag.fill', en: gt[p.id]?.name_en ?? '', ar: gt[p.id]?.name_ar ?? strip(p.ar) }));
@@ -128,7 +138,8 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
     const kids: N[] = [];
     for (const t of tables) {
       const b = sarfBlock(t, page.familyUse ?? [], page.lemma ?? null);
-      const sec = new N(2, 'section', '22-BAB', { en: b.meaning, ar: b.title }, { type: 'paradigm', data: { ...b, title: undefined, meaning: undefined,
+      const chips = (b.chips ?? []).filter((c: string) => !/متعد|لازم|تعدية/.test(strip(c)));
+      const sec = new N(2, 'section', '22-BAB', { en: null, ar: tables.length > 1 ? b.title : null }, { type: 'paradigm', data: { ...b, chips, title: undefined, meaning: undefined,
         labels: { chant: gtLabel(gt['GT:form_tier:sarf_saghir'], 'الصرف الصغير'), verb: 'legend_verb', noun: 'legend_noun', absent: 'legend_absent' } } });
       // the cells' āyāt become the section's refs, pointed at by index
       for (const row of b.rows) for (const c of row as Any[]) if (c.q) c.q.links = c.q.refs.map((r: Any) => sec.link({ t: 'quran', base: r.base, path: r.path, label: r.label }));
@@ -140,7 +151,7 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
       const verbMeanings = isVerbOf(t) ? meanings : ((page.formVerbs ?? []).find((l: Any) => bareAr(l.lemma ?? '') === bareAr(verb))?.meanings ?? []);
       const rows = rangeRows(t, strip(verb), verbMeanings, lane, page.constructions ?? [])
         .map((r) => (isVerbOf(t) ? { ...r, meanings: r.meanings.filter((m) => m.n == null) } : r))   // the top block says the Qurʾān's
-        .filter((r) => r.meanings.length);
+        .filter((r) => r.meanings.length && !(isVerbOf(t) && cons.length && r.p && fanP.has(r.p)));
       for (const r of rows) for (const m of r.meanings) later.push({ en: m.en, ar: m.ar, p: r.p, n: m.n, src: m.src });
       if (rows.length) {
         const n = new N(3, 'block', '14-SENSE', { en: 'Range of meaning', ar: 'نطاق المعنى' }, null);
@@ -177,7 +188,7 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   // IV · How it is used: its constructions, each what it does, with its āyah
   {
     const kids: N[] = [];
-    for (const c of page.constructions ?? []) {
+    for (const c of (meanings.length ? [] : cons)) {
       const n = new N(2, 'block', '20-GOV', { en: strip(c.construction), ar: null }, null);
       const ref = strip(c.quote ?? '').match(/(\d+:\d+)\s*$/)?.[1];
       n.ui = { type: 'construction', data: { n: c.count ?? null, line: strip(c.line) || null, lineAr: strip(c.lineAr) || null, note: strip(c.note) || null,
@@ -198,7 +209,7 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   {
     const kids: N[] = [];
     for (const nr of page.near ?? []) {
-      const rows = (nr.members ?? []).slice(0, 8).map((m: Any) => ({ ar: strip(m.ar), en: strip(m.en) }));
+      const rows = (nr.members ?? []).filter((m: Any) => bareAr(m.ar ?? '') !== bareAr(page.lemma ?? '')).slice(0, 8).map((m: Any) => ({ ar: strip(m.ar), en: strip(m.en) }));
       if (rows.length) kids.push(new N(2, 'block', '80-KIN', { en: 'Near in meaning', ar: strip(nr.titleAr ?? nr.title) || null }, { type: 'pairs', data: { items: rows } }));
     }
     const ops: Any[] = page.opposites ?? [];
@@ -229,7 +240,26 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   // a sense is already said when a Qurʾān meaning is it, or begins with it ("to write" ⊂ "to write down …")
   const general = senseWords(strip(page.gloss)).filter((w) => { const k = nrm(w); return k && !said.some((x) => x === k || x.startsWith(`${k} `)); });
   const rows = glance.map((g) => ({ w: g.p ? `${strip(page.lemma)} ${g.p}` : strip(page.lemma), n: g.n, url: null, words: [g.en] }));
-  if (general.length || rows.length) {
+  if (cons.length && meanings.length) {
+    // each use takes its plain meaning from the Qurʾān's meanings (same particle, in order); the use with no particle
+    // of its own (an oath, an object) takes the next meaning with none
+    const used = new Set<number>();
+    const take = (p: string | null) => {
+      let i = glance.findIndex((g, k) => !used.has(k) && g.p === p);
+      if (i < 0) i = glance.findIndex((g, k) => !used.has(k) && g.p == null);
+      if (i >= 0) used.add(i);
+      return i >= 0 ? glance[i].en : null;
+    };
+    const fan = new N(2, 'block', '20-GOV', { en: 'Meanings', ar: 'المعاني' }, null);
+    const frows = cons.map((c) => {
+      const p = consP(c); const ref = strip(c.quote ?? '').match(/(\d+:\d+)\s*$/)?.[1];
+      return { p: p ?? '', meaning: take(p && glance.some((g) => g.p === p) ? p : null) ?? (strip(c.line).split('→').pop() ?? '').trim(), kind: null, n: Number(c.count) || null,
+        quote: c.quote ? strip(c.quote).replace(/\s*\d+:\d+\s*$/, '') : null, quoteEn: strip(c.quoteEn) || null, link: ref ? fan.link(quranRef(ref)) : null };
+    });
+    fan.ui = { type: 'usage', data: { verb: strip(page.lemma), meaning: general.length ? general.join(' · ') : null, alone: null, rows: frows } };
+    out.push(fan);
+    headJson.takeaway = null;
+  } else if (general.length || rows.length) {
     out.push(new N(2, 'block', '14-SENSE', { en: 'Meanings', ar: 'المعاني' }, { type: 'gloss', data: { general, groups: rows } }));
     headJson.takeaway = null;
   }
