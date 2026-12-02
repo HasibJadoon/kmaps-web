@@ -363,7 +363,9 @@ export function rootGeneral(page: Any) {
   const groups = [...(page.lemmas ?? [])].filter((l: Any) => (Number(l.count) || 0) > 0 && (l.meanings ?? []).length)
     .sort((a: Any, b: Any) => Number(b.count) - Number(a.count))
     .map((l: Any) => ({ w: strip(l.lemma), n: Number(l.count) || null, url: l.id ? `com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)}` : null,
-      words: once((l.meanings as Any[]).flatMap((m) => senseWords(strip(m.en).split(' — ')[0]))) }))
+      // every sense of the word, each once on the page (owner: "all unique in one glance — rows"): a meaning's own
+      // wording before its " — " explanation, kept whole
+      words: once((l.meanings as Any[]).map((m) => strip(m.en).split(' — ')[0].replace(/^["“]|["”]$/g, '').trim()).filter(Boolean)) }))
     .filter((g) => g.words.length);
   return { general, groups };
 }

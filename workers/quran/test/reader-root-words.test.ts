@@ -148,5 +148,5 @@ test("root page: the general meaning — the root's own sense words, then each w
     { id: 'AL:s', lemma: 'سَمَآء', count: 310, meanings: [{ en: 'the heavens' }, { en: 'the sky above you — a roof' }] },
     { id: 'AL:i', lemma: 'اسْم', count: 39, meanings: [{ en: 'a name, a person\'s name' }, { en: 'height' }] } ] });
   assert.deepEqual(g.general, ['height', 'loftiness', 'to rise high']);
-  assert.deepEqual(g.groups.map((x: any) => [x.w, x.words]), [['سَمَآء', ['the heavens', 'the sky above you']], ['اسْم', ['a name', "a person's name"]]]);
+  assert.deepEqual(g.groups.map((x: any) => [x.w, x.words]), [['سَمَآء', ['the heavens', 'the sky above you']], ['اسْم', ["a name, a person's name"]]], 'each sense whole, each once on the page');
 });
