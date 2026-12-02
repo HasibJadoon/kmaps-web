@@ -171,7 +171,8 @@ function wordsNodes(page: Any): RootNode[] {
   const out: RootNode[] = [];
   // the Qurʾān's words once: word · pattern · class (its GT name in Arabic) · how often (owner: no word shown three times)
   // every Qurʾān word of the root as a card, most used first (owner, 2026-12-02: "all Qurʾān lemmas as a grid on the root")
-  const gloss = (l: Any) => short(strip((l.meanings ?? [])[0]?.en ?? l.arc ?? ''), 34);
+  // the meaning's own short gloss — the words before its " — " explanation — without quote marks
+  const gloss = (l: Any) => short(strip((l.meanings ?? [])[0]?.en ?? l.arc ?? '').split(' — ')[0].replace(/["“”]/g, '').trim(), 30);
   if (inQ.length) out.push({ kind: 'words', part: 'III', title: `Its words in the Qurʾān · ${inQ.length}`, icon: 'character.book.closed',
     lemmas: [...inQ].sort((a, b) => Number(b.count) - Number(a.count)).map((l) => ({ w: strip(l.lemma), pattern: strip(l.wazn ?? l.pattern) || null,
       cls: strip(l.clsAr ?? l.cls ?? l.form) || null, n: Number(l.count) || null, en: gloss(l) || null, url: link(l) })) });
