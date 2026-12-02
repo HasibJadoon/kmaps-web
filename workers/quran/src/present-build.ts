@@ -242,7 +242,9 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   groups.sort((a, b) => a.order - b.order);
   // the word's general meaning right under its heading, before any part (owner, 2026-12-02: "same as the root — right
   // after the heading"): its dictionary gloss cut into sense words, as chips
-  const general = senseWords(strip(page.gloss));
+  // only the senses its Qurʾān meanings do not already say (owner: "all unique in one glance") — none, when it would repeat
+  const said = new Set(glance.map((g) => g.en.toLowerCase().replace(/[^a-z ]/g, '').trim()));
+  const general = senseWords(strip(page.gloss)).filter((w) => !said.has(w.toLowerCase().replace(/[^a-z ]/g, '').trim()));
   if (general.length) {
     out.push(new N(2, 'block', '14-SENSE', { en: 'General meaning', ar: 'المعنى العام' }, { type: 'gloss', data: { general, groups: [] } }));
     headJson.takeaway = null;   // the chips say it
