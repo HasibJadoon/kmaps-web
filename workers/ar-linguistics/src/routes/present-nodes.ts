@@ -47,7 +47,8 @@ export function presentNodeRoutes(router: Router<ArLinguisticsEnv>) {
       doc.nodes = nodes.map((n) => ({ id: n.id, parent: n.parent_id, depth: n.depth, kind: n.kind, layer: n.sub_code,
         title: { en: n.title_en, ar: n.title_ar }, icon: n.icon, anchor: n.anchor, ui: parse(n.ui_json), refs: parse(n.refs_json) ?? [] }));
       doc.bases = Object.fromEntries(keys.filter((k) => k.kind === 'link_base').map((k) => [k.key.replace(/^link:/, ''), parse(k.value_json)?.uri ?? '']));
-      doc.labels = Object.fromEntries(keys.filter((k) => k.kind === 'label').map((k) => [k.key.replace(/^label:/, ''), parse(k.value_json)]));
+      // labels only (part:* rows are the build's, not the page's)
+      doc.labels = Object.fromEntries(keys.filter((k) => k.kind === 'label' && k.key.startsWith('label:')).map((k) => [k.key.replace(/^label:/, ''), parse(k.value_json)]));
     }
     return ok(doc);
   // one indexed read: kept a minute only, so a page rebuilt by the seeder shows at once
