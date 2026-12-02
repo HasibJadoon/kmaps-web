@@ -50,17 +50,29 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
       WHERE h.root_norm = ? AND h.status = 'live' ORDER BY h.is_primary DESC, h.weight DESC`, [root]).catch(softFail([])))
     .map((r) => ({ en: r.field_name_en, ar: r.field_name_ar, note: r.note_md, label: r.is_primary ? 'primary' : null })),
   '200-LEM': async (env, _root, uid) => (await query<{ lemma_id: string; lemma_text: string; wazn_ar: string | null; class_ar: string | null; class_en: string | null;
-      base_verb: string | null; transitivity: string | null; quote_ar: string | null; source_slug: string | null; is_quran_word: number }>(env.DB_AL,
-    `SELECT w.lemma_id, l.lemma_text, s.wazn_ar, g.name_ar AS class_ar, g.name_en AS class_en, w.base_verb, w.transitivity, w.quote_ar, w.source_slug, l.is_quran_word
+      base_verb: string | null; transitivity: string | null; jumud: string | null; quote_ar: string | null; source_slug: string | null; is_quran_word: number }>(env.DB_AL,
+    `SELECT w.lemma_id, l.lemma_text, s.wazn_ar, g.name_ar AS class_ar, g.name_en AS class_en, w.base_verb,
+            COALESCE(tr.name_en, w.transitivity) AS transitivity, j.name_en AS jumud, w.quote_ar, w.source_slug, l.is_quran_word
        FROM ar_ling_root_lemma_wazn w JOIN ar_ling_root_lemma l ON l.id = w.lemma_id
        LEFT JOIN ar_ling_sarf_wazn s ON s.id = w.wazn_id LEFT JOIN ar_ling_gram_term g ON g.id = w.gram_term_ref
+       LEFT JOIN ar_ling_gram_term tr ON tr.id = w.transitivity_ref LEFT JOIN ar_ling_gram_term j ON j.id = w.jumud_ref
       WHERE l.root_id = ? AND w.status = 'live' ORDER BY l.is_quran_word DESC, l.frequency_quran DESC`, [uid]).catch(softFail([])))
     .map((r) => ({ ar: r.lemma_text, label: r.wazn_ar, en: r.class_en, note: r.class_ar,
-                   extra: { lemmaId: r.lemma_id, baseVerb: r.base_verb, transitivity: r.transitivity, quote: r.quote_ar, quran: !!r.is_quran_word },
+                   extra: { lemmaId: r.lemma_id, baseVerb: r.base_verb, transitivity: r.transitivity, jumud: r.jumud, quote: r.quote_ar, quran: !!r.is_quran_word },
                    source: r.source_slug ? { slug: r.source_slug, book: book(r.source_slug), root: '' } : null })),
-  '20-GOV': async (env, root) => (await query<{ verb_ar: string; verb_form: string | null; transitivity: string | null; harf: string | null; meaning_en: string | null; qr_ref: string | null }>(env.DB_AL,
-    `SELECT verb_ar, verb_form, transitivity, harf, meaning_en, qr_ref FROM ar_ling_root_lemma_tadiya WHERE root_norm = ? AND status <> 'rejected' ORDER BY sort_order`, [root]).catch(softFail([])))
-    .map((r) => ({ ar: r.verb_ar, label: r.verb_form ? `Form ${r.verb_form}` : null, en: r.meaning_en, note: [r.transitivity, r.harf && r.harf !== '—' ? r.harf : null].filter(Boolean).join(' · '), ref: r.qr_ref })),
+  // every grammar label from the GT registry (owner, 2026-12-02: "scalable — all GT"): the form's family name, the
+  // transitivity and the route that carries the verb to its object, each by its GT id, never a raw key
+  '20-GOV': async (env, root) => (await query<{ verb_ar: string; form_ar: string | null; form_en: string | null; trans_ar: string | null; trans_en: string | null;
+      route_ar: string | null; route_en: string | null; harf: string | null; meaning_en: string | null; qr_ref: string | null }>(env.DB_AL,
+    `SELECT t.verb_ar, f.name_ar AS form_ar, f.name_en AS form_en, tr.name_ar AS trans_ar, tr.name_en AS trans_en,
+            ro.name_ar AS route_ar, ro.name_en AS route_en, t.harf, t.meaning_en, t.qr_ref
+       FROM ar_ling_root_lemma_tadiya t
+       LEFT JOIN ar_ling_gram_term f ON f.id = 'GT:form_family:form_' || lower(t.verb_form)
+       LEFT JOIN ar_ling_gram_term tr ON tr.id = t.transitivity_term_id
+       LEFT JOIN ar_ling_gram_term ro ON ro.id = t.taddiya_route_term_id
+      WHERE t.root_norm = ? AND t.status <> 'rejected' ORDER BY t.sort_order`, [root]).catch(softFail([])))
+    .map((r) => ({ ar: r.verb_ar, label: r.form_ar ?? r.form_en, en: [r.trans_en, r.route_en].filter(Boolean).join(' · ') || r.meaning_en,
+                   note: [r.trans_ar, r.route_ar, r.harf && r.harf !== '—' ? r.harf : null].filter(Boolean).join(' · '), ref: r.qr_ref })),
   '24-ILAL': async (env, root) => (await query<{ lemma_text: string | null; rule_name: string | null; rule_description_md: string | null; example_before: string | null; example_after: string | null;
       surface_before: string | null; surface_after: string | null }>(env.DB_AL,
     `SELECT l.lemma_text, r.rule_name, r.rule_description_md, r.example_before, r.example_after, a.surface_before, a.surface_after
