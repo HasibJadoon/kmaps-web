@@ -270,13 +270,24 @@ export function presentedNodes(page: Any): RootNode[] {
             lines: [{ ar: strip(r.ar) || null, en: strip(r.en) || null }, ...((r.examples ?? []) as string[]).slice(0, 2).map((x) => ({ ar: strip(x), en: null }))].filter((l) => l.ar || l.en),
             more: url ? { label: 'Open the book', url } : null };
         });
-        const side = (g: typeof groups[number]) => ({ label: g.en, labelAr: g.ar ?? '', items: g.rows.map(chip) });
-        const graphic: Any = groups.length === 2 ? { kind: 'compare', term: 'or', left: side(groups[0]), right: side(groups[1]) }
-          : groups.length === 1 ? { kind: 'hub', termAr: strip(page.root), term: groups[0].en, items: groups[0].rows.map(chip) }
-          : { kind: 'petals', items: groups.slice(0, 4).map((g) => ({ icon: 'book.closed', en: brief(g.en, 16), ...(g.ar ? { ar: g.ar } : {}),
-              label: `${g.en} — ${g.rows.map(who).join('، ')}` })) };
-        graphic.details = details; graphic.detail_label = L.detailLabel ?? 'Each book’s own words';
-        out.push({ ...base, title: null, graphic });
+        // each reading its own row of arrows (owner, 2026-12-02: "not a table — like → →, infographics each row"): its
+        // books in time order as chevrons, the reading as the row's heading; more than five books run on in balanced
+        // rows (the chevron graphic holds five); every book's own words open from the row's button
+        groups.forEach((g, gi) => {
+          const chunks = Math.ceil(g.rows.length / 5), per = Math.ceil(g.rows.length / chunks);
+          const mine = details.filter((d) => g.rows.some((r) => who(r) === d.title));
+          for (let c = 0; c < chunks; c++) {
+            const part = g.rows.slice(c * per, (c + 1) * per);
+            const items = part.map((r, i) => ({ icon: r === p ? 'star.fill' : (c === chunks - 1 && i === part.length - 1 ? 'flag.checkered' : 'arrow.right.circle'),
+              ar: who(r), en: r.count ? `${r.count}هـ` : '' }));
+            // three or more books: arrows; two: a pair of badges; one: the book on a line of its own
+            const graphic: Any | null = items.length >= 3 ? { kind: 'chevrons', items } : items.length === 2 ? { kind: 'badges', items } : null;
+            if (graphic && c === chunks - 1) { graphic.details = mine; graphic.detail_label = L.detailLabel ?? 'Each book’s own words'; }
+            out.push({ ...base, kind: gi === 0 && c === 0 ? base.kind : `${base.kind}:${gi}:${c}`,
+              title: c === 0 ? [g.en, g.ar, `${g.rows.length} ${g.rows.length === 1 ? 'book' : 'books'}`].filter(Boolean).join(' · ') : null,
+              graphic, text: graphic ? null : `**${items[0].ar}${items[0].en ? ` · ${items[0].en}` : ''}** — ${strip(part[0].en)}` });
+          }
+        });
         break;
       }
       case 'timeline': {
@@ -495,7 +506,7 @@ export function uniqueNodes(nodes: RootNode[], page: Any, general: { general: st
   const has = (x: unknown) => { const k = key(x); return !!k && seen.has(k); };
   for (const g of general.groups) g.words.forEach(add);
   const uses = saidUses(page);
-  const own = (n: RootNode) => n.kind === 'asl' || n.kind === 'layer:12-ASL' || n.kind === 'use';
+  const own = (n: RootNode) => n.kind === 'asl' || n.kind.startsWith('layer:12-ASL') || n.kind === 'use';
   const out: RootNode[] = [];
   for (const n0 of nodes) {
     const n: RootNode = { ...n0 };
