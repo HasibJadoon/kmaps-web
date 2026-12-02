@@ -169,8 +169,8 @@ test('where the meaning starts: each reading once — books grouped as the sides
   assert.equal(ns.length, 2, 'one row per reading');
   assert.equal(ns[0].title, 'joining one thing to another — 2 books', 'the agreed reading first');
   assert.equal(ns[0].graphic.kind, 'badges');
-  assert.deepEqual(ns[0].graphic.items.map((i: any) => i.ar), ['الخليل', 'ابن دريد'], 'its books, oldest first');
-  assert.deepEqual(ns[1].graphic.items.map((i: any) => i.ar), ['الجوهري', 'ابن منظور']);
+  assert.deepEqual(ns[0].graphic.items.map((i: any) => i.slab), ['الخليل', 'ابن دريد'], 'its authors on slabs, oldest first');
+  assert.deepEqual(ns[1].graphic.items.map((i: any) => i.slab), ['الجوهري', 'ابن منظور']);
   assert.equal(ns[1].graphic.details.length, 2, 'each row opens its own books’ words');
   const many = presentedNodes({ root: 'كتب', present: [{ ...page.present[0], rows: Array.from({ length: 8 }, (_, i) => row(`ك${i}`, 100 + i, 'w', 'writing')) }] });
   assert.deepEqual(many.map((x: any) => [x.graphic.kind, x.graphic.items.length]), [['chevrons', 4], ['chevrons', 4]], 'eight books run on as two rows of arrows');
