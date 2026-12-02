@@ -237,6 +237,10 @@ export function presentedNodes(page: Any): RootNode[] {
         break;
       case 'petals': out.push({ ...base, graphic: { kind: 'petals', items: rows.slice(0, 4).map((r) => ({ icon: 'circle.hexagongrid', en: t(r.en ?? r.label, 32),
                                 ...(r.ar ? { ar: t(r.ar, 30) } : {}), label: t(r.note ?? r.en ?? '', 70) })) } }); break;
+      // a few short items as a compact grid round the root (owner, 2026-12-02: the stacked cards wasted space)
+      case 'hub': if (rows.length >= 3) { out.push({ ...base, graphic: { kind: 'hub', termAr: strip(page.root), term: t(L.title ?? '', 30),
+                    items: rows.slice(0, 8).map((r) => ({ icon: 'tag.fill', en: t(r.en ?? r.label, 22), ...(r.ar ? { ar: t(r.ar, 20) } : {}) })) } }); break; }
+      // fewer than three: fall through to badges
       case 'badges': out.push({ ...base, graphic: { kind: 'badges', items: rows.slice(0, 4).map((r) => ({ icon: 'tag.fill', en: t(r.en, 24), ...(r.ar ? { ar: t(r.ar, 24) } : {}),
                                 points: [t(r.note ?? '', 48)].filter(Boolean), ...(r.label ? { label: t(r.label, 18) } : {}) })) } }); break;
       case 'table': out.push({ ...base, table: { head: ['', 'what', 'note'], rows: rows.slice(0, 8).map((r) => [t(r.ar ?? r.label, 40), t(r.en ?? r.label, 90), t(r.note ?? r.ref ?? '', 60)]) } }); break;
@@ -287,7 +291,7 @@ export function fallbackNodes(page: Any, books: Book[]): RootNode[] {
 function filled(n: RootNode, page: Any, books: Book[]): RootNode[] {
   const empty = !n.graphic && !n.table && !n.tiles?.length && !n.quotes?.length;
   if (!empty) return [n];
-  const keep = (xs: RootNode[]) => xs.map((x, i) => (i === 0 ? { ...x, part: n.part, title: n.title ?? x.title, text: n.text ?? x.text } : { ...x, part: n.part }));
+  const keep = (xs: RootNode[]) => xs.map((x, i) => (i === 0 ? { ...x, part: n.part, title: n.title ?? x.title, text: n.text ?? x.text, image: n.image ?? x.image, audio: n.audio ?? x.audio } : { ...x, part: n.part }));
   switch (n.kind) {
     case 'asl': return keep(aslNodes(page));
     case 'dictionaries': { const d = dictionariesNode(books); return d ? keep([d]) : []; }
