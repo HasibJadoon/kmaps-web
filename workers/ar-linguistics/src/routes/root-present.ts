@@ -29,10 +29,10 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
     `SELECT headline_en, headline_ar, core_en, core_ar FROM ar_ling_root_dna WHERE root_norm = ?`, [root]).catch(softFail([])))
     .map((r) => ({ en: r.headline_en ?? r.core_en, ar: r.headline_ar ?? r.core_ar, note: r.core_en })),
   '12-ASL': async (env, root) => (await query<{ source_slug: string | null; statement_ar: string; statement_en: string | null; page_ref: string | null;
-      death_hijri: number | null; is_primary: number }>(env.DB_AL,
-    `SELECT source_slug, statement_ar, statement_en, page_ref, death_hijri, is_primary FROM ar_ling_root_asl
+      death_hijri: number | null; is_primary: number; authority_ar: string | null }>(env.DB_AL,
+    `SELECT source_slug, statement_ar, statement_en, page_ref, death_hijri, is_primary, authority_ar FROM ar_ling_root_asl
       WHERE root_norm = ? AND status = 'active' ORDER BY is_primary DESC, COALESCE(death_hijri, 9999), source_slug`, [root]).catch(softFail([])))
-    .map((r) => ({ ar: r.statement_ar, en: r.statement_en, label: (r.source_slug && SOURCES[r.source_slug]?.ar) || book(r.source_slug), count: r.death_hijri, note: r.is_primary ? 'primary' : null,
+    .map((r) => ({ ar: r.statement_ar, en: r.statement_en, label: (r.source_slug && SOURCES[r.source_slug]?.ar) || book(r.source_slug), count: r.death_hijri, note: r.is_primary ? 'primary' : null, who: r.authority_ar,
                    source: r.source_slug ? { slug: r.source_slug, book: bookAr(r.source_slug), root, page: r.page_ref } : null })),
   '16-TAT': async (env, root) => (await query<{ stage_no: number; stage_ar: string; stage_en: string | null; note_en: string | null }>(env.DB_AL,
     `SELECT stage_no, stage_ar, stage_en, note_en FROM ar_ling_root_tatawwur WHERE root_norm = ? AND status <> 'rejected' ORDER BY stage_no`, [root]).catch(softFail([])))

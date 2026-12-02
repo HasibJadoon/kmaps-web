@@ -37,7 +37,7 @@ test('root page: dictionaries as small tiles in a row; the picture not repeated 
   assert.equal(md.split('سما الشيء يسمو').length - 1, 1, 'the first-meaning line appears once');
 });
 
-test('root page: six parts with headings; aṣl as a timeline once; dictionaries as tiles; graphics only when data fills them', () => {
+test('root page: six parts with headings; the Core Picture as author rows; dictionaries as tiles; graphics only when data fills them', () => {
   const src = (book: string) => ({ book, page: 1, source: 'x', root: 'سمو' });
   const asl = { primary: { ar: 'سما ارتفع', en: 'it rose', source: src('al-Khalīl') },
                 books: [{ ar: 'علو', en: 'height', source: src('Ibn Fāris') }, { ar: 'كل ما علاك', en: 'all above you', source: src('al-Jawharī') }] };
@@ -45,11 +45,12 @@ test('root page: six parts with headings; aṣl as a timeline once; dictionaries
     lemmas: [{ id: 'A', lemma: 'سَمَاء', count: 310 }, { id: 'B', lemma: 'اسْم', count: 39 }, { id: 'C', lemma: 'مُسَمًّى', count: 21 }] },
     [{ slug: 'jawhari_sihah', title: 'الصحاح', key: 'سمو', death: 393 }]);
   const b = doc.body;
-  assert.ok(b.includes('## The Picture · الصورة {#part-I}'), 'a numbered band like the doc reader, no icon');
+  assert.ok(b.includes('## Core Picture · الصورة الأصلية {#part-I}'), 'one heading, no subtitle under it');
   assert.ok(b.includes('## The Family · الأسرة'));
-  assert.ok(b.includes('"kind":"timeline"'), 'three aṣl books → a timeline');
+  const g = [...b.matchAll(/```gloss\n(.+)\n```/g)].map((m) => JSON.parse(m[1])).find((x) => x.groups.length)!;
+  assert.deepEqual(g.groups.map((x: any) => [x.w, x.words[0]]), [['al-Khalīl', 'it rose'], ['Ibn Fāris', 'height'], ['al-Jawharī', 'all above you']], 'author → what he gives');
   assert.ok(b.includes('Its words in the Qurʾān · 3'), 'three Qurʾān words → one table');
-  assert.equal(b.split('سما ارتفع').length - 1, 1, 'the aṣl line once (in the timeline) — no quote repeating it, no picture line repeating it');
+  assert.ok(b.split('سما ارتفع').length - 1 <= 1, 'the aṣl line at most once — no quote repeating it');
   assert.ok(b.includes('::word[الصحاح | ت 393هـ]'));
   const thin = rootReaderDoc({ root: 'ابو', lemmas: [{ id: 'A', lemma: 'أَب', count: 1 }] }, []);
   assert.ok(!thin.body.includes('```graphic'), 'no graphic when the data cannot fill one');

@@ -24,6 +24,8 @@ export type RootNode = {
   /// a root's words as cards (word · pattern · class · times · short meaning), three a row — `::lemma[…](…)`
   lemmas?: Array<{ w: string; pattern?: string | null; cls?: string | null; n?: number | null; en?: string | null; url: string }> | null;
   doors?: Array<{ label: string; sub?: string | null; url: string }> | null;
+  /// rows: a lead line, then each row its handle and its words (```gloss)
+  gloss?: { general: string[]; groups: Array<{ w: string; n: number | null; url: string | null; words: string[] }> } | null;
 };
 /** The root's published reads (CM GET /cm/roots/:uid/presentation): its presentation nodes, essay, deck, pictures. */
 export type RootPresentation = {
@@ -37,7 +39,7 @@ type Book = { slug: string; title: string; key: string; author?: string | null; 
 
 /// The six parts' default headings; a presentation may name its own (meta.parts).
 export const PARTS: Record<Exclude<PartKey, 'top'>, { en: string; ar: string; sub: string; icon: string }> = {
-  I: { en: 'The Picture', ar: 'الصورة', sub: 'What the three letters mean, in every book', icon: 'eye' },
+  I: { en: 'Core Picture', ar: 'الصورة الأصلية', sub: '', icon: 'eye' },
   II: { en: 'How It Grew', ar: 'نموّ المعنى', sub: 'From the first picture to every sense', icon: 'stairs' },
   III: { en: 'The Family', ar: 'الأسرة', sub: 'Every form and word, by real usage', icon: 'square.grid.3x3.fill' },
   IV: { en: 'In the Qurʾān', ar: 'في القرآن', sub: 'Where it stands, and what the commentators say', icon: 'book.fill' },
@@ -87,6 +89,7 @@ export function nodeMd(n: RootNode): string[] {
     if (lead) out.push(lead);
     if (q.ar) out.push(`> ${strip(q.ar)}`);
   }
+  if (n.gloss?.groups?.length) out.push('```gloss\n' + JSON.stringify(n.gloss) + '\n```');
   if (fits(n.graphic)) out.push('```graphic\n' + JSON.stringify(n.graphic) + '\n```');
   if (n.table?.head?.length && n.table.rows?.length) {
     out.push([`| ${n.table.head.map(cell).join(' | ')} |`, `|${n.table.head.map(() => '---').join('|')}|`,
@@ -118,16 +121,12 @@ function aslNodes(page: Any): RootNode[] {
   const asl = page.asl;
   const rows: Any[] = [asl?.primary, ...(asl?.books ?? [])].filter(Boolean);
   if (!rows.length) return [];
-  // clean and large (owner, 2026-12-02: "bigger fonts and cleaner"): five books, a short English line each, no small
-  // Arabic beside it; the primary's Arabic stands once, large, in the quote under the timeline
-  const timeline = { kind: 'timeline', items: rows.slice(0, 5).map((r) => ({
-    label: [strip(r.source?.book ?? ''), r.deathHijri ? `d. ${r.deathHijri}` : ''].filter(Boolean).join(' · ') || '—',
-    icon: r === asl?.primary ? 'star.fill' : 'book.closed', en: short(strip(r.en ?? ''), 56),
-    ...(r === asl?.primary ? { focus: true } : {}) })) };
-  const p = asl?.primary ?? rows[0];
-  const quote = { ar: p.ar, en: p.en, cite: p.source ? `${p.source.book}${p.source.page ? ` ${p.source.page}` : ''}` : null, url: p.source ? lexUrl(p.source) : null };
-  return [{ kind: 'asl', part: 'I', title: `Its first meaning · ${rows.length} books`, icon: 'lightbulb',
-            graphic: fits(timeline) ? timeline : null, quotes: [quote] }];
+  // the Core Picture: the agreed first meaning, then each author and what he gives (owner, 2026-12-02: "author → presents")
+  const byAge = [...rows].sort((a, b) => (a.deathHijri ?? 9999) - (b.deathHijri ?? 9999));
+  return [{ kind: 'asl', part: 'I', title: null, icon: 'lightbulb',
+            gloss: { general: asl?.primary?.en ? [strip(asl.primary.en)] : [],
+                     groups: byAge.map((r) => ({ w: strip(r.who ?? r.source?.author ?? r.source?.book ?? ''), n: null, url: r.source ? lexUrl(r.source) : null, words: [strip(r.en)] }))
+                       .filter((g) => g.w && g.words[0]) } }];
 }
 
 function dictionariesNode(books: Book[]): RootNode | null {
@@ -235,6 +234,16 @@ export function presentedNodes(page: Any): RootNode[] {
     const ic = (d: string) => (typeof L.itemIcon === 'string' && L.itemIcon ? L.itemIcon : d);
     switch (L.shape) {
       case 'lede': out.push({ ...base, title: null, text: [t(rows[0]?.en, 200) && `**${t(rows[0]?.en, 200)}**`, t(rows[0]?.ar, 160)].filter(Boolean).join('\n\n') }); break;
+      case 'authors': {
+        // the Core Picture: the agreed first meaning in one line, then each author and what he gives as the first meaning,
+        // oldest first, each once (owner, 2026-12-02: "just Core Picture main heading, then author → presents")
+        const p = rows.find((r) => r.note === 'primary');
+        const byAge = [...rows].sort((a, b) => (a.count ?? 9999) - (b.count ?? 9999));
+        out.push({ ...base, title: null, gloss: { general: p?.en ? [strip(p.en)] : [],
+          groups: byAge.map((r) => ({ w: strip(r.who ?? r.label ?? ''), n: null, url: r.source ? lexUrl({ source: r.source.slug, root: r.source.root }) : null, words: [strip(r.en)] }))
+            .filter((g) => g.w && g.words[0]) } });
+        break;
+      }
       case 'timeline': {
         const g = { kind: 'timeline', items: rows.slice(0, cap(5)).map((r, i) => ({ label: [t(r.label, 18), r.count ? `ت ${r.count}هـ` : ''].filter(Boolean).join(' · ') || String(i + 1),
           icon: r.note === 'primary' ? 'star.fill' : ic('book.closed'), en: brief(r.en, 30), ...(r.note === 'primary' ? { focus: true } : {}) })) };
@@ -286,7 +295,8 @@ export function presentedNodes(page: Any): RootNode[] {
 export function fallbackNodes(page: Any, books: Book[]): RootNode[] {
   const nodes: RootNode[] = [];
   const pic = page.picture;
-  const aslLine = [page.asl?.primary?.ar, page.asl?.primary?.en].map(strip);
+  // the Core Picture rows say the first meaning in English; its Arabic line is said only here
+  const aslLine = [page.asl?.primary?.en].map(strip);
   const lede = [pic?.en, pic?.ar].map(strip).filter((x) => x && !aslLine.includes(x));
   const presented = presentedNodes(page);
   const has = (code: string) => presented.some((n) => n.kind === `layer:${code}`);
@@ -312,11 +322,11 @@ export function fallbackNodes(page: Any, books: Book[]): RootNode[] {
 
 /// An authored node that names a data layer but carries none of it, filled from the page.
 function filled(n: RootNode, page: Any, books: Book[]): RootNode[] {
-  const empty = !n.graphic && !n.table && !n.tiles?.length && !n.lemmas?.length && !n.quotes?.length;
+  const empty = !n.graphic && !n.table && !n.tiles?.length && !n.lemmas?.length && !n.quotes?.length && !n.gloss?.groups?.length;
   if (!empty) return [n];
   const keep = (xs: RootNode[]) => xs.map((x, i) => (i === 0 ? { ...x, part: n.part, title: n.title ?? x.title, text: n.text ?? x.text, image: n.image ?? x.image, audio: n.audio ?? x.audio } : { ...x, part: n.part }));
   switch (n.kind) {
-    case 'asl': { const pn = presentedNodes(page).filter((x) => x.kind === 'layer:12-ASL'); return keep(pn.length ? pn : aslNodes(page)); }
+    case 'asl': { const pn = presentedNodes(page).filter((x) => x.kind === 'layer:12-ASL'); return keep(pn.length ? pn : aslNodes(page)).map((x) => ({ ...x, title: null })); }   // the part's heading says it
     case 'dictionaries': { const d = dictionariesNode(books); return d ? keep([d]) : []; }
     case 'growth': return keep(growthNodes(page));
     case 'words': return keep(wordsNodes(page));
@@ -401,7 +411,7 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
     const h = { ...PARTS[part], ...(pres?.parts?.[part] ?? {}) };
     // like the doc reader (owner, 2026-12-02: "same as doc view reader"): a numbered band (01, 02 …) in its tone, no icon
     // anchored by the part's own key, so its voice clip (presentationVoice) finds the band whatever parts are empty
-    md.push(`## ${h.en} · ${h.ar} {#part-${part}}`, `*${h.sub}*`);
+    md.push(`## ${h.en} · ${h.ar} {#part-${part}}`); if (h.sub) md.push(`*${h.sub}*`);
     if (!authored && !ns.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
     for (const n of ns) {
       if (n.kind === 'expressions' && !n.table && !n.graphic) {
