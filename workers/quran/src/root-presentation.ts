@@ -86,15 +86,17 @@ export function nodeMd(n: RootNode): string[] {
 
 // ---- the data-filled nodes: built from the page's mined layers, used both to fill an authored node and as fallback ----
 
-function doorsOf(pres: RootPresentation | null, episodes: RootEpisode[]) {
-  const ds: Array<{ label: string; sub?: string | null; url: string }> = [];
-  if (pres?.deck) ds.push({ label: 'Slide view', sub: `${strip(pres.deck.title)} · ${pres.deck.slides} slides`, url: `com.kmaps.app://deck/${encodeURIComponent(pres.deck.slug)}` });
-  if (pres?.essay) ds.push({ label: 'The full story', sub: strip(pres.essay.title), url: `com.kmaps.app://essay/${encodeURIComponent(pres.essay.slug)}` });
+/// The root's other reads, as small tiles at the page's end (owner, 2026-12-02: "end, short cards, small grid style, not
+/// rows"): short plain captions only — no mixed Arabic in a caption, so a line never reorders.
+function linksOf(pres: RootPresentation | null, episodes: RootEpisode[]) {
+  const ts: Array<{ label: string; sub?: string | null; url: string }> = [];
+  if (pres?.deck) ts.push({ label: 'Slides', sub: `${pres.deck.slides} slides`, url: `com.kmaps.app://deck/${encodeURIComponent(pres.deck.slug)}` });
+  if (pres?.essay) ts.push({ label: 'Full story', sub: 'read', url: `com.kmaps.app://essay/${encodeURIComponent(pres.essay.slug)}` });
   for (const e of episodes) {
     if (!e.url) continue;
-    ds.push({ label: `Root Stories${e.no != null ? ` #${e.no}` : ''}`, sub: strip(e.title ?? ''), url: e.url });
+    ts.push({ label: 'Root Stories', sub: e.no != null ? `#${e.no}` : 'episode', url: e.url });
   }
-  return ds;
+  return ts;
 }
 
 function aslNodes(page: Any): RootNode[] {
@@ -304,12 +306,11 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   const pics = [...(pres?.images ?? [])];
   const used = new Set(nodes.map((n) => n.image?.url).filter(Boolean));
   const free = pics.filter((p) => !used.has(p.url));
-  const doors = doorsOf(pres, episodes);
+  const links = linksOf(pres, episodes);
   const md: string[] = [];
   const top = nodes.filter((n) => n.part === 'top');
   if (!top.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
   for (const n of top) md.push(...nodeMd(n));
-  if (doors.length) md.push(...nodeMd({ kind: 'doors', part: 'top', doors }));
   let k = 0;
   for (const part of ORDER.slice(1) as Exclude<PartKey, 'top'>[]) {
     const ns = nodes.filter((n) => n.part === part);
@@ -330,6 +331,6 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
       md.push(...nodeMd(n));
     }
   }
-  if (authored && doors.length) md.push(...nodeMd({ kind: 'doors', part: 'VI', doors }));
+  if (links.length) md.push(...nodeMd({ kind: 'links', part: 'VI', title: 'More on this root', icon: 'square.grid.2x2', tiles: links }));
   return md.join('\n\n');
 }

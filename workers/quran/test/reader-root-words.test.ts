@@ -72,9 +72,12 @@ test('root page: an authored presentation is drawn node by node, with its pictur
   const eps = [{ id: 'EP:bh-roots:0001', no: 1, title: 'Root #1', url: 'com.kmaps.app://episode/EP:bh-roots:0001' }];
   const b = rootReaderDoc({ root: 'سمو' }, [{ slug: 'jawhari_sihah', title: 'الصحاح', key: 'سمو' }], pres, eps).body;
   assert.ok(b.startsWith('::image[rising](/api/ar/audio/roots/smw/img/a.jpg)'), 'the hero picture first');
-  assert.ok(b.includes('::door[Slide view | The story of سمو · 19 slides](com.kmaps.app://deck/qr-keyterm-story-smw-root)'));
-  assert.ok(b.includes('::door[The full story | The Height](com.kmaps.app://essay/qr-keyterm-essay-smw-root)'));
-  assert.ok(b.includes('::door[Root Stories #1 | Root #1](com.kmaps.app://episode/EP:bh-roots:0001)'));
+  assert.ok(b.includes('::word[Slides | 19 slides](com.kmaps.app://deck/qr-keyterm-story-smw-root)'));
+  assert.ok(b.includes('::word[Full story | read](com.kmaps.app://essay/qr-keyterm-essay-smw-root)'));
+  assert.ok(b.includes('::word[Root Stories | #1](com.kmaps.app://episode/EP:bh-roots:0001)'));
+  assert.ok(!b.includes('::door['), 'no big cards');
+  assert.ok(b.indexOf('More on this root') > b.indexOf('In the Qurʾān · في القرآن'), 'the links at the end, once');
+  assert.equal(b.split('::word[Slides').length - 1, 1);
   assert.ok(b.includes('::audio[Listen · The Picture](/api/ar/audio/roots/smw/p1.m4a)'));
   assert.ok(b.includes('::word[الصحاح](com.kmaps.app://reader/al/reader/entry/jawhari_sihah/'), 'an empty dictionaries node is filled from the books');
   assert.ok(b.includes('> ﴿وَٱلسَّمَآءَ بِنَآءٗ﴾'));
