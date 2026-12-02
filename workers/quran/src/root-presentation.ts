@@ -422,7 +422,15 @@ export function rootGeneral(page: Any) {
     .map((l: Any) => ({ w: strip(l.lemma), n: Number(l.count) || null, url: l.id ? `com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)}` : null,
       // every sense of the word, each once on the page (owner: "all unique in one glance — rows"): a meaning's own
       // wording before its " — " explanation, kept whole
-      words: once((l.meanings as Any[]).map((m) => strip(m.en).split(' — ')[0].replace(/^["“]|["”]$/g, '').trim()).filter(Boolean)) }))
+      words: once((l.meanings as Any[]).map((m) => strip(m.en).split(' — ')[0].replace(/^["“]|["”]$/g, '').trim()).filter(Boolean)),
+      // a tap shows the evidence (owner, 2026-12-02: "the infographic on top can show evidence — view full meanings"):
+      // its meanings in full, most used first, each with the book's Arabic gloss and its āyāt — three at most — then
+      // the word's own page
+      detail: { title: strip(l.lemma), sub: Number(l.count) ? `${Number(l.count)}× in the Qurʾān` : null,
+        lines: [...(l.meanings as Any[])].sort((a, b) => (Number(b.n) || 0) - (Number(a.n) || 0)).slice(0, 3).map((m) => ({
+          ar: strip(m.ar ?? '').split(':').slice(1).join(':').trim() || null, en: strip(m.en).replace(/^["“]|["”]$/g, '') || null,
+          cite: [Number(m.n) ? `${Number(m.n)}×` : '', ((m.ayat ?? []) as string[]).slice(0, 3).join(' · ')].filter(Boolean).join(' — ') || null })),
+        more: l.id ? { label: 'The whole word', url: `com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)}` } : null } }))
     .filter((g) => g.words.length);
   return { general, groups };
 }
