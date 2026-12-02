@@ -321,9 +321,14 @@ export function presentedNodes(page: Any): RootNode[] {
         const line = (r: Any) => strip(r.note ?? (r.label && r.en ? r.en : ''));
         // each bar its icon in the dark block: the registry's for the layer, else a set that reads as "ideas"
         const icons = typeof L.itemIcon === 'string' && L.itemIcon && L.itemIcon !== 'circle.hexagongrid' ? [L.itemIcon] : ['lightbulb.fill', 'arrow.triangle.branch', 'scalemass.fill', 'link'];   // the generic grid placeholder says nothing
-        const items = rows.slice(0, cap(4)).map((r, i) => ({ icon: icons[i % icons.length], en: head(r), ...(r.ar && /[\u0600-\u06FF]/.test(strip(r.ar)) ? { ar: t(r.ar, 30) } : {}), label: line(r) }))
+        // a long line (a memory picture's story) keeps its first sentence on the bar; the whole of it opens from the
+        // graphic's button (owner, 2026-12-02: the petals cut the words off — "use different for this")
+        const first = (x: string) => { const m = x.match(/^.{20,}?[.!?](?=\s|$)/); return m ? m[0] : x; };
+        const shown = rows.slice(0, cap(4));
+        const items = shown.map((r, i) => ({ icon: icons[i % icons.length], en: head(r), ...(r.ar && /[\u0600-\u06FF]/.test(strip(r.ar)) ? { ar: t(r.ar, 30) } : {}), label: first(line(r)) }))
           .filter((x) => x.en);
-        if (items.length) out.push({ ...base, graphic: { kind: 'bars', items } });
+        const details = shown.filter((r) => first(line(r)) !== line(r)).map((r) => ({ title: head(r), lines: [{ ar: null, en: line(r) }] }));
+        if (items.length) out.push({ ...base, graphic: { kind: 'bars', items, ...(details.length ? { details, detail_label: L.detailLabel ?? 'What each one means' } : {}) } });
         break;
       }
       // a few short items as a compact grid round the root (owner, 2026-12-02: the stacked cards wasted space)
@@ -563,9 +568,9 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   for (const d of dicts) md.push(...nodeMd({ ...d, part: 'top' }));
   // every fact once (owner, 2026-12-02: "remove all duplication — just coherent, unique information"): the root's own
   // line is the meaning line above, so no lede says it again; then each later row that repeats a phrase is dropped
-  // no "Remember it" part on any root (owner, 2026-12-02: "not useful for the end user" — its picture and summary
-  // only said the page again), whatever layer still fills it
-  const kept = uniqueNodes(nodes.filter((n) => n.part !== 'VI' && !n.meaningTiles?.length && !(general.general.length && (n.kind === 'lede' || n.kind === 'layer:10-DNA'))), page, general);
+  // "Remember it" holds only the memory pictures (72-MEM), drawn as bars (owner, 2026-12-02: "use different for this");
+  // the summary graphic that other layers put there only said the page again
+  const kept = uniqueNodes(nodes.filter((n) => (n.part !== 'VI' || n.kind === 'layer:72-MEM') && !n.meaningTiles?.length && !(general.general.length && (n.kind === 'lede' || n.kind === 'layer:10-DNA'))), page, general);
   nodes.length = 0; nodes.push(...kept);
   const said = saidUses(page);
   const top = nodes.filter((n) => n.part === 'top');
@@ -599,7 +604,7 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
 /// is left out — the parts in a row are the whole). Null when the presentation has no voiced part.
 export function presentationVoice(pres: RootPresentation | null): { status: string; sections: Array<{ title: string; url: string; seconds: number; anchor?: string }>; seconds: number } | null {
   const order: PartKey[] = ['top', 'I', 'II', 'III', 'IV', 'V', 'VI'];
-  const clips = (pres?.nodes ?? []).filter((n) => n.kind === 'narration' && n.audio?.url && n.part !== 'VI')
+  const clips = (pres?.nodes ?? []).filter((n) => n.kind === 'narration' && n.audio?.url)
     .sort((a, b) => order.indexOf(a.part) - order.indexOf(b.part))
     // each clip names the band it reads (its part's anchor): the reader puts a small play icon on that band
     .map((n) => ({ title: strip(n.audio!.label ?? '') || 'Listen', url: n.audio!.url, seconds: 0,
