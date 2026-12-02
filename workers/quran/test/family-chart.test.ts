@@ -27,3 +27,9 @@ test('the verb family as a Bayyinah chart: counts where the Qurʾān uses a seat
   assert.ok(md.includes('- **past** — سَمَّاكُمُ · 5×\n  [3:36](com.kmaps.app://quran/3/36) · [22:78](com.kmaps.app://quran/22/78)'));
   assert.ok(!md.includes('السَّمَاءِ'), 'a plain noun of the root fills no seat');
 });
+
+test('its own seat is matched with its vowels: the active past, not the passive', () => {
+  const t = { id: 'PAR:كتب:I', title: 'كَتَبَ يَكْتُبُ', table: [[{ label: 'الماضي', value: 'كَتَبَ' }], [{ label: 'الماضي المجهول', value: 'كُتِبَ' }]] };
+  const md = familyChartMd(t, [], 'كَتَبَ').join('\n');
+  assert.ok(md.includes('▸ كَتَبَ') && !md.includes('▸ كُتِبَ'), md);
+});

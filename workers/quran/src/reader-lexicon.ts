@@ -126,11 +126,15 @@ export function familyChartMd(t: Any, uses: FamilyUse[], lemma: string | null): 
     c.words.push(...(u.words ?? '').split(',').map(strip).filter(Boolean));
     c.refs.push(...(u.refs ?? '').split(',').map(strip).filter(Boolean));
   }
-  const me = lemma ? bareAr(lemma) : '';
+  // this word's own seat: matched with its vowels (كَتَبَ, not كُتِبَ), by letters alone only when no seat matches so
+  const voweled = (x: string) => strip(x).replace(/[\u0670\u0640]/g, '').replace(/ى/g, 'ي').replace(/[ًٌٍ]$/, '');
+  const seats = Object.keys(cell) as Seat[];
+  const ownSeat = !lemma ? null : (seats.find((k) => voweled(cell[k]!) === voweled(lemma))
+    ?? seats.find((k) => bareAr(cell[k]!) === bareAr(lemma)) ?? null);
   const show = (k: Seat): string => {
     const v = cell[k];
     if (!v) return '—';
-    const own = me && bareAr(v) === me ? '▸ ' : '';
+    const own = k === ownSeat ? '▸ ' : '';
     if (k === 'nahy') return `${own}${v}`;                       // the Qurʾān's prohibitions are not told apart here: no count
     const c = count[k]?.n ?? 0;
     return c > 0 ? `${own}**${v}** · ${c}×` : (own ? `${own}${v}` : `‹${v}›`);
