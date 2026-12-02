@@ -314,7 +314,7 @@ export function presentedNodes(page: Any): RootNode[] {
         const head = (r: Any) => strip(r.label && r.en ? r.label : (r.en ?? r.label ?? ''));
         const line = (r: Any) => strip(r.note ?? (r.label && r.en ? r.en : ''));
         // each bar its icon in the dark block: the registry's for the layer, else a set that reads as "ideas"
-        const icons = typeof L.itemIcon === 'string' && L.itemIcon ? [L.itemIcon] : ['lightbulb.fill', 'arrow.triangle.branch', 'scalemass.fill', 'link'];
+        const icons = typeof L.itemIcon === 'string' && L.itemIcon && L.itemIcon !== 'circle.hexagongrid' ? [L.itemIcon] : ['lightbulb.fill', 'arrow.triangle.branch', 'scalemass.fill', 'link'];   // the generic grid placeholder says nothing
         const items = rows.slice(0, cap(4)).map((r, i) => ({ icon: icons[i % icons.length], en: head(r), ...(r.ar && /[\u0600-\u06FF]/.test(strip(r.ar)) ? { ar: t(r.ar, 30) } : {}), label: line(r) }))
           .filter((x) => x.en);
         if (items.length) out.push({ ...base, graphic: { kind: 'bars', items } });
