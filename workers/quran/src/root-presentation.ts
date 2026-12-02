@@ -181,7 +181,7 @@ export function familyNodes(page: Any): RootNode[] {   // no longer drawn on the
   return out;
 }
 
-function wordsNodes(page: Any): RootNode[] {
+export function wordsNodes(page: Any): RootNode[] {
   const ls: Any[] = page.lemmas ?? [];
   if (!ls.length) return [];
   const link = (l: Any) => `com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)}`;
@@ -195,12 +195,35 @@ function wordsNodes(page: Any): RootNode[] {
   // the meaning's own short gloss — the words before its " — " explanation — without quote marks
   // the card is the word's technical view; its meanings are said once, in "What it means" — a verb's card carries its
   // ṣarf line instead («كَتَبَ يَكْتُبُ كَتْبًا …»)
-  const sarfLine = (l: Any) => { for (const f of page.families ?? []) for (const x of f.lines ?? []) if (bare(strip(x.line).split(/\s+/)[0] ?? '') === bare(l.lemma)) return strip(x.line); return null; };
+  // sorted by family (owner, 2026-12-03: "sort by family"): each verb form in order (I, II, III …), the verb first, then
+  // the nouns made from it — its maṣdar, its participles — each placed from the ṣarf lines, never by guess of meaning
+  const lines = (page.families ?? []).flatMap((f: Any) => f.lines ?? []) as Any[];
+  const vow = (x: string) => strip(x).replace(/[\u0670\u0640\u200e\u200f\u2066-\u2069]/g, '').replace(/ٱ/g, 'ا').replace(/[ًٌٍ]$/, '');
+  const noTanwin = (x: string) => bare(strip(x).replace(/ًا$/, '').replace(/[ًٌٍ]/g, ''));
+  const words = (x: Any) => strip(x.line).replace(/[\u200e\u200f\u2066-\u2069]/g, '').split(/\s+/).map((w: string, i: number) => (i > 2 ? w.replace(/^وَ/, '') : w));   // «… كَتْبًا وَكِتَابًا»
+  const verbOf = (l: Any) => lines.findIndex((x) => vow(words(x)[0] ?? '') === vow(l.lemma));
+  const familyOf = (l: Any): [number, number] => {
+    const v = verbOf(l); if (v >= 0) return [v, 0];
+    const b = noTanwin(l.lemma);
+    for (let i = 0; i < lines.length; i++) {
+      const w = words(lines[i]); const masdars = w.slice(2).map(noTanwin);
+      if (masdars.includes(b)) return [i, 1];
+      const pres = noTanwin(w[1] ?? '');
+      if (lines[i].form !== 'I' && pres.length > 2 && b === 'م' + pres.slice(1)) return [i, 2];   // مُفْعِل / مُفْعَل of a derived form
+    }
+    const i = lines.findIndex((x) => x.form === 'I');
+    return [i >= 0 ? i : lines.length, /^م/.test(b) ? 3 : 2];   // a noun of the bare pattern belongs to Form I
+  };
+  const byFamily = (a: Any, b: Any) => { const [fa, ka] = familyOf(a), [fb, kb] = familyOf(b); return fa - fb || ka - kb || Number(b.count ?? 0) - Number(a.count ?? 0); };
+  // a verb's card carries its own ṣarf line (matched with its vowels, so كِتَاب and كَاتِب never take a verb's line)
+  const sarfLine = (l: Any) => { const v = verbOf(l); return v >= 0 ? strip(lines[v].line) : null; };
   if (inQ.length) out.push({ kind: 'words', part: 'III', title: 'Its words in the Qurʾān', icon: 'character.book.closed',
-    lemmas: [...inQ].sort((a, b) => Number(b.count) - Number(a.count)).map((l) => ({ w: strip(l.lemma), pattern: strip(l.wazn ?? l.pattern) || null,
+    lemmas: [...inQ].sort(byFamily).map((l) => ({ w: strip(l.lemma), pattern: strip(l.wazn ?? l.pattern) || null,
       cls: strip(l.clsAr ?? l.cls ?? l.form) || null, n: Number(l.count) || null, en: sarfLine(l), url: link(l) })) });
+  // the dictionaries' other words: verbs first (then by family), then nouns
+  const isVerb = (l: Any) => /فِعْل|فعل/.test(strip(l.form)) && !/^م/.test(bare(l.lemma));
   if (others.length) out.push({ kind: 'words-more', part: 'III', title: 'Other words in the dictionaries', icon: 'books.vertical',
-    tiles: others.map((l) => ({ label: strip(l.lemma), sub: strip(l.form) || null, url: link(l) })) });
+    tiles: [...others].sort((a, b) => Number(isVerb(b)) - Number(isVerb(a)) || byFamily(a, b)).map((l) => ({ label: strip(l.lemma), sub: strip(l.form) || null, url: link(l) })) });
   return out;
 }
 

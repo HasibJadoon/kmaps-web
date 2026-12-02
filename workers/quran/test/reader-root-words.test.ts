@@ -174,3 +174,15 @@ test('where the meaning starts: each reading once — a brick wall per reading, 
   assert.deepEqual(g[0].items.map((x: any) => [x.slab, x.icon]), [['الخليل', 'book.closed'], ['ابن دريد', 'star.fill']], 'bricks oldest first, the agreed one starred');
   assert.deepEqual(g[0].details.map((d: any) => d.title), ['الخليل', 'ابن دريد'], 'each wall opens only its own books');
 });
+
+test('its words in the Qurʾān: sorted by family — each verb, then its maṣdar and participles; nouns never take a verb line', async () => {
+  const { wordsNodes } = await import('../src/root-presentation');
+  const page = { root: 'كتب', families: [{ lines: [
+    { form: 'I', line: 'كَتَبَ يَكْتُبُ كَتْبًا وَكِتَابًا وَكِتَابَةً' }, { form: 'III', line: 'كَاتَبَ يُكَاتِبُ مُكَاتَبَةً وَكِتَابًا' },
+    { form: 'VIII', line: 'اكْتَتَبَ يَكْتَتِبُ اكْتِتَابًا' }] }],
+    lemmas: [{ id: 'a', lemma: 'كِتَٰب', count: 261 }, { id: 'b', lemma: 'كَتَبَ', count: 49 }, { id: 'c', lemma: 'كَاتِب', count: 6 },
+      { id: 'd', lemma: 'كَاتَبَ', count: 1 }, { id: 'e', lemma: 'اكْتَتَبَ', count: 1 }, { id: 'f', lemma: 'مَكْتُوب', count: 1 }] };
+  const w = wordsNodes(page).find((n) => n.kind === 'words')!.lemmas as any[];
+  assert.deepEqual(w.map((x) => x.w), ['كَتَبَ', 'كِتَٰب', 'كَاتِب', 'مَكْتُوب', 'كَاتَبَ', 'اكْتَتَبَ']);
+  assert.deepEqual(w.map((x) => !!x.en), [true, false, false, false, true, true], 'only verbs carry the ṣarf line');
+});
