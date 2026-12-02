@@ -1081,7 +1081,7 @@ async function lexiconLemmaRaw(env: QuranEnv, gid: string, refresh: boolean) {
   const w = (present.find((l) => l.code === '200-LEM')?.rows ?? []).find((r) => String(r.extra?.lemmaId ?? '') === bare) ?? null;
   const wazn = w ? { pattern: w.label ?? null, clsAr: w.note ?? null, cls: w.en ?? null, baseVerb: (w.extra?.baseVerb as string) ?? null,
                      transitivity: (w.extra?.transitivity as string) ?? null, quote: (w.extra?.quote as string) ?? null,
-                     source: w.source ? { slug: w.source.slug, book: w.source.book, root: root ?? '' } : null } : null;
+                     source: w.source ? { source: w.source.slug, book: w.source.book, root: root ?? '' } : null } : null;
   const meanings = parseJson<Array<{ ar?: string; en?: string; n?: number; ayat?: string[] }>>(disp[0]?.quran_meanings_json ?? null, []).filter((x) => x.en);
   const own = D.verbs.filter((v) => v.lemma_id === bare);
   const arc = D.arcOf(id, null);

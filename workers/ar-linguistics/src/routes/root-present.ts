@@ -18,6 +18,8 @@ type Reg = { sub_code: string; present_part: string; present_shape: string; pres
              present_icon: string | null; present_order: number | null };
 type Env = ArLinguisticsEnv;
 const book = (slug: string | null) => (slug ? ASL_BOOK[slug] ?? SOURCES[slug]?.short?.replace(/^the /, '') ?? slug : '');
+/// a book's name in Arabic script for anything shown (no transliteration on the page)
+const bookAr = (slug: string | null) => (slug ? SOURCES[slug]?.ar ?? book(slug) : '');
 
 /// One reader per layer: the root's rows of that layer, in the shared shape.
 const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<Row[]>> = {
@@ -29,7 +31,7 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
     `SELECT source_slug, statement_ar, statement_en, page_ref, death_hijri, is_primary FROM ar_ling_root_asl
       WHERE root_norm = ? AND status = 'active' ORDER BY is_primary DESC, COALESCE(death_hijri, 9999), source_slug`, [root]).catch(softFail([])))
     .map((r) => ({ ar: r.statement_ar, en: r.statement_en, label: (r.source_slug && SOURCES[r.source_slug]?.ar) || book(r.source_slug), count: r.death_hijri, note: r.is_primary ? 'primary' : null,
-                   source: r.source_slug ? { slug: r.source_slug, book: book(r.source_slug), root, page: r.page_ref } : null })),
+                   source: r.source_slug ? { slug: r.source_slug, book: bookAr(r.source_slug), root, page: r.page_ref } : null })),
   '16-TAT': async (env, root) => (await query<{ stage_no: number; stage_ar: string; stage_en: string | null; note_en: string | null }>(env.DB_AL,
     `SELECT stage_no, stage_ar, stage_en, note_en FROM ar_ling_root_tatawwur WHERE root_norm = ? AND status <> 'rejected' ORDER BY stage_no`, [root]).catch(softFail([])))
     .map((r) => ({ ar: r.stage_ar, en: r.stage_en, label: String(r.stage_no), note: r.note_en })),
@@ -59,7 +61,7 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
       WHERE l.root_id = ? AND w.status = 'live' ORDER BY l.is_quran_word DESC, l.frequency_quran DESC`, [uid]).catch(softFail([])))
     .map((r) => ({ ar: r.lemma_text, label: r.wazn_ar, en: r.class_en, note: r.class_ar,
                    extra: { lemmaId: r.lemma_id, baseVerb: r.base_verb, transitivity: r.transitivity, jumud: r.jumud, quote: r.quote_ar, quran: !!r.is_quran_word },
-                   source: r.source_slug ? { slug: r.source_slug, book: book(r.source_slug), root: '' } : null })),
+                   source: r.source_slug ? { slug: r.source_slug, book: bookAr(r.source_slug), root: '' } : null })),
   // every grammar label from the GT registry (owner, 2026-12-02: "scalable — all GT"): the form's family name, the
   // transitivity and the route that carries the verb to its object, each by its GT id, never a raw key
   '20-GOV': async (env, root) => (await query<{ verb_ar: string; form_ar: string | null; form_en: string | null; trans_ar: string | null; trans_en: string | null;
