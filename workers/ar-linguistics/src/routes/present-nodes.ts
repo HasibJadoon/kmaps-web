@@ -38,7 +38,8 @@ export function presentNodeRoutes(router: Router<ArLinguisticsEnv>) {
          FROM ar_ling_present_node WHERE page_id = ? ORDER BY seq`, [pageId]).catch(softFail([] as Node[]));
     const doc = nodesDoc(nodes);
     return doc ? ok(doc) : notFound(`page ${pageId}`);
-  }, { browser: 60, edge: 3600 }));
+  // one indexed read: kept a minute only, so a page rebuilt by the seeder shows at once
+  }, { browser: 30, edge: 60 }));
 
   // GET /al/present/backlinks?type=quran&key=2:183 — every node that points at it, with its page and layer
   router.get('/al/present/backlinks', (req, env) => cached(req, async () => {

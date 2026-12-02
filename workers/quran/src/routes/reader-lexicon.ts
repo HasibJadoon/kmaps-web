@@ -17,26 +17,28 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
   // the page's shape is part of the cache key, so a new shape is never served from an older answer
   const shaped = (req: Request) => { const u = new URL(req.url); u.searchParams.set('v', READER_V); return new Request(u.toString(), req); };
   // a page is read from its presentation nodes (AL ar_ling_present_node) when they are built; else composed here
-  const fromNodes = async (env: QuranEnv, pageId: string): Promise<unknown | null> => {
+  const fromNodes = async (env: QuranEnv, pageId: string, req?: Request): Promise<unknown | null> => {
     if (!env.AR_LINGUISTICS) return null;
-    const r = await env.AR_LINGUISTICS.fetch(`https://al/al/reader/present/${encodeURIComponent(pageId)}`).catch(() => null);
+    // a refresh asked of the reader page reaches the nodes' own cached answer too
+    const refresh = req && new URL(req.url).searchParams.get('refresh') === '1' ? '?refresh=1' : '';
+    const r = await env.AR_LINGUISTICS.fetch(`https://al/al/reader/present/${encodeURIComponent(pageId)}${refresh}`).catch(() => null);
     return r?.ok ? ((await r.json()) as { data: unknown }).data : null;
   };
   router.get('/qr/reader/root/:root', (req, env, params) => cached(shaped(req), async () => {
     const root = decodeURIComponent(params.root ?? '').trim();
-    const built = await fromNodes(env, rootPageId(root));
+    const built = await fromNodes(env, rootPageId(root), req);
     if (built) return ok(built);
     const doc = await buildRootDoc(env, root);
     return doc ? ok(doc) : notFound(`root ${root}`);
-  }, { browser: 60, edge: 3600 }));
+  }, { browser: 30, edge: 120 }));
 
   router.get('/qr/reader/lemma/:id', (req, env, params) => cached(shaped(req), async () => {
     const id = decodeURIComponent(params.id ?? '').trim();
-    const built = await fromNodes(env, lemmaPageId(id));
+    const built = await fromNodes(env, lemmaPageId(id), req);
     if (built) return ok(built);
     const doc = await buildLemmaDoc(env, id);
     return doc ? ok(doc) : notFound(`lemma ${id}`);
-  }, { browser: 60, edge: 3600 }));
+  }, { browser: 30, edge: 120 }));
 
   // the build step: a page composed from the root layers, cut into its node tree, for the seeder to store in AL
   // (GET /qr/present/build/root/:root · /qr/present/build/lemma/:id — read only; nothing is written here)
