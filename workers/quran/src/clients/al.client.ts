@@ -122,7 +122,7 @@ export class AlClient {
   /** A root's layers ready to present (/al/root/present/:root): every layer the registry marks for the root page, by
    *  part, shape and order, each with its rows in one small shape. */
   rootPresent(root: string): Promise<{ ok: true; data: { root: string; rootUid: string | null; layers: PresentLayer[] } }> {
-    return callService(this.fetcher, `/al/root/present/${encodeURIComponent(root)}?v=0247`);   // the registry + shape version in the key
+    return callService(this.fetcher, `/al/root/present/${encodeURIComponent(root)}?v=0248`);   // the registry + shape version in the key
   }
 
   /** The root layers a lemma page draws under each verb form, in registry order (lemma_present_json). */
