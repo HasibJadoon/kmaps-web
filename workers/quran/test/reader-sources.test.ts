@@ -28,3 +28,9 @@ test('only the first match is anchored', () => {
   assert.equal(r.md.filter((x) => x.includes('{#cited}')).length, 1);
   assert.ok(r.md.some((x) => x.startsWith('> **كلمة**')));
 });
+
+test('a heading is never the cited text', () => {
+  const r = quotedBody(['### بِسْمِ', '(بسم) جار ومجرور.'], 'بسم');
+  assert.equal(r.md[0], '### بِسْمِ');
+  assert.equal(r.md[1], '> (**بسم**) جار ومجرور. {#cited}');
+});

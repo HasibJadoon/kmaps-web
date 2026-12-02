@@ -58,7 +58,7 @@ const para = (s: string) => s.split(/\n{2,}/).map((x) => x.replace(/\s*\n\s*/g, 
 export function quotedBody(paragraphs: string[], q: string | null): { md: string[]; found: boolean } {
   const md: string[] = []; let found = false;
   for (const p of paragraphs) {
-    const cut = !found ? aroundQuote(p, q) : null;
+    const cut = !found && !p.startsWith('#') ? aroundQuote(p, q) : null;   // a heading is never the cited text
     if (!cut) { md.push(p); continue; }
     found = true;
     if (cut[0]) md.push(cut[0]);
@@ -78,8 +78,12 @@ async function ayahCard(env: QuranEnv, s: number, a: number): Promise<string | n
   return `> ﴿${ar[0].t.trim()}﴾\n> ${clean(en[0]?.t)} [(${s}:${a})](com.kmaps.app://quran/${s}/${a})`;
 }
 
+/// These pages' shape: bump it when what they carry changes, so an older answer is never served from the cache.
+const SOURCE_V = '2026-12-02b';
+const shaped = (req: Request) => { const u = new URL(req.url); u.searchParams.set('v', SOURCE_V); return new Request(u.toString(), req); };
+
 export function readerSourceRoutes(router: Router<QuranEnv>) {
-  router.get('/qr/reader/tafsir/:book/:s/:a', (req, env, params) => cached(req, async () => {
+  router.get('/qr/reader/tafsir/:book/:s/:a', (req, env, params) => cached(shaped(req), async () => {
     const book = decodeURIComponent(params.book ?? ''), s = parseInt(params.s ?? ''), a = parseInt(params.a ?? '');
     if (!book || isNaN(s) || isNaN(a)) return badRequest('book, sūra and āyah required');
     const q = new URL(req.url).searchParams.get('q');
@@ -107,7 +111,7 @@ export function readerSourceRoutes(router: Router<QuranEnv>) {
     return ok(doc);
   }, { browser: 60, edge: 3600 }));
 
-  router.get('/qr/reader/irab/:book/:s/:a', (req, env, params) => cached(req, async () => {
+  router.get('/qr/reader/irab/:book/:s/:a', (req, env, params) => cached(shaped(req), async () => {
     const book = decodeURIComponent(params.book ?? ''), s = parseInt(params.s ?? ''), a = parseInt(params.a ?? '');
     if (!book || isNaN(s) || isNaN(a)) return badRequest('book, sūra and āyah required');
     const q = new URL(req.url).searchParams.get('q');
