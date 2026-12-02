@@ -273,13 +273,10 @@ export function presentedNodes(page: Any): RootNode[] {
         // each reading ONCE, as a small brick wall (owner, 2026-12-02: "design the infographic — all like bricks; only
         // the unique ones"): the reading is the foundation, its books the bricks laid on it in time order — each brick
         // its author, the book and the year, the agreed one starred; its books' own words open from the wall's button
-        groups.forEach((g, gi) => {
-          const items = g.rows.map((r) => ({ icon: r === p ? 'star.fill' : 'book.closed', slab: who(r),
-            ar: strip(r.source?.book ?? '') || who(r), en: r.count ? `${r.count}هـ` : '' }));
-          const mine = details.filter((d) => g.rows.some((r) => who(r) === d.title));
-          out.push({ ...base, kind: gi === 0 ? base.kind : `${base.kind}:${gi}`, title: null,
-            graphic: { kind: 'bricks', term: g.en, termAr: g.ar ?? '', items, details: mine, detail_label: L.detailLabel ?? 'Each book’s own words' } });
-        });
+        // ONE graphic under the part's one heading (owner: "one heading, compact"): a wall per reading, stacked
+        const sections = groups.map((g) => ({ title: g.en, titleAr: g.ar ?? '', items: g.rows.map((r) => ({ icon: r === p ? 'star.fill' : 'book.closed', slab: who(r),
+          ar: strip(r.source?.book ?? '') || who(r), en: r.count ? `${r.count}هـ` : '' })) }));
+        out.push({ ...base, title: null, graphic: { kind: 'bricks', sections, details, detail_label: L.detailLabel ?? 'Each book’s own words' } });
         break;
       }
       case 'timeline': {
