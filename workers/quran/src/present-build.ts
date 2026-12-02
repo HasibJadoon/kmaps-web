@@ -26,29 +26,46 @@ const quranRef = (r: string): Ref => ({ t: 'quran', base: 'app', path: `quran/${
 const gtLabel = (g: GT | undefined, fallbackAr = '') => g ? { gt: g.id, ar: g.name_ar ?? fallbackAr, en: g.name_en ?? null, short_ar: g.short_ar ?? null,
   def_en: g.definition_en ?? null, color: g.badge_color ?? null, icon: g.icon ?? null } : (fallbackAr ? { ar: fallbackAr } : null);
 
-/// The usage of one verb form: alone and with each particle (meaning, kind of particle, how often, an āyah).
-function usage(t: Any, meanings: Any[], constructions: Any[]) {
-  const cell = (k: Seat) => { for (const row of t.table ?? []) for (const c of row ?? []) if (c?.label && SEAT_OF(c.label) === k) return strip(c.value); return ''; };
-  const past = cell('past');
-  const countOf = (p: string) => { const hit = constructions.filter((c) => { const m = strip(c.construction ?? '').match(/\(([^)]+)\)/); return m && particle(m[1]) === p; });
-    return hit.length ? hit.reduce((n, c) => n + (Number(c.count) || 0), 0) : null; };
-  const rows: Array<{ p: string; meaning: string; kind: string | null; n: number | null; quote: string | null; ref: string | null }> = [];
+/// One verb form's range of meaning as a table (owner, 2026-12-02: "meaning 1 – meaning 2 … range of meaning; if a
+/// preposition changes the meaning; examples — ماضي + في → range of meaning"): one row for the verb alone and one for
+/// each particle it takes; each row its meanings numbered and its examples (āyāt). The Qurʾān's meanings, the books'
+/// prepositions and Lane's senses are merged, each under its particle, nothing twice.
+function rangeRows(t: Any, verb: string, meanings: Any[], lane: Any | null, constructions: Any[]) {
+  type Row = { p: string | null; kind: string | null; meanings: Array<{ en: string; ar: string | null; n: number | null; src: string | null }>; refs: string[] };
+  const rows: Row[] = [];
+  const rowOf = (p: string | null) => { let r = rows.find((x) => x.p === p); if (!r) { r = { p, kind: null, meanings: [], refs: [] }; rows.push(r); } return r; };
+  const same = (a: string, b: string) => a.toLowerCase().replace(/[^a-z ]/g, '').trim() === b.toLowerCase().replace(/[^a-z ]/g, '').trim();
+  const add = (r: Row, m: { en: string; ar: string | null; n: number | null; src: string | null }, refs: string[] = []) => {
+    if (!m.en || r.meanings.some((x) => same(x.en, m.en))) return;
+    r.meanings.push(m); for (const x of refs) if (!r.refs.includes(x)) r.refs.push(x);
+  };
+  const particleOfAr = (ar: string) => { const toks = strip(ar).split(':')[0].trim().split(/\s+/); return toks.length >= 2 ? particle(toks[1]) : null; };
+  rowOf(null);
+  // the Qurʾān's meanings: their particle from their Arabic gloss (كتب عليه: …)
+  for (const m of meanings) {
+    const r = rowOf(particleOfAr(m.ar ?? ''));
+    add(r, { en: strip(m.en).split(' — ')[0], ar: strip(m.ar ?? '').split(':').slice(1).join(':').trim() || null, n: Number(m.n) || null, src: null }, (m.ayat ?? []).slice(0, 4));
+  }
+  // the books' prepositions: each its meaning, its kind of particle, its āyah
   for (const x of t.preps ?? []) {
     const p = particle(strip(x.prep ?? '')) ?? strip(x.prep ?? '');
-    if (!p || rows.some((r) => r.p === p)) continue;
-    const fromMeaning = meanings.find((m) => { const k = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/); return k.length >= 2 && particle(k[1]) === p; });
-    const ref = strip(x.quote ?? '').match(/(\d+:\d+)\s*$/)?.[1] ?? null;
-    rows.push({ p, meaning: strip(x.meaning), kind: strip(x.name) || null, n: countOf(p) || (Number(fromMeaning?.n) || null),
-                quote: x.quote ? strip(x.quote).replace(/\s*\d+:\d+\s*$/, '') : null, ref });
+    const r = rowOf(p || null);
+    r.kind = strip(x.name) || r.kind;
+    const ref = strip(x.quote ?? '').match(/(\d+:\d+)\s*$/)?.[1];
+    add(r, { en: strip(x.meaning), ar: null, n: null, src: null }, ref ? [ref] : []);
   }
-  for (const m of meanings) {
-    const toks = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/);
-    const p = toks.length >= 2 ? particle(toks[1]) : null;
-    if (!p || rows.some((r) => r.p === p)) continue;
-    rows.push({ p, meaning: strip(m.en), kind: null, n: Number(m.n) || null, quote: null, ref: (m.ayat ?? [])[0] ?? null });
+  // Lane's senses for this form: those with a particle in their Arabic go under it, the rest under the verb alone
+  for (const sns of (lane?.senses ?? []).slice(0, 12)) {
+    const toks = strip(sns.ar ?? '').split(/\s+/);
+    const p = toks.slice(1).map((w: string) => particle(w)).find(Boolean) ?? null;
+    add(rowOf(p), { en: strip(sns.en), ar: strip(sns.ar) || null, n: null, src: 'Lane' });
   }
+  // a row's count: the constructions that name its particle
+  const countOf = (p: string | null) => p ? constructions.filter((c) => { const m = strip(c.construction ?? '').match(/\(([^)]+)\)/); return m && particle(m[1]) === p; })
+    .reduce((n, c) => n + (Number(c.count) || 0), 0) || null : null;
   const alone = (t.chips ?? []).map(strip).find((c: string) => /متعد|لازم|تعدية/.test(c)) ?? null;
-  return { past, meaning: strip(t.meaning) || null, alone, rows };
+  return rows.filter((r) => r.meanings.length).map((r) => ({ use: r.p ? `${verb} + ${r.p}` : verb, p: r.p, kind: r.p ? r.kind : alone,
+    n: countOf(r.p), meanings: r.meanings.slice(0, 6), refs: r.refs.slice(0, 6) }));
 }
 
 /// The word's page as nodes, in the seven parts (an empty part is left out).
@@ -101,18 +118,15 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
       for (const row of b.rows) for (const c of row as Any[]) if (c.q) delete c.q.refs;
       kids.push(sec);
       const roman = String(t.id ?? '').split(':').pop();
-      const lane = (page.laneForms ?? []).find((l: Any) => l.roman && l.roman === roman);
-      if (lane?.senses?.length) {
-        const n = new N(3, 'block', '010-SRC', { en: `Its range in Lane · Form ${roman}`, ar: 'نطاق المعنى عند لين' }, null);
-        n.ui = { type: 'senses', data: { items: lane.senses.slice(0, 12).map((x: Any) => ({ label: x.label, ar: x.ar, en: x.en })),
-          more: n.link({ t: 'lexicon', base: 'app', path: `reader/al/reader/entry/lane_lexicon/${root}`, label: 'Lane' }) } };
-        kids.push(n);
-      }
-      const u = usage(t, isVerbOf(t) ? meanings : [], page.constructions ?? []);
-      if (u.past && (u.rows.length || u.alone)) {
-        const n = new N(3, 'block', '20-GOV', { en: 'With and without prepositions', ar: 'التعدية وحروف الجر' }, null);
-        n.ui = { type: 'usage', data: { verb: u.past, meaning: u.meaning, alone: u.alone,
-          rows: u.rows.map((r) => ({ p: r.p, meaning: r.meaning, kind: r.kind, n: r.n, quote: r.quote, link: r.ref ? n.link(quranRef(r.ref)) : null })) } };
+      const lane = (page.laneForms ?? []).find((l: Any) => l.roman && l.roman === roman) ?? null;
+      const verb = String((t.table?.[0] ?? []).find((c: Any) => c?.label && SEAT_OF(c.label) === 'past')?.value ?? '');
+      const verbMeanings = isVerbOf(t) ? meanings : ((page.formVerbs ?? []).find((l: Any) => bareAr(l.lemma ?? '') === bareAr(verb))?.meanings ?? []);
+      const rows = rangeRows(t, strip(verb), verbMeanings, lane, page.constructions ?? []);
+      if (rows.length) {
+        const n = new N(3, 'block', '14-SENSE', { en: 'Range of meaning', ar: 'نطاق المعنى' }, null);
+        n.ui = { type: 'range', data: { rows: rows.map((r) => ({ use: r.use, p: r.p, kind: r.kind, n: r.n,
+          meanings: r.meanings, links: r.refs.map((x) => n.link(quranRef(x))) })),
+          more: lane ? n.link({ t: 'lexicon', base: 'app', path: `reader/al/reader/entry/lane_lexicon/${root}`, label: 'Lane' }) : null } };
         kids.push(n);
       }
     }
@@ -156,7 +170,7 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   // V · In the Qurʾān: its meanings, each with how often and where
   {
     const kids: N[] = [];
-    if (meanings.length) {
+    if (meanings.length && !tables.some(isVerbOf)) {
       const n = new N(2, 'block', '14-SENSE', { en: 'Its meanings in the Qurʾān', ar: 'معانيه في القرآن' }, null);
       n.ui = { type: 'meanings', data: { items: meanings.map((m: Any) => ({ en: strip(m.en), ar: strip(m.ar) || null, n: m.n ?? null,
         links: (m.ayat ?? []).slice(0, 6).map((r: string) => n.link(quranRef(r))) })) } };
