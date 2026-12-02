@@ -469,6 +469,7 @@ export function meaningBars(page: Any, general: ReturnType<typeof rootGeneral>) 
   const kindOf = (w: string) => (page.lemmas ?? []).find((l: Any) => strip(l.lemma) === w);
   const icon = (w: string) => {
     const l = kindOf(w); const c = strip(l?.clsAr ?? l?.cls ?? l?.form ?? '') + ' ' + strip(l?.wazn ?? l?.pattern ?? '');
+    if (/مصدر/.test(c)) return 'book.closed.fill';   // a verbal noun (even «مصدر بمعنى المفعول») is a thing named
     if (/اسم الفاعل|فاعل/.test(c)) return 'person.fill';
     if (/اسم المفعول|مفعول/.test(c)) return 'checkmark.seal.fill';
     if (/باب|فَعَلَ|فعل|مُفَاعَلَة|اِفْتِعَال|تفعيل/.test(c)) return 'pencil.line';
