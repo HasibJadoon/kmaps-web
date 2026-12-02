@@ -284,7 +284,8 @@ export function presentedNodes(page: Any): RootNode[] {
             const graphic: Any | null = items.length >= 3 ? { kind: 'chevrons', items } : items.length === 2 ? { kind: 'badges', items } : null;
             if (graphic && c === chunks - 1) { graphic.details = mine; graphic.detail_label = L.detailLabel ?? 'Each book’s own words'; }
             out.push({ ...base, kind: gi === 0 && c === 0 ? base.kind : `${base.kind}:${gi}:${c}`,
-              title: c === 0 ? [g.en, g.ar, `${g.rows.length} ${g.rows.length === 1 ? 'book' : 'books'}`].filter(Boolean).join(' · ') : null,
+              // English first, the Arabic last (Arabic between English words reorders the line)
+              title: c === 0 ? [`${g.en} — ${g.rows.length} ${g.rows.length === 1 ? 'book' : 'books'}`, g.ar].filter(Boolean).join(' · ') : null,
               graphic, text: graphic ? null : `**${items[0].ar}${items[0].en ? ` · ${items[0].en}` : ''}** — ${strip(part[0].en)}` });
           }
         });

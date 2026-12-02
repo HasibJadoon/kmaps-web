@@ -167,7 +167,7 @@ test('where the meaning starts: each reading once — books grouped as the sides
     row('ابن منظور', 711, 'to write a thing', 'writing'), row('الخليل', 170, 'stitching', 'joining one thing to another')] }] };
   const ns = presentedNodes(page);
   assert.equal(ns.length, 2, 'one row per reading');
-  assert.equal(ns[0].title, 'joining one thing to another · 2 books', 'the agreed reading first');
+  assert.equal(ns[0].title, 'joining one thing to another — 2 books', 'the agreed reading first');
   assert.equal(ns[0].graphic.kind, 'badges');
   assert.deepEqual(ns[0].graphic.items.map((i: any) => i.ar), ['الخليل', 'ابن دريد'], 'its books, oldest first');
   assert.deepEqual(ns[1].graphic.items.map((i: any) => i.ar), ['الجوهري', 'ابن منظور']);
