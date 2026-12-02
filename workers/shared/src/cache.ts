@@ -50,12 +50,18 @@ export async function cached(
   const cache = (caches as unknown as { default: Cache }).default;
   const inm = req.headers.get('If-None-Match');
 
+  // what the device is told: private, a short time — the zone's Browser Cache TTL rewrites a public answer to 4 hours,
+  // and a phone then keeps an old page that long (owner, 2026-12-02: the phone kept showing an old root page). The
+  // edge copy (the Cache API below) keeps its own s-maxage.
+  const forClient = (r: Response) => { const h = new Headers(r.headers); h.set('Cache-Control', `private, max-age=${browser}`);
+    return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h }); };
+
   if (!refresh) {
     const hit = await cache.match(cacheKey);
     if (hit) {
       const tag = hit.headers.get('ETag');
       if (tag && matchesEtag(inm, tag)) return notModified(hit.headers);
-      return hit;
+      return forClient(hit);
     }
   }
 
@@ -77,7 +83,7 @@ export async function cached(
     await cache.put(cacheKey, cacheable.clone());
 
     if (matchesEtag(inm, headers.get('ETag')!)) return notModified(headers);
-    return cacheable;
+    return forClient(cacheable);
   }
   return response;
 }
