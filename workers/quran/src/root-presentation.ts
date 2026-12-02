@@ -105,14 +105,16 @@ function aslNodes(page: Any): RootNode[] {
   const asl = page.asl;
   const rows: Any[] = [asl?.primary, ...(asl?.books ?? [])].filter(Boolean);
   if (!rows.length) return [];
-  const timeline = { kind: 'timeline', items: rows.slice(0, 7).map((r) => ({
+  // clean and large (owner, 2026-12-02: "bigger fonts and cleaner"): five books, a short English line each, no small
+  // Arabic beside it; the primary's Arabic stands once, large, in the quote under the timeline
+  const timeline = { kind: 'timeline', items: rows.slice(0, 5).map((r) => ({
     label: [strip(r.source?.book ?? ''), r.deathHijri ? `d. ${r.deathHijri}` : ''].filter(Boolean).join(' · ') || '—',
-    icon: r === asl?.primary ? 'star.fill' : 'book.closed', ar: whole(r.ar, 30), en: short(strip(r.en ?? ''), 70),
+    icon: r === asl?.primary ? 'star.fill' : 'book.closed', en: short(strip(r.en ?? ''), 56),
     ...(r === asl?.primary ? { focus: true } : {}) })) };
   const p = asl?.primary ?? rows[0];
   const quote = { ar: p.ar, en: p.en, cite: p.source ? `${p.source.book}${p.source.page ? ` ${p.source.page}` : ''}` : null, url: p.source ? lexUrl(p.source) : null };
   return [{ kind: 'asl', part: 'I', title: `Its first meaning · ${rows.length} books`, icon: 'lightbulb',
-            graphic: fits(timeline) ? timeline : null, quotes: fits(timeline) ? null : [quote] }];
+            graphic: fits(timeline) ? timeline : null, quotes: [quote] }];
 }
 
 function dictionariesNode(books: Book[]): RootNode | null {
@@ -211,12 +213,12 @@ export function presentedNodes(page: Any): RootNode[] {
     switch (L.shape) {
       case 'lede': out.push({ ...base, title: null, text: [t(rows[0]?.en, 200) && `**${t(rows[0]?.en, 200)}**`, t(rows[0]?.ar, 160)].filter(Boolean).join('\n\n') }); break;
       case 'timeline': {
-        const g = { kind: 'timeline', items: rows.slice(0, 7).map((r, i) => ({ label: [t(r.label, 18), r.count ? `d. ${r.count}` : ''].filter(Boolean).join(' · ') || String(i + 1),
-          icon: r.note === 'primary' ? 'star.fill' : 'book.closed', ar: whole(r.ar, 30), en: t(r.en, 70), ...(r.note === 'primary' ? { focus: true } : {}) })) };
+        const g = { kind: 'timeline', items: rows.slice(0, 5).map((r, i) => ({ label: [t(r.label, 18), r.count ? `d. ${r.count}` : ''].filter(Boolean).join(' · ') || String(i + 1),
+          icon: r.note === 'primary' ? 'star.fill' : 'book.closed', en: t(r.en, 56), ...(r.note === 'primary' ? { focus: true } : {}) })) };
         const p = rows.find((r) => r.note === 'primary') ?? rows[0];
         // the timeline already shows the primary line: its quote stands alone only when the timeline cannot be drawn
         out.push({ ...base, title: base.title ? `${base.title} · ${rows.length}` : null, graphic: rows.length >= 3 ? g : null,
-                   quotes: rows.length < 3 && p ? [{ ar: p.ar, en: p.en, cite: p.label ?? null, url: p.source ? lexUrl({ source: p.source.slug, root: p.source.root }) : null }] : null });
+                   quotes: p ? [{ ar: p.ar, en: rows.length >= 3 ? null : p.en, cite: p.label ?? null, url: p.source ? lexUrl({ source: p.source.slug, root: p.source.root }) : null }] : null });
         break;
       }
       case 'steps': {
