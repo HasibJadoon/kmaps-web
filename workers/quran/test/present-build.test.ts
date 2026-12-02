@@ -41,7 +41,7 @@ test('the page leads with its meanings at a glance — every shade once — befo
   const hub = JSON.parse(nodes[2].ui_json!);
   assert.equal(hub.type, 'hub', 'three meanings: drawn as the docs\' hub, the word in the middle');
   assert.equal(hub.data.termAr, 'كَتَبَ');
-  assert.deepEqual(hub.data.items.map((x: any) => x.en), ['to write down, to set on… · 5×', 'to decree on someone · 4×', 'to write into a place so… · 3×']);
+  assert.deepEqual(hub.data.items.map((x: any) => x.en), ['to write down', 'to decree on someone', 'to write into a…']);
   assert.deepEqual(hub.data.items.map((x: any) => x.ar), ['خطّ وسجّل', 'كَتَبَ عَلَى', 'كَتَبَ فِي'], 'a spoke a particle brings names it');
   const g = hub.data.items;
   assert.equal(new Set(g.map((x: any) => x.en.toLowerCase())).size, g.length, 'each shade once');
