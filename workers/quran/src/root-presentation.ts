@@ -47,6 +47,8 @@ const ORDER: PartKey[] = ['top', 'I', 'II', 'III', 'IV', 'V', 'VI'];
 const strip = (s: unknown): string =>
   typeof s === 'string' ? s.replace(/[‎‏⁦-⁩]/g, '').replace(/\s*\n+\s*/g, ' ').trim() : '';
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+/// Arabic shown whole or not at all (owner, 2026-12-02: a quote cut mid-word looked broken).
+const whole = (s: unknown, n: number) => { const x = strip(s); return x && x.length <= n ? x : undefined; };
 const cell = (s: unknown) => strip(String(s ?? '')).replace(/\|/g, '/');
 const quranUrl = (ref: string) => `com.kmaps.app://quran/${ref.replace(':', '/')}`;
 const lexUrl = (src: Any) => `com.kmaps.app://lexicon/reader/${encodeURIComponent(src.source)}/${encodeURIComponent(src.root)}`;
@@ -105,14 +107,12 @@ function aslNodes(page: Any): RootNode[] {
   if (!rows.length) return [];
   const timeline = { kind: 'timeline', items: rows.slice(0, 7).map((r) => ({
     label: [strip(r.source?.book ?? ''), r.deathHijri ? `d. ${r.deathHijri}` : ''].filter(Boolean).join(' · ') || '—',
-    icon: r === asl?.primary ? 'star.fill' : 'book.closed', ar: short(strip(r.ar ?? ''), 44), en: short(strip(r.en ?? ''), 64),
+    icon: r === asl?.primary ? 'star.fill' : 'book.closed', ar: whole(r.ar, 30), en: short(strip(r.en ?? ''), 70),
     ...(r === asl?.primary ? { focus: true } : {}) })) };
   const p = asl?.primary ?? rows[0];
-  return [
-    { kind: 'asl', part: 'I', title: `Its first meaning · ${rows.length} books`, icon: 'lightbulb', graphic: fits(timeline) ? timeline : null },
-    { kind: 'asl-quote', part: 'I', quotes: [{ ar: p.ar, en: p.en, cite: p.source ? `${p.source.book}${p.source.page ? ` ${p.source.page}` : ''}` : null,
-                                                url: p.source ? lexUrl(p.source) : null }] },
-  ];
+  const quote = { ar: p.ar, en: p.en, cite: p.source ? `${p.source.book}${p.source.page ? ` ${p.source.page}` : ''}` : null, url: p.source ? lexUrl(p.source) : null };
+  return [{ kind: 'asl', part: 'I', title: `Its first meaning · ${rows.length} books`, icon: 'lightbulb',
+            graphic: fits(timeline) ? timeline : null, quotes: fits(timeline) ? null : [quote] }];
 }
 
 function dictionariesNode(books: Book[]): RootNode | null {
@@ -212,10 +212,11 @@ export function presentedNodes(page: Any): RootNode[] {
       case 'lede': out.push({ ...base, title: null, text: [t(rows[0]?.en, 200) && `**${t(rows[0]?.en, 200)}**`, t(rows[0]?.ar, 160)].filter(Boolean).join('\n\n') }); break;
       case 'timeline': {
         const g = { kind: 'timeline', items: rows.slice(0, 7).map((r, i) => ({ label: [t(r.label, 18), r.count ? `d. ${r.count}` : ''].filter(Boolean).join(' · ') || String(i + 1),
-          icon: r.note === 'primary' ? 'star.fill' : 'book.closed', ar: t(r.ar, 44), en: t(r.en, 64), ...(r.note === 'primary' ? { focus: true } : {}) })) };
+          icon: r.note === 'primary' ? 'star.fill' : 'book.closed', ar: whole(r.ar, 30), en: t(r.en, 70), ...(r.note === 'primary' ? { focus: true } : {}) })) };
         const p = rows.find((r) => r.note === 'primary') ?? rows[0];
-        out.push({ ...base, title: base.title ? `${base.title} · ${rows.length}` : null, graphic: g,
-                   quotes: p ? [{ ar: p.ar, en: p.en, cite: p.label ?? null, url: p.source ? lexUrl({ source: p.source.slug, root: p.source.root }) : null }] : null });
+        // the timeline already shows the primary line: its quote stands alone only when the timeline cannot be drawn
+        out.push({ ...base, title: base.title ? `${base.title} · ${rows.length}` : null, graphic: rows.length >= 3 ? g : null,
+                   quotes: rows.length < 3 && p ? [{ ar: p.ar, en: p.en, cite: p.label ?? null, url: p.source ? lexUrl({ source: p.source.slug, root: p.source.root }) : null }] : null });
         break;
       }
       case 'steps': {
@@ -319,7 +320,7 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
     k += 1;
     const h = { ...PARTS[part], ...(pres?.parts?.[part] ?? {}) };
     md.push(`## :${h.icon}: ${h.en} · ${h.ar} {#part-${k}}`, `*${h.sub}*`);
-    if (!ns.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
+    if (!authored && !ns.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
     for (const n of ns) {
       if (n.kind === 'expressions' && !n.table && !n.graphic) {
         if (n.title) md.push(`### ${n.icon ? `:${n.icon}: ` : ''}${strip(n.title)}`);

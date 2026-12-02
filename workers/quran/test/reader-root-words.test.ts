@@ -52,7 +52,7 @@ test('root page: six parts with headings; aṣl as a timeline once; dictionaries
   assert.ok(b.includes('## :square.grid.3x3.fill: The Family · الأسرة'));
   assert.ok(b.includes('"kind":"timeline"'), 'three aṣl books → a timeline');
   assert.ok(b.includes('"kind":"hub"'), 'three words with counts → a hub');
-  assert.equal(b.split('سما ارتفع').length - 1, 2, 'the aṣl line once in the timeline, once in its quote — the picture does not repeat it');
+  assert.equal(b.split('سما ارتفع').length - 1, 1, 'the aṣl line once (in the timeline) — no quote repeating it, no picture line repeating it');
   assert.ok(b.includes('::word[الصحاح | ت 393هـ]'));
   const thin = rootReaderDoc({ root: 'ابو', lemmas: [{ id: 'A', lemma: 'أَب', count: 1 }] }, []);
   assert.ok(!thin.body.includes('```graphic'), 'no graphic when the data cannot fill one');
