@@ -136,20 +136,23 @@ export function familyChartMd(t: Any, uses: FamilyUse[], lemma: string | null): 
   // "paradigm, ours only"), drawn by the reader's ```sarf block: each cell its label over its form, a cell the Qurʾān
   // uses with its count, one it never uses faint, this word's cell ringed; the long ṣarf ṣaghīr (the chant) under it
   const NOUN = new Set<Seat>(['masdar', 'ap', 'pp']);
-  const rowsOut = (t.table ?? []).map((row: Any[]) => (row ?? []).filter((c: Any) => c?.label).map((c: Any) => {
+  // each seat once (the textbook repeats the maṣdar in its passive line), and the Qurʾān's own words and āyāt kept on
+  // the cell itself — opened by a tap — so nothing is said twice (owner, 2026-12-02: "why repeating so many")
+  const seen = new Set<string>();
+  const rowsOut = (t.table ?? []).map((row: Any[]) => (row ?? []).filter((c: Any) => c?.label).flatMap((c: Any) => {
     const k = SEAT_OF(c.label);
-    return { label: strip(c.label), w: strip(c.value), kind: k && NOUN.has(k) ? 'noun' : 'verb',
-             ...(k === 'nahy' ? { unknown: true } : k ? { n: count[k]?.n ?? 0 } : {}), ...(k && k === ownSeat ? { own: true } : {}) };
+    const key = k === 'masdar' ? 'masdar' : `${c.label}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const q = k ? count[k] : undefined;
+    return [{ label: strip(c.label), w: strip(c.value), kind: k && NOUN.has(k) ? 'noun' : 'verb',
+      ...(k === 'nahy' ? { unknown: true } : k ? { n: q?.n ?? 0 } : {}), ...(k && k === ownSeat ? { own: true } : {}),
+      ...(q && q.n > 0 ? { q: { words: [...new Set(q.words)].slice(0, 6),
+        refs: [...new Set(q.refs)].slice(0, 8).map((r) => ({ label: r, url: `com.kmaps.app://quran/${r.replace(':', '/')}` })) } } : {}) }];
   })).filter((r: Any[]) => r.length);
-  out.push('```sarf\n' + JSON.stringify({ chips: (t.chips ?? []).map(strip), rows: rowsOut, ...(t.chant ? { chant: strip(t.chant) } : {}) }) + '\n```');
-  // where the Qurʾān uses each seat: its words and its āyāt, one row each
-  const used = (Object.keys(SEAT_NAME) as Seat[]).filter((k) => (count[k]?.n ?? 0) > 0);
-  if (used.length) out.push(['| in the Qurʾān | words | āyāt |', '|---|---|---|', ...used.map((k) => {
-    const c = count[k]!;
-    const words = [...new Set(c.words)].slice(0, 3).join('، ');
-    const refs = [...new Set(c.refs)].slice(0, 4).map((r) => `[${r}](com.kmaps.app://quran/${r.replace(':', '/')})`).join(' ');
-    return `| ${SEAT_NAME[k]} · ${c.n}× | ${words} | ${refs} |`;
-  })].join('\n'));
+  // the chart's own words travel with it (until the registry's labels row holds them: owner, "all labels JSON")
+  const labels = { chant: 'الصرف الصغير', verb: 'verb · فعل', noun: 'noun · اسم', absent: 'not in the Qurʾān' };
+  out.push('```sarf\n' + JSON.stringify({ chips: (t.chips ?? []).map(strip), rows: rowsOut, ...(t.chant ? { chant: strip(t.chant) } : {}), labels }) + '\n```');
   return out;
 }
 

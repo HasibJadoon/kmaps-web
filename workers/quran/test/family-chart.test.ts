@@ -24,14 +24,15 @@ test('the verb family as a Bayyinah chart: counts where the Qurʾān uses a seat
   const sarf = JSON.parse(md.split('```sarf\n')[1].split('\n```')[0]);
   // the paradigm's own rows, in its own order, each cell its label over its form
   assert.deepEqual(sarf.rows.map((r: any[]) => r.map((c) => c.label)), [['الماضي', 'المضارع', 'المصدر', 'فهو اسم الفاعل'],
-    ['الماضي المجهول', 'المضارع المجهول', 'المصدر', 'فهو اسم المفعول'], ['الأمر منه', 'والنهي عنه']]);
-  assert.deepEqual(sarf.rows[0][0], { label: 'الماضي', w: 'سَمَّى', kind: 'verb', n: 5 });
+    ['الماضي المجهول', 'المضارع المجهول', 'فهو اسم المفعول'], ['الأمر منه', 'والنهي عنه']], 'the maṣdar once');
+  assert.deepEqual(sarf.rows[0][0], { label: 'الماضي', w: 'سَمَّى', kind: 'verb', n: 5, q: { words: ['سَمَّاكُمُ'],
+    refs: [{ label: '3:36', url: 'com.kmaps.app://quran/3/36' }, { label: '22:78', url: 'com.kmaps.app://quran/22/78' }] } }, 'its Qurʾān words and āyāt on the cell');
   assert.deepEqual(sarf.rows[0][3], { label: 'فهو اسم الفاعل', w: 'مُسَمٍّ', kind: 'noun', n: 0 });
-  assert.deepEqual(sarf.rows[1][3], { label: 'فهو اسم المفعول', w: 'مُسَمًّى', kind: 'noun', n: 21, own: true }, 'its own cell ringed');
+  assert.deepEqual({ ...sarf.rows[1][2], q: undefined }, { label: 'فهو اسم المفعول', w: 'مُسَمًّى', kind: 'noun', n: 21, own: true, q: undefined }, 'its own cell ringed');
   assert.deepEqual(sarf.rows[2][1], { label: 'والنهي عنه', w: 'لَا تُسَمِّ', kind: 'verb', unknown: true }, 'the prohibition is not counted');
   assert.equal(sarf.chant, 'سَمَّى يُسَمِّي تَسْمِيَةً فَهُوَ مُسَمٍّ', 'the long ṣarf ṣaghīr inside the chart');
   assert.deepEqual(sarf.chips, ['تَفْعِيل']);
-  assert.ok(md.includes('| past · 5× | سَمَّاكُمُ | [3:36](com.kmaps.app://quran/3/36) [22:78](com.kmaps.app://quran/22/78) |'), 'each used seat: words and āyāt');
+  assert.ok(!md.includes('| in the Qurʾān | words |'), 'no second table repeating the cells');
   assert.ok(!md.includes('السَّمَاءِ'), 'a plain noun of the root fills no seat');
 });
 
