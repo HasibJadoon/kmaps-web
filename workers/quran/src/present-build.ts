@@ -216,14 +216,15 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
     const toks = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/);
     addGlance({ en: m.en, ar: strip(m.ar ?? '').split(':').slice(1).join(':').trim() || null, n: Number(m.n) || null, p: toks.length >= 2 ? particle(toks[1]) : null });
   }
-  // Lane's senses stay in the range tables; at a glance they show only when the word has no Qurʾān meanings of its own
-  for (const m of later) if (!(m.src === 'Lane' && meanings.length)) addGlance(m);
+  // at the top, the Qurʾān's meanings only (owner, 2026-12-02: "all Qurʾānic meanings on the top"); the books' and
+  // Lane's shades stay in the range tables — shown here only for a word the Qurʾān gives no meanings for
+  if (!meanings.length) for (const m of later) addGlance(m);
   const ln0 = (page.laneForms ?? []).find((l: Any) => !l.form && strip(l.head).split(/\s+/).some((h: string) => bareAr(h) === bareAr(page.lemma ?? '')));
   if (!tables.length) for (const x of (ln0?.senses ?? []).slice(0, 8)) addGlance({ en: x.en, src: 'Lane' });
   if (glance.length) {
     const p = parts['M'];
     const b = p ? new N(1, 'band', '14-SENSE', { en: p.en, ar: p.ar }, { type: 'band', data: { sub: p.sub ?? null, tone: p.tone ?? null } }, null, 'part-M') : null;
-    push(b, [new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance.slice(0, 16) } })]);
+    push(b, [new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance } })]);
   }
   groups.sort((a, b) => a.order - b.order);
   for (const g of groups) out.push(...g.nodes);

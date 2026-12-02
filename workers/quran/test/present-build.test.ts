@@ -39,7 +39,8 @@ test('the page leads with its meanings at a glance — every shade once — befo
     II: { key: 'II', en: 'Its family', ar: 'الصرف', order: 1 } }, 'AL:k');
   assert.equal(nodes[1].anchor, 'part-M', 'the first part after the head');
   const g = JSON.parse(nodes[2].ui_json!).data.items;
-  assert.deepEqual(g.map((x: any) => x.en).slice(0, 3), ['to write down, to set on record', 'to decree on someone', 'to write into a place so it stays']);
+  assert.deepEqual(g.map((x: any) => x.en), ['to write down, to set on record', 'to decree on someone', 'to write into a place so it stays'], 'the Qurʾān meanings only, all of them');
+  assert.deepEqual(g.map((x: any) => x.p), [null, 'عَلَى', 'فِي']);
   assert.equal(new Set(g.map((x: any) => x.en.toLowerCase())).size, g.length, 'each shade once');
   assert.ok(nodes.findIndex((n) => n.anchor === 'part-II') > nodes.findIndex((n) => n.anchor === 'part-M'));
   assert.ok(!JSON.stringify(nodes[0]).includes('form_family'), 'no family tag');
