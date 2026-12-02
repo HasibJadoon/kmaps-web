@@ -221,7 +221,8 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   // Lane's shades stay in the range tables — shown here only for a word the Qurʾān gives no meanings for
   if (!meanings.length) for (const m of later) addGlance(m);
   const ln0 = (page.laneForms ?? []).find((l: Any) => !l.form && strip(l.head).split(/\s+/).some((h: string) => bareAr(h) === bareAr(page.lemma ?? '')));
-  if (!tables.length) for (const x of (ln0?.senses ?? []).slice(0, 8)) addGlance({ en: x.en, src: 'Lane' });
+  // Lane fills the top only for a word the Qurʾān gives no meanings of its own
+  if (!tables.length && !meanings.length) for (const x of (ln0?.senses ?? []).slice(0, 8)) addGlance({ en: x.en, src: 'Lane' });
   if (glance.length) {
     const p = parts['M'];
     const b = p ? new N(1, 'band', '14-SENSE', { en: p.en, ar: p.ar }, { type: 'band', data: { sub: p.sub ?? null, tone: p.tone ?? null } }, null, 'part-M') : null;
