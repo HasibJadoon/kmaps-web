@@ -56,11 +56,11 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
     `SELECT headline_en, headline_ar, core_en, core_ar FROM ar_ling_root_dna WHERE root_norm = ?`, [root]).catch(softFail([])))
     .map((r) => ({ en: r.headline_en ?? r.core_en, ar: r.headline_ar ?? r.core_ar, note: r.core_en })),
   '12-ASL': async (env, root) => (await query<{ source_slug: string | null; statement_ar: string; statement_en: string | null; page_ref: string | null;
-      death_hijri: number | null; is_primary: number; authority_ar: string | null; text_plain: string | null }>(env.DB_AL,
-    `SELECT a.source_slug, a.statement_ar, a.statement_en, a.page_ref, a.death_hijri, a.is_primary, a.authority_ar, b.text_plain
+      death_hijri: number | null; is_primary: number; authority_ar: string | null; text_plain: string | null; reading_en: string | null; reading_ar: string | null }>(env.DB_AL,
+    `SELECT a.source_slug, a.statement_ar, a.statement_en, a.page_ref, a.death_hijri, a.is_primary, a.authority_ar, b.text_plain, a.reading_en, a.reading_ar
        FROM ar_ling_root_asl a LEFT JOIN ar_ling_lexicon_block b ON b.id = a.block_id
       WHERE a.root_norm = ? AND a.status = 'active' ORDER BY a.is_primary DESC, COALESCE(a.death_hijri, 9999), a.source_slug`, [root]).catch(softFail([])))
-    .map((r) => ({ ar: r.statement_ar, en: r.statement_en, label: (r.source_slug && SOURCES[r.source_slug]?.ar) || book(r.source_slug), count: r.death_hijri, note: r.is_primary ? 'primary' : null, who: r.authority_ar, examples: examplesOf(r.text_plain, r.statement_ar, root),
+    .map((r) => ({ ar: r.statement_ar, en: r.statement_en, label: (r.source_slug && SOURCES[r.source_slug]?.ar) || book(r.source_slug), count: r.death_hijri, note: r.is_primary ? 'primary' : null, who: r.authority_ar, examples: examplesOf(r.text_plain, r.statement_ar, root), reading: r.reading_en, readingAr: r.reading_ar,
                    source: r.source_slug ? { slug: r.source_slug, book: bookAr(r.source_slug), root, page: r.page_ref } : null })),
   '16-TAT': async (env, root) => (await query<{ stage_no: number; stage_ar: string; stage_en: string | null; note_en: string | null }>(env.DB_AL,
     `SELECT stage_no, stage_ar, stage_en, note_en FROM ar_ling_root_tatawwur WHERE root_norm = ? AND status <> 'rejected' ORDER BY stage_no`, [root]).catch(softFail([])))

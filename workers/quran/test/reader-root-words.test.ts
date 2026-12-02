@@ -158,3 +158,18 @@ test('a usage note in plain words: no transliteration, no capitals, first clause
   assert.equal(plainMeaning('INTRANSITIVE — the only such form. تَكَتَّبَتِ الخيلُ (the horse massed)'), 'intransitive — the only such form');
   assert.equal(plainMeaning('to write TO someone — send a letter'), 'to write to someone — send a letter');
 });
+
+test('where the meaning starts: each reading once — books grouped as the sides of one graphic, their words in the popup', async () => {
+  const { presentedNodes } = await import('../src/root-presentation');
+  const row = (who: string, d: number, en: string, reading: string, primary = false) => ({ who, count: d, en, ar: 'نص', reading, note: primary ? 'primary' : null, source: { slug: 'x', root: 'كتب', book: 'ك' } });
+  const page = { root: 'كتب', present: [{ code: '12-ASL', part: 'I', shape: 'authors', title: 'Where the meaning starts', rows: [
+    row('الجوهري', 393, 'writing; the book', 'writing'), row('ابن دريد', 321, 'joining one thing to another', 'joining one thing to another', true),
+    row('ابن منظور', 711, 'to write a thing', 'writing'), row('الخليل', 170, 'stitching', 'joining one thing to another')] }] };
+  const [n] = presentedNodes(page);
+  assert.equal(n.graphic.kind, 'compare');
+  assert.equal(n.graphic.left.label, 'joining one thing to another', 'the agreed reading first');
+  assert.deepEqual(n.graphic.left.items.map((i: any) => i.en), ['الخليل · 170هـ', 'ابن دريد · 321هـ'], 'its books, oldest first');
+  assert.deepEqual(n.graphic.right.items.map((i: any) => i.en), ['الجوهري · 393هـ', 'ابن منظور · 711هـ']);
+  assert.equal(n.graphic.details.length, 4, 'every book’s own words in the popup');
+  assert.ok(!n.gloss, 'no list of near-identical lines');
+});

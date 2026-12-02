@@ -252,21 +252,31 @@ export function presentedNodes(page: Any): RootNode[] {
     switch (L.shape) {
       case 'lede': out.push({ ...base, title: null, text: [t(rows[0]?.en, 200) && `**${t(rows[0]?.en, 200)}**`, t(rows[0]?.ar, 160)].filter(Boolean).join('\n\n') }); break;
       case 'authors': {
-        // the Core Picture: the agreed first meaning in one line, then each author and what he gives as the first meaning,
-        // oldest first, each once (owner, 2026-12-02: "just Core Picture main heading, then author → presents")
+        // where the meaning starts, each reading ONCE (owner, 2026-12-02: "only unique — use infographics"): the books
+        // grouped by the reading they give (reading_en, else the same words), the agreed reading first, each reading a
+        // side of the graphic with its books as chips (oldest first); every book's own words open in the popup
         const p = rows.find((r) => r.note === 'primary');
         const byAge = [...rows].sort((a, b) => (a.count ?? 9999) - (b.count ?? 9999));
-        void p;   // no lead line: the agreed reading is one of the rows (Ibn Durayd's for كتب), never said twice
-        out.push({ ...base, title: null, gloss: { general: [],
-          groups: byAge.map((r) => {
-            const url = r.source ? lexUrl({ source: r.source.slug, root: r.source.root }) : null;
-            // the evidence a tap opens: the book's own words, then up to two of its examples — three at most
-            const detail = { title: strip(r.who ?? r.label ?? ''), sub: [strip(r.source?.book ?? r.label ?? ''), r.count ? `ت ${r.count}هـ` : ''].filter(Boolean).join(' · ') || null,
-              lines: [{ ar: strip(r.ar) || null, en: strip(r.en) || null }, ...((r.examples ?? []) as string[]).slice(0, 2).map((x) => ({ ar: strip(x), en: null }))].filter((l) => l.ar || l.en),
-              more: url ? { label: 'Open the book', url } : null };
-            return { w: strip(r.who ?? r.label ?? ''), n: null, url, words: [strip(r.en)], detail };
-          })
-            .filter((g) => g.w && g.words[0]) } });
+        const keyOf = (r: Any) => strip(r.reading) || foldEn(r.en);
+        const groups: Array<{ en: string; ar: string | null; rows: Any[] }> = [];
+        for (const r of byAge) { const k = keyOf(r); let g = groups.find((x) => (strip(x.rows[0].reading) || foldEn(x.rows[0].en)) === k);
+          if (!g) { g = { en: strip(r.reading) || strip(r.en), ar: strip(r.readingAr) || null, rows: [] }; groups.push(g); } g.rows.push(r); }
+        if (p) groups.sort((a, b) => Number(b.rows.includes(p)) - Number(a.rows.includes(p)));
+        const who = (r: Any) => strip(r.who ?? r.label ?? '');
+        const chip = (r: Any) => ({ icon: r === p ? 'star.fill' : 'book.closed', en: [who(r), r.count ? `${r.count}هـ` : ''].filter(Boolean).join(' · ') });
+        const details = byAge.map((r) => {
+          const url = r.source ? lexUrl({ source: r.source.slug, root: r.source.root }) : null;
+          return { title: who(r), sub: [strip(r.source?.book ?? r.label ?? ''), r.count ? `ت ${r.count}هـ` : ''].filter(Boolean).join(' · ') || null,
+            lines: [{ ar: strip(r.ar) || null, en: strip(r.en) || null }, ...((r.examples ?? []) as string[]).slice(0, 2).map((x) => ({ ar: strip(x), en: null }))].filter((l) => l.ar || l.en),
+            more: url ? { label: 'Open the book', url } : null };
+        });
+        const side = (g: typeof groups[number]) => ({ label: g.en, labelAr: g.ar ?? '', items: g.rows.map(chip) });
+        const graphic: Any = groups.length === 2 ? { kind: 'compare', term: 'or', left: side(groups[0]), right: side(groups[1]) }
+          : groups.length === 1 ? { kind: 'hub', termAr: strip(page.root), term: groups[0].en, items: groups[0].rows.map(chip) }
+          : { kind: 'petals', items: groups.slice(0, 4).map((g) => ({ icon: 'book.closed', en: brief(g.en, 16), ...(g.ar ? { ar: g.ar } : {}),
+              label: `${g.en} — ${g.rows.map(who).join('، ')}` })) };
+        graphic.details = details; graphic.detail_label = L.detailLabel ?? 'Each book’s own words';
+        out.push({ ...base, title: null, graphic });
         break;
       }
       case 'timeline': {
