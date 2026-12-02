@@ -65,9 +65,11 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
         WHERE s.arc_id IN (${arcs.map(() => '?').join(',')}) ORDER BY s.arc_id, s.step_no`, arcs.map((a) => a.id)).catch(softFail([]));
     return arcs.map((a) => ({ en: a.arc_en, ar: a.arc_ar, extra: { steps: steps.filter((s) => s.arc_id === a.id).map((s) => ({ en: s.label_en, ar: s.label_ar })) } }));
   },
-  '15-AXIS': async (env, root) => (await query<{ axis_en: string; axis_ar: string | null; weight: number | null; note_en: string | null }>(env.DB_AL,
-    `SELECT axis_en, axis_ar, weight, note_en FROM ar_ling_root_sense_axis WHERE root_norm = ? AND status = 'live' ORDER BY weight DESC, axis_key`, [root]).catch(softFail([])))
-    .map((r) => ({ en: r.axis_en, ar: r.axis_ar, count: r.weight, note: r.note_en })),
+  '15-AXIS': async (env, root) => (await query<{ axis_en: string; axis_ar: string | null; weight: number | null; note_en: string | null; basis_json: string | null }>(env.DB_AL,
+    `SELECT axis_en, axis_ar, weight, note_en, basis_json FROM ar_ling_root_sense_axis WHERE root_norm = ? AND status = 'live' ORDER BY weight DESC, axis_key`, [root]).catch(softFail([])))
+    .map((r) => ({ en: r.axis_en, ar: r.axis_ar, count: r.weight, note: r.note_en,
+                   // the books it stands on, by name (their slugs in basis_json)
+                   books: (() => { try { return (JSON.parse(r.basis_json ?? '[]') as string[]).map((x) => bookAr(x)).filter(Boolean); } catch { return []; } })() })),
   '32-FIELD': async (env, root) => (await query<{ field_name_en: string | null; field_name_ar: string | null; note_md: string | null; is_primary: number; weight: number | null }>(env.DB_AL,
     `SELECT f.field_name_en, f.field_name_ar, h.note_md, h.is_primary, h.weight FROM ar_ling_root_haql h LEFT JOIN ar_ling_reg_semantic_field f ON f.id = h.field_id
       WHERE h.root_norm = ? AND h.status = 'live' ORDER BY h.is_primary DESC, h.weight DESC`, [root]).catch(softFail([])))

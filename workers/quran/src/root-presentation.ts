@@ -286,8 +286,17 @@ export function presentedNodes(page: Any): RootNode[] {
             icon: i === steps.length - 1 ? 'flag.checkered' : 'arrow.right.circle', en: brief(x.en, 18), ...(x.ar ? { ar: t(x.ar, 20) } : {}) })) } });
         }
         break;
-      case 'petals': out.push({ ...base, graphic: { kind: 'petals', items: rows.slice(0, cap(4)).map((r) => ({ icon: ic('circle.hexagongrid'), en: brief(r.en ?? r.label, 16),
-                                ...(r.ar ? { ar: t(r.ar, 30) } : {}), label: brief(r.note ?? r.en ?? '', 28) })) } }); break;
+      case 'petals': {
+        // each petal says its own line in plain words (owner, 2026-12-02: "make this useful" — a cut-off note said
+        // nothing): the Arabic, then the English in full; the longer note and its books open in the reader's popup
+        const used = rows.slice(0, cap(4));
+        const g: Any = { kind: 'petals', items: used.map((r) => ({ icon: ic('circle.hexagongrid'), en: brief(r.en ?? r.label, 16),
+          ...(r.ar ? { ar: t(r.ar, 30) } : {}), label: strip(r.en ?? r.label ?? '') })) };
+        const details = used.filter((r) => strip(r.note)).map((r) => ({ title: strip(r.en) || null, sub: strip(r.ar) || null,
+          lines: [{ ar: null, en: strip(r.note), cite: ((r.books ?? []) as string[]).join(' · ') || null }] }));
+        if (details.length) { g.details = details; g.detail_label = L.detailLabel ?? 'What each one means'; }
+        out.push({ ...base, graphic: g }); break;
+      }
       // a few short items as a compact grid round the root (owner, 2026-12-02: the stacked cards wasted space)
       case 'hub': if (rows.length >= 3) { out.push({ ...base, graphic: { kind: 'hub', termAr: strip(page.root), term: t(L.title ?? '', 30),
                     items: rows.slice(0, cap(8)).map((r) => ({ icon: ic('tag.fill'), en: brief(r.en ?? r.label, 16), ...(r.ar ? { ar: t(r.ar, 18) } : {}) })) } }); break; }
