@@ -58,7 +58,7 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
     const ids = [...new Set([...((page.lemmaProps as Array<{ id: string }> | undefined) ?? []).map((p) => p.id), 'GT:form_tier:sarf_saghir'])].filter((x) => x.startsWith('GT:'));
     const [gt, keys] = await Promise.all([
       ids.length ? al<Record<string, GT>>(`/al/gram/terms/resolve?ids=${encodeURIComponent(ids.join(','))}`) : Promise.resolve({}),
-      al<Record<string, Part>>(`/al/present/parts/lemma`),
+      al<Record<string, Part>>(`/al/present/parts/lemma?v=0237`)   // the parts' version in the key: a change shows at once,
     ]);
     return ok({ nodes: lemmaNodes(page, gt ?? {}, keys ?? {}, id) });
   });
