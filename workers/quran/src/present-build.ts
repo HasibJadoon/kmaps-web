@@ -4,6 +4,7 @@
 // finished piece ({type, data}), its links point by index into its refs ({t, base, path, label}). The seeder stores
 // them; the reader draws them. Part titles, subtitles and tones are data (AL ar_ling_reg_present_key part:lemma:*).
 import { sarfBlock, SEAT_OF, particle, bareAr, strip, type Seat } from './reader-lexicon';
+import { senseWords } from './root-presentation';
 import type { PresentNode } from './present-nodes';
 import { lemmaPageId } from './present-nodes';
 
@@ -231,7 +232,12 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
     const hub = glance.length >= 3 && glance.length <= 6 ? new N(2, 'block', '14-SENSE', {}, { type: 'hub', data: { kind: 'hub', termAr: strip(page.lemma),
       term: '', items: glance.map((g) => ({ icon: g.p ? 'arrow.turn.down.right' : 'circle.fill', en: phrase(g.en),
         ...(g.p ? { ar: `${strip(page.lemma)} ${g.p}` } : g.ar ? { ar: g.ar.split(/[،,]/)[0].trim() } : {}) })) } }) : null;
-    push(b, [hub ?? new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance } })]);
+    // the word's general meaning first, as chips (its dictionary gloss cut into sense words), then its Qurʾān meanings
+    const general = senseWords(strip(page.gloss));
+    const kids = [...(general.length ? [new N(2, 'block', '14-SENSE', { en: 'General meaning', ar: 'المعنى العام' }, { type: 'gloss', data: { general, groups: [] } })] : []),
+      hub ?? new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance } })];
+    if (general.length) headJson.takeaway = null;   // the chips say it
+    push(b, kids);
   }
   // the gloss under the word is not said again when the first meaning already says it
   const norm = (x: string | null | undefined) => strip(x ?? '').toLowerCase().replace(/[^a-z ]/g, '').trim();

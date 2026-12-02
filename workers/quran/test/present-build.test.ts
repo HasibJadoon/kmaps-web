@@ -38,7 +38,9 @@ test('the page leads with its meanings at a glance — every shade once — befo
   const nodes = lemmaNodes(page, {}, { M: { key: 'M', en: 'Its meanings at a glance', ar: 'معانيه', order: 0 }, I: { key: 'I', en: 'The word', ar: 'اللفظة', order: 6 },
     II: { key: 'II', en: 'Its family', ar: 'الصرف', order: 1 } }, 'AL:k');
   assert.equal(nodes[1].anchor, 'part-M', 'the first part after the head');
-  const hub = JSON.parse(nodes[2].ui_json!);
+  const gloss = JSON.parse(nodes[2].ui_json!);
+  assert.equal(gloss.type, 'gloss'); assert.deepEqual(gloss.data.general, ['to write', 'to prescribe'], 'the general meaning as chips first');
+  const hub = JSON.parse(nodes[3].ui_json!);
   assert.equal(hub.type, 'hub', 'three meanings: drawn as the docs\' hub, the word in the middle');
   assert.equal(hub.data.termAr, 'كَتَبَ');
   assert.deepEqual(hub.data.items.map((x: any) => x.en), ['to write down', 'to decree on someone', 'to write into a…']);

@@ -345,6 +345,24 @@ export function rootGlance(page: Any): Array<{ w: string; en: string; ar: string
   return out;
 }
 
+/// A meaning cut into its short sense words: "height, loftiness; to rise high" → height · loftiness · to rise high.
+export const senseWords = (en: string) => strip(en).split(/ — |;|,|\//).map((x) => x.replace(/^["“]|["”]$/g, '').trim())
+  .filter((x) => x && x.length <= 34);
+
+/// The root's general meaning: its own sense words (AL 10-DNA core), then each Qurʾān word — most used first — with
+/// the sense words of its Qurʾān meanings, each word once on the page.
+export function rootGeneral(page: Any) {
+  const seen = new Set<string>();
+  const once = (xs: string[]) => xs.filter((x) => { const k = x.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  const general = once(senseWords(page.core?.en ?? page.picture?.en ?? ''));
+  const groups = [...(page.lemmas ?? [])].filter((l: Any) => (Number(l.count) || 0) > 0 && (l.meanings ?? []).length)
+    .sort((a: Any, b: Any) => Number(b.count) - Number(a.count))
+    .map((l: Any) => ({ w: strip(l.lemma), n: Number(l.count) || null, url: l.id ? `com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)}` : null,
+      words: once((l.meanings as Any[]).flatMap((m) => senseWords(strip(m.en).split(' — ')[0]))) }))
+    .filter((g) => g.words.length);
+  return { general, groups };
+}
+
 /// The whole page body: the parts in order, each a numbered band with its subtitle, its picture at its opening.
 export function presentationMd(page: Any, books: Book[], pres: RootPresentation | null, episodes: RootEpisode[],
                                expressionsMd: () => string | null): string {
@@ -361,8 +379,10 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   const md: string[] = [];
   // at the very top, every meaning the Qurʾān gives the root's words (owner, 2026-12-02: "same here — the root's range
   // of meanings"): each tile its word, its meaning, the particle that brings it, how often — most used words first
-  const glance = rootGlance(page);
-  if (glance.length) md.push('### Its meanings in the Qurʾān · معانيه في القرآن', '```glance\n' + JSON.stringify({ items: glance }) + '\n```');
+  // at the very top, the root's meaning at a glance as a chip cloud (owner, 2026-12-02: "general root meaning — like
+  // this, infographic style"): the root's own sense words, then each Qurʾān word with its senses — each word opens its page
+  const general = rootGeneral(page);
+  if (general.general.length || general.groups.length) md.push('### General meaning · المعنى العام', '```gloss\n' + JSON.stringify(general) + '\n```');
   for (const d of dicts) md.push(...nodeMd({ ...d, part: 'top' }));
   const top = nodes.filter((n) => n.part === 'top');
   if (!top.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
