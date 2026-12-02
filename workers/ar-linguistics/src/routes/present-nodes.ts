@@ -26,7 +26,8 @@ export function nodesDoc(nodes: Node[]): Record<string, unknown> | null {
   }
   let head: Record<string, unknown> = {};
   try { head = JSON.parse(page.head_json ?? '{}'); } catch { head = {}; }
-  return { ...head, body: out.join('\n\n'), built: page.build_v };
+  // a page always names itself (the reader keys its marks and history by docId)
+  return { docId: page.id, title: '', ...head, body: out.join('\n\n'), built: page.build_v };
 }
 
 export function presentNodeRoutes(router: Router<ArLinguisticsEnv>) {

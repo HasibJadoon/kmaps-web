@@ -82,7 +82,8 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   const pills: Any[] = [];
   if (root) pills.push({ ...{ ar: root, label: 'root' }, color: '#F2B233', link: head.link({ t: 'root', base: 'app', path: `reader/qr/reader/root/${root}`, label: root }) });
   for (const p of props) { if (p.id.startsWith('GT:jumud') || p.id.startsWith('GT:form_family')) continue; const g = gtLabel(gt[p.id], strip(p.ar)); if (g) pills.push(g); }
-  const headJson = { title: strip(page.lemma), titleAr: strip(page.lemma), kicker: 'Word', kickerAr: 'اللفظة',
+  const headJson = { docId: `QR:LEMMA:${lemmaId}`, marks: { ref: `QRLEMMA:${lemmaId}`, domain: 'lexicon' },
+    title: strip(page.lemma), titleAr: strip(page.lemma), kicker: 'Word', kickerAr: 'اللفظة',
     badge: page.count ? `${page.count}× in the Qurʾān` : null, pills, takeaway: strip(page.gloss) || null, root };
   out.push(head);
 
