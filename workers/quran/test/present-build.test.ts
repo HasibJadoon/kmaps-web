@@ -20,7 +20,7 @@ const page = {
 };
 
 test('each verb form: one range table — the verb alone, then each particle — meanings numbered, examples as links', () => {
-  const nodes = lemmaNodes(page, {}, { II: { key: 'II', en: 'Its family', ar: 'الصرف' } }, 'AL:k');
+  const nodes = lemmaNodes(page, {}, { M: { key: 'M', en: 'Its meanings at a glance', ar: 'معانيه', order: 0 }, II: { key: 'II', en: 'Its family', ar: 'الصرف', order: 1 } }, 'AL:k');
   const range = nodes.find((n) => n.ui_json && JSON.parse(n.ui_json).type === 'range')!;
   const d = JSON.parse(range.ui_json!).data;
   assert.deepEqual(d.rows.map((r: any) => r.use), ['كَتَبَ', 'كَتَبَ + عَلَى', 'كَتَبَ + فِي', 'كَتَبَ + لِ']);
@@ -32,4 +32,15 @@ test('each verb form: one range table — the verb alone, then each particle —
   const refs = JSON.parse(range.refs_json);
   assert.deepEqual(ala.links.map((i: number) => refs[i].path), ['quran/2/183'], 'its example āyah, a link {base, path}');
   assert.ok(!nodes.some((n) => n.ui_json && ['usage', 'meanings'].includes(JSON.parse(n.ui_json).type)), 'nothing said twice');
+});
+
+test('the page leads with its meanings at a glance — every shade once — before any grammar', () => {
+  const nodes = lemmaNodes(page, {}, { M: { key: 'M', en: 'Its meanings at a glance', ar: 'معانيه', order: 0 }, I: { key: 'I', en: 'The word', ar: 'اللفظة', order: 6 },
+    II: { key: 'II', en: 'Its family', ar: 'الصرف', order: 1 } }, 'AL:k');
+  assert.equal(nodes[1].anchor, 'part-M', 'the first part after the head');
+  const g = JSON.parse(nodes[2].ui_json!).data.items;
+  assert.deepEqual(g.map((x: any) => x.en).slice(0, 3), ['to write down, to set on record', 'to decree on someone', 'to write into a place so it stays']);
+  assert.equal(new Set(g.map((x: any) => x.en.toLowerCase())).size, g.length, 'each shade once');
+  assert.ok(nodes.findIndex((n) => n.anchor === 'part-II') > nodes.findIndex((n) => n.anchor === 'part-M'));
+  assert.ok(!JSON.stringify(nodes[0]).includes('form_family'), 'no family tag');
 });

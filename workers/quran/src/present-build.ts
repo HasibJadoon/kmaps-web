@@ -11,7 +11,7 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 export type Ref = { t: string; base: string; path: string; label?: string };
 export type GT = { id: string; name_ar?: string | null; name_en?: string | null; short_ar?: string | null; short_en?: string | null;
   definition_en?: string | null; badge_color?: string | null; icon?: string | null };
-export type Part = { key: string; en: string; ar: string; sub?: string | null; tone?: string | null };
+export type Part = { key: string; en: string; ar: string; sub?: string | null; tone?: string | null; order?: number | null };
 
 /// A node being built: its UI and its own refs (links point at them by index).
 class N {
@@ -81,7 +81,7 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   const head = new N(0, 'page', '200-LEM', { en: null, ar: null }, null);
   const pills: Any[] = [];
   if (root) pills.push({ ...{ ar: root, label: 'root' }, color: '#F2B233', link: head.link({ t: 'root', base: 'app', path: `reader/qr/reader/root/${root}`, label: root }) });
-  for (const p of props) { if (p.id.startsWith('GT:jumud')) continue; const g = gtLabel(gt[p.id], strip(p.ar)); if (g) pills.push(g); }
+  for (const p of props) { if (p.id.startsWith('GT:jumud') || p.id.startsWith('GT:form_family')) continue; const g = gtLabel(gt[p.id], strip(p.ar)); if (g) pills.push(g); }
   const headJson = { title: strip(page.lemma), titleAr: strip(page.lemma), kicker: 'Word', kickerAr: 'اللفظة',
     badge: page.count ? `${page.count}× in the Qurʾān` : null, pills, takeaway: strip(page.gloss) || null, root };
   out.push(head);
@@ -91,11 +91,26 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
     const b = new N(1, 'band', layer, { en: p.en, ar: p.ar }, { type: 'band', data: { sub: p.sub ?? null, tone: p.tone ?? null } }, null, `part-${key}`);
     return b;
   };
-  const push = (b: N | null, kids: N[]) => { if (b && kids.length) { out.push(b, ...kids); } };
+  // each part's nodes are gathered, then placed in the order the data gives (part:lemma:*.order)
+  const groups: Array<{ order: number; nodes: N[] }> = [];
+  const push = (b: N | null, kids: N[]) => {
+    if (!b || !kids.length) return;
+    const key = (b.anchor ?? '').replace(/^part-/, '');
+    groups.push({ order: parts[key]?.order ?? 99, nodes: [b, ...kids] });
+  };
+  const glance: Array<{ en: string; ar: string | null; p: string | null; n: number | null; src: string | null }> = [];
+  const later: Array<{ en: string; ar: string | null; p: string | null; n: number | null; src: string | null }> = [];
+  const short = (en: string) => strip(en).split(/ — |; /)[0].replace(/^(he|it|she|they)\s+/i, '').trim();
+  const addGlance = (m: { en: string; ar?: string | null; p?: string | null; n?: number | null; src?: string | null }) => {
+    const en = short(m.en); if (!en) return;
+    const k = en.toLowerCase().replace(/[^a-z ]/g, '').trim();
+    if (glance.some((g) => g.en.toLowerCase().replace(/[^a-z ]/g, '').trim() === k)) return;
+    glance.push({ en: en.length > 46 ? `${en.slice(0, 45)}…` : en, ar: m.ar ?? null, p: m.p ?? null, n: m.n ?? null, src: m.src ?? null });
+  };
 
   // I · The word: a hub of what it is, the grammar book's line on its form
   {
-    const items = props.filter((p) => !p.id.startsWith('GT:jumud')).map((p) => ({ icon: gt[p.id]?.icon ?? 'tag.fill', en: gt[p.id]?.name_en ?? '', ar: gt[p.id]?.name_ar ?? strip(p.ar) }));
+    const items = props.filter((p) => !p.id.startsWith('GT:jumud') && !p.id.startsWith('GT:form_family')).map((p) => ({ icon: gt[p.id]?.icon ?? 'tag.fill', en: gt[p.id]?.name_en ?? '', ar: gt[p.id]?.name_ar ?? strip(p.ar) }));
     const kids: N[] = [];
     if (items.length >= 3) kids.push(new N(2, 'block', '200-LEM', {}, { type: 'hub', data: { kind: 'hub', termAr: strip(page.lemma), term: strip(page.gloss ?? '').slice(0, 30), items } }));
     const wz = page.wazn;
@@ -122,6 +137,7 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
       const verb = String((t.table?.[0] ?? []).find((c: Any) => c?.label && SEAT_OF(c.label) === 'past')?.value ?? '');
       const verbMeanings = isVerbOf(t) ? meanings : ((page.formVerbs ?? []).find((l: Any) => bareAr(l.lemma ?? '') === bareAr(verb))?.meanings ?? []);
       const rows = rangeRows(t, strip(verb), verbMeanings, lane, page.constructions ?? []);
+      for (const r of rows) for (const m of r.meanings) later.push({ en: m.en, ar: m.ar, p: r.p, n: m.n, src: m.src });
       if (rows.length) {
         const n = new N(3, 'block', '14-SENSE', { en: 'Range of meaning', ar: 'نطاق المعنى' }, null);
         n.ui = { type: 'range', data: { rows: rows.map((r) => ({ use: r.use, p: r.p, kind: r.kind, n: r.n,
@@ -190,6 +206,25 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
     if (ops.length) kids.push(new N(2, 'block', '30-KIN', { en: 'Opposites', ar: 'الأضداد' }, { type: 'pairs', data: { items: ops.map((o: Any) => ({ ar: strip(o.ar), en: strip(o.en) })) } }));
     push(band('VI', '80-KIN'), kids);
   }
+
+  // the meanings at a glance (owner: "the purpose is the meaning"): the Qurʾān's own meanings first (a noun's page),
+  // then every shade gathered from the forms' range tables — each once
+  // the Qurʾān's own meanings lead (each with the particle its gloss names), then the other shades the forms carry
+  const verbMeanings0 = meanings;   // the word's own Qurʾān meanings, a verb's or a noun's
+  for (const m of verbMeanings0) {
+    const toks = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/);
+    addGlance({ en: m.en, ar: strip(m.ar ?? '').split(':').slice(1).join(':').trim() || null, n: Number(m.n) || null, p: toks.length >= 2 ? particle(toks[1]) : null });
+  }
+  for (const m of later) addGlance(m);
+  const ln0 = (page.laneForms ?? []).find((l: Any) => !l.form && strip(l.head).split(/\s+/).some((h: string) => bareAr(h) === bareAr(page.lemma ?? '')));
+  if (!tables.length) for (const x of (ln0?.senses ?? []).slice(0, 8)) addGlance({ en: x.en, src: 'Lane' });
+  if (glance.length) {
+    const p = parts['M'];
+    const b = p ? new N(1, 'band', '14-SENSE', { en: p.en, ar: p.ar }, { type: 'band', data: { sub: p.sub ?? null, tone: p.tone ?? null } }, null, 'part-M') : null;
+    push(b, [new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance.slice(0, 16) } })]);
+  }
+  groups.sort((a, b) => a.order - b.order);
+  for (const g of groups) out.push(...g.nodes);
 
   // the tree: ids, parents, order
   const pageId = lemmaPageId(lemmaId);
