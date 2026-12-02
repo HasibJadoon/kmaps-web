@@ -19,23 +19,18 @@ const page = {
   familyUse: [],
 };
 
-test('each verb form: one range table — the verb alone, then each particle — meanings numbered, examples as links', () => {
-  const nodes = lemmaNodes({ ...page, constructions: [] }, {}, { M: { key: 'M', en: 'Its meanings at a glance', ar: 'معانيه', order: 0 }, II: { key: 'II', en: 'Its family', ar: 'الصرف', order: 1 } }, 'AL:k');
-  const range = nodes.find((n) => n.ui_json && JSON.parse(n.ui_json).type === 'range')!;
-  const d = JSON.parse(range.ui_json!).data;
-  // the top block says the Qurʾān's meanings; the table keeps the books' and Lane's senses, by particle
-  assert.deepEqual(d.rows.map((r: any) => r.use), ['كَتَبَ', 'كَتَبَ + عَلَى', 'كَتَبَ + لِ']);
-  const alone = d.rows[0], ala = d.rows[1];
-  assert.equal(alone.kind, null, 'transitivity is the head pill, not said again');
-  assert.deepEqual(alone.meanings.map((m: any) => m.en), ['He wrote it']);
-  assert.deepEqual(ala.meanings.map((m: any) => m.en), ['to make binding on', 'He decreed against him']);
-  assert.equal(ala.kind, 'عَلَى لِلاسْتِعْلَاء');
-  const refs = JSON.parse(range.refs_json);
-  assert.deepEqual(ala.links.map((i: number) => refs[i].path), ['quran/2/183'], 'its example āyah, a link {base, path}');
-  const par = nodes.find((n) => n.ui_json && JSON.parse(n.ui_json).type === 'paradigm')!;
-  assert.equal(par.title_en, null, 'no title repeating the meanings');
-  assert.deepEqual(JSON.parse(par.ui_json!).data.chips ?? [], [], 'no chip repeating the transitivity pill');
-  assert.ok(!nodes.some((n) => n.ui_json && ['usage', 'meanings'].includes(JSON.parse(n.ui_json).type)), 'nothing said twice');
+test('each verb form: ONE family card — its key forms, the books’ meanings (not the top’s), what each particle does', () => {
+  const nodes = lemmaNodes({ ...page, constructions: [] }, {}, { II: { key: 'II', en: 'Its verb family', ar: 'الصرف', order: 1 } }, 'AL:k');
+  const types = nodes.map((n) => n.ui_json && JSON.parse(n.ui_json).type);
+  assert.ok(types.includes('family') && !types.includes('range') && !types.includes('paradigm'), 'one card, no table');
+  const d = JSON.parse(nodes.find((n) => n.ui_json && JSON.parse(n.ui_json).type === 'family')!.ui_json!).data;
+  assert.deepEqual(d.forms, { past: 'كَتَبَ', present: 'يَكْتُبُ', masdars: [] });
+  assert.deepEqual(d.meanings.map((m: any) => m.en), ['He wrote it'], 'only what the top does not say');
+  assert.deepEqual(d.particles.map((x: any) => [x.use, x.role, x.change]), [
+    ['كَتَبَ عَلَى', 'عَلَى لِلاسْتِعْلَاء', 'to write → to make binding on'],
+    ['كَتَبَ لِ', 'لَامُ الاخْتِصَاص', 'to write → to decree for someone, for their good']]);
+  assert.ok(d.particles[0].detail.lines.length >= 1, 'each particle opens its evidence');
+  assert.ok(!nodes[0].head_json!.includes('transitive'), 'transitivity is on the card, not a head pill');
 });
 
 test('one meanings block under the heading — general sense, then each Qurʾān meaning a row — nothing again below', () => {
@@ -63,6 +58,5 @@ test('with constructions: ONE meanings chart — each use its plain meaning, cou
   assert.equal(top.data.rows[0].quoteEn, 'fasting is prescribed for you');
   const types = nodes.map((n) => n.ui_json && JSON.parse(n.ui_json).type);
   assert.ok(!types.includes('construction') && !types.includes('gloss'), 'the uses are not drawn a second time');
-  const range = JSON.parse(nodes.find((n) => n.ui_json && JSON.parse(n.ui_json).type === 'range')!.ui_json!).data;
-  assert.deepEqual(range.rows.map((r: any) => r.use), ['كَتَبَ', 'كَتَبَ + لِ'], 'only what the chart does not say');
+  assert.ok(!types.includes('range'), 'no range table');
 });

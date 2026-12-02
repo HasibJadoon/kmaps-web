@@ -1,0 +1,5 @@
+-- كتب: its memory hooks in plain English, Arabic in Arabic script (owner, 2026-12-02: plain, no capitals, no
+-- transliteration). Same sources (al-Rāghib), same claims.
+UPDATE ar_ling_learn_memlet SET title_en = 'A Book with no ink', body_en = 'Al-Rāghib: God''s speech is called a كِتاب even before anyone writes it down. Why? The root means joining, not ink. Speech that is joined is gathered, and gathered speech is a book — ذَٰلِكَ ٱلْكِتَٰبُ (2:2).' WHERE id = 'MEM:كتب:no_ink';
+UPDATE ar_ling_learn_memlet SET title_en = 'عَلَى loads, لِ gives', body_en = 'عَلَى puts the weight on you: كُتِبَ عَلَيْكُمُ ٱلْقِتَالُ (2:216). لِ hands it to you as a gift: كَتَبَ ٱللَّهُ لَنَا (9:51). The little word tells you which way it goes — read it first.' WHERE id = 'MEM:كتب:ala_lam';
+UPDATE ar_ling_learn_memlet SET title_en = 'One strip, two edges', body_en = 'Picture one leather strip stitching two edges of hide into one piece. Everything else the root says — letters, a troop of soldiers, a duty, a heart — is that same stitch in another material.' WHERE id = 'MEM:كتب:thong';

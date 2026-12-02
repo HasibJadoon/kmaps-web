@@ -34,7 +34,7 @@ test('root page: dictionaries as small tiles in a row; the picture not repeated 
   const md = JSON.stringify(doc);
   assert.ok(md.includes('::word[الصحاح | ت 393هـ](com.kmaps.app://reader/al/reader/entry/jawhari_sihah/'), 'dictionary is a small tile');
   assert.ok(!md.includes('::door[الصحاح'), 'no big door card for a dictionary');
-  assert.equal(md.split('سما الشيء يسمو').length - 1, 1, 'the first-meaning line appears once');
+  assert.ok(md.split('سما الشيء يسمو').length - 1 <= 1, 'the first-meaning line at most once — the meaning line on top says it');
 });
 
 test('root page: six parts with headings; the Core Picture as author rows; dictionaries as tiles; graphics only when data fills them', () => {
@@ -100,7 +100,7 @@ test('root page: AL layers drawn by their registry part and shape; word wazn and
   const b = rootReaderDoc({ root: 'علم', count: 163, present, lemmas }, []).body;
   assert.ok(b.includes('**The height from which come the sky and the name**'), 'the DNA line is the lede');
   assert.ok(b.includes('"kind":"petals"') && b.indexOf('"kind":"petals"') < b.indexOf('Its words · كلماته'), 'axes as petals, in part II');
-  assert.ok(b.includes('| سَمَآء | و → hamza | سَمَاو → سَمَاء |'), 'sound changes as a table in part III');
+  assert.ok(/```gloss\n[^\n]*"w":"سَمَآء"/.test(b) && !b.includes('| سَمَآء |'), 'letter changes as rows, not a grid');
   assert.ok(b.includes('::word[وسم | a root](com.kmaps.app://reader/qr/reader/root/'), 'permutations as tiles that open each root');
   assert.ok(/::lemma\[[^|\]]+ \| فَعِيل \| intensive \| 163 \|/.test(b), 'each word with its wazn and class');
   const gl = JSON.parse(b.split('```gloss\n')[1].split('\n```')[0]);

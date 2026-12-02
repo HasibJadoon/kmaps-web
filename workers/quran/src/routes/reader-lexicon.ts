@@ -12,7 +12,7 @@ import { lemmaReaderDoc, rootReaderDoc, type FamilyUse, type RootEpisode, type R
 // pages read (/qr/lexicon/root, /qr/lexicon/lemma), written out as reader documents; a root page also names every
 // dictionary that files the root (the AL worker's overview, keyed as each book files it), each a door into its entry.
 /// The reader pages' shape: bump it when what they carry changes.
-const READER_V = '2026-12-03e';
+const READER_V = '2026-12-03f';
 
 export function readerLexiconRoutes(router: Router<QuranEnv>) {
   // the page's shape is part of the cache key, so a new shape is never served from an older answer
@@ -52,33 +52,42 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
     const id = decodeURIComponent(params.id ?? '').trim();
     const page = await enrichLemma(env, id);
     if (!page) return notFound(`lemma ${id}`);
+    page.books = page.root ? await rootBooks(env, String(page.root).replace(/\s+/g, '')) : [];
     // its grammar words as GT terms (names, short form, definition, colour, icon) and the parts' titles, from AL
     const al = async <T,>(path: string): Promise<T | null> => env.AR_LINGUISTICS
       ? env.AR_LINGUISTICS.fetch(`https://al${path}`).then(async (r) => (r.ok ? ((await r.json()) as { data: T }).data : null)).catch(() => null) : null;
     const ids = [...new Set([...((page.lemmaProps as Array<{ id: string }> | undefined) ?? []).map((p) => p.id), 'GT:form_tier:sarf_saghir'])].filter((x) => x.startsWith('GT:'));
     const [gt, keys] = await Promise.all([
       ids.length ? al<Record<string, GT>>(`/al/gram/terms/resolve?ids=${encodeURIComponent(ids.join(','))}`) : Promise.resolve({}),
-      al<Record<string, Part>>(`/al/present/parts/lemma?v=0237`)   // the parts' version in the key: a change shows at once,
+      al<Record<string, Part>>(`/al/present/parts/lemma?v=0242`)   // the parts' version in the key: a change shows at once,
     ]);
     return ok({ nodes: lemmaNodes(page, gt ?? {}, keys ?? {}, id) });
   });
 }
 
+/// Every dictionary that has an entry for the root (owner, 2026-12-02: "all links for lexicon available — he can view
+/// any"): the books AL counts sections in, and every book that states the root's first meaning (its aṣl) — those
+/// entries open even where AL counts no sections (الجمهرة, التهذيب, المحكم, الأساس, القاموس).
+export async function rootBooks(env: QuranEnv, root: string): Promise<Array<{ slug: string; title: string; key: string; author?: string | null; death?: number | null }>> {
+  type Overview = { sources: Array<{ source_slug: string; title_ar?: string; title_short_ar?: string; author?: string;
+    author_death_ah?: number | null; sections?: number; root_norm?: string; found_under?: string }> };
+  if (!env.AR_LINGUISTICS) return [];
+  const get = async <T,>(path: string): Promise<T | null> => env.AR_LINGUISTICS!.fetch(`https://al${path}`)
+    .then(async (r) => (r.ok ? ((await r.json()) as { data: T }).data : null)).catch(() => null);
+  const [d, layers] = await Promise.all([
+    get<Overview>(`/al/lex/v2/roots/${encodeURIComponent(root)}`),
+    get<{ layers?: Array<{ code: string; rows?: Array<{ source?: { slug?: string } }> }> }>(`/al/root/present/${encodeURIComponent(root)}?v=0243`),
+  ]);
+  const asl = new Set(((layers?.layers ?? []).find((l) => l.code === '12-ASL')?.rows ?? []).map((r) => r.source?.slug).filter(Boolean) as string[]);
+  return (d?.sources ?? []).filter((s) => (s.sections ?? 1) > 0 || asl.has(s.source_slug)).map((s) => ({
+    slug: s.source_slug, title: s.title_short_ar ?? s.title_ar ?? s.source_slug, key: s.found_under ?? s.root_norm ?? root,
+    author: s.author ?? null, death: s.author_death_ah ?? null,
+  }));
+}
+
 /// A root's page composed from its layers (and its CM narrative, its Studio episodes).
 export async function buildRootDoc(env: QuranEnv, root: string) {
-    type Overview = { sources: Array<{ source_slug: string; title_ar?: string; title_short_ar?: string; author?: string;
-      author_death_ah?: number | null; sections?: number; root_norm?: string; found_under?: string; isUnbuilt?: boolean }> };
-    type Book = { slug: string; title: string; key: string; author?: string | null; death?: number | null };
-    // the page and the dictionaries that file the root are independent: fetched together, not one after the other
-    const booksOf = async (): Promise<Book[]> => {
-      if (!env.AR_LINGUISTICS) return [];
-      const r = await env.AR_LINGUISTICS.fetch(`https://al/al/lex/v2/roots/${encodeURIComponent(root)}`).catch(() => null);
-      const d = r?.ok ? ((await r.json()) as { data: Overview }).data : null;
-      return (d?.sources ?? []).filter((s) => (s.sections ?? 1) > 0).map((s) => ({
-        slug: s.source_slug, title: s.title_short_ar ?? s.title_ar ?? s.source_slug, key: s.found_under ?? s.root_norm ?? root,
-        author: s.author ?? null, death: s.author_death_ah ?? null,
-      }));
-    };
+    const booksOf = () => rootBooks(env, root);
     const [page, books] = await Promise.all([lexiconRoot(env, root, false), booksOf()]);
     if (!page) return null;
     // the root's own reads: its presentation nodes, essay, slides and pictures (CM) and its Root Stories episodes (Studio)

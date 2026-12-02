@@ -23,6 +23,15 @@ const book = (slug: string | null) => (slug ? ASL_BOOK[slug] ?? SOURCES[slug]?.s
 /// a book's name in Arabic script for anything shown (no transliteration on the page)
 const bookAr = (slug: string | null) => (slug ? SOURCES[slug]?.ar ?? book(slug) : '');
 
+/// A book by its name, never its slug: the registry's name, else the slug's words ('sinai_key_terms' → 'Sinai Key Terms').
+const bookName = (slug: string) => (ASL_BOOK[slug] ?? SOURCES[slug]?.short?.replace(/^the /, '') ?? slug.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' '));
+/// Whole sentences up to n characters (never cut mid-word or mid-sentence when a sentence fits).
+export function sentences(x: string, n: number): string {
+  const t = x.replace(/\s+/g, ' ').trim(); if (t.length <= n) return t;
+  const cut = t.slice(0, n); const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
+  return end > 60 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(' '))}…`;
+}
+
 /// A book's own examples of the root, beside the line that states its first meaning (owner, 2026-12-02: "evidence —
 /// examples, max 3, simple, from the sources"): short sentences of the same entry that use the root, never verse lines
 /// (they carry *), never the stated line again — at most two, so with the stated line the evidence is three.
@@ -121,8 +130,8 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
   },
   '52-SCHOL': async (env, root) => (await query<{ title_en: string | null; source_slug: string | null; body_plain: string | null; body_md: string | null }>(env.DB_AL,
     `SELECT title_en, source_slug, body_plain, body_md FROM ar_ling_root_scholarship WHERE root_norm = ? AND status = 'live'`, [root]).catch(softFail([])))
-    .map((r) => ({ en: (r.body_plain ?? r.body_md ?? '').slice(0, 320), label: r.title_en,
-                   source: r.source_slug ? { slug: r.source_slug, book: book(r.source_slug), root } : null })),
+    .map((r) => ({ en: sentences(r.body_plain ?? r.body_md ?? '', 320), label: r.title_en,
+                   source: r.source_slug ? { slug: r.source_slug, book: bookName(r.source_slug), root } : null })),
   '72-MEM': async (env, root) => (await query<{ title_en: string | null; body_en: string | null; lemma_ar: string | null }>(env.DB_AL,
     `SELECT title_en, body_en, lemma_ar FROM ar_ling_learn_memlet WHERE root_norm = ? AND status = 'live' ORDER BY memlet_key`, [root]).catch(softFail([])))
     .map((r) => ({ label: r.title_en, en: r.body_en, ar: r.lemma_ar })),
