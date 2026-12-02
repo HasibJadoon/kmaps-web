@@ -216,7 +216,8 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
     const toks = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/);
     addGlance({ en: m.en, ar: strip(m.ar ?? '').split(':').slice(1).join(':').trim() || null, n: Number(m.n) || null, p: toks.length >= 2 ? particle(toks[1]) : null });
   }
-  for (const m of later) addGlance(m);
+  // Lane's senses stay in the range tables; at a glance they show only when the word has no Qurʾān meanings of its own
+  for (const m of later) if (!(m.src === 'Lane' && meanings.length)) addGlance(m);
   const ln0 = (page.laneForms ?? []).find((l: Any) => !l.form && strip(l.head).split(/\s+/).some((h: string) => bareAr(h) === bareAr(page.lemma ?? '')));
   if (!tables.length) for (const x of (ln0?.senses ?? []).slice(0, 8)) addGlance({ en: x.en, src: 'Lane' });
   if (glance.length) {
