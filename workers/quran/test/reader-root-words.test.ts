@@ -103,10 +103,11 @@ test('root page: AL layers drawn by their registry part and shape; word wazn and
   assert.ok(/```gloss\n[^\n]*"w":"سَمَآء"/.test(b) && !b.includes('| سَمَآء |'), 'letter changes as rows, not a grid');
   assert.ok(b.includes('::word[وسم | a root](com.kmaps.app://reader/qr/reader/root/'), 'permutations as tiles that open each root');
   assert.ok(/::lemma\[[^|\]]+ \| فَعِيل \| intensive \| 163 \|/.test(b), 'each word with its wazn and class');
-  const gl = JSON.parse(b.split('```gloss\n')[1].split('\n```')[0]);
-  assert.deepEqual(gl.groups.map((g: any) => [g.w, g.words]), [['عَلِيم', ['a learned person', 'the All-Knowing']]], 'each word with its sense words');
-  assert.equal(gl.groups[0].url, 'com.kmaps.app://reader/qr/reader/lemma/AL%3A1', 'a word opens its page (its āyāt are there)');
-  assert.ok(b.indexOf('```gloss') >= 0 && b.indexOf('```gloss') < b.search(/^## /m), 'the general meaning as chips at the top');
+  const top = JSON.parse(b.split('### What it means · معناه\n\n```graphic\n')[1].split('\n```')[0]);
+  assert.equal(top.kind, 'bars', 'what it means as bars, under one heading');
+  assert.deepEqual(top.items.map((i: any) => [i.ar, i.en, i.label, i.ref]), [['عَلِيم', 'a learned person', 'the All-Knowing', '163×']], 'each word: its main meaning, the rest, its count on the tab');
+  assert.ok(top.details[0].more.url.includes('AL%3A1'), 'its evidence opens the word page');
+  assert.ok(b.indexOf('### What it means') < b.search(/^## /m), 'at the top');
   assert.ok(!b.includes('Each word’s meanings in the Qurʾān') && !b.includes("Each word's meanings"), 'not again in part IV');
 });
 

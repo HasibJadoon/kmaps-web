@@ -462,6 +462,23 @@ export function rootGeneral(page: Any) {
   return { general, groups };
 }
 
+/// "What it means" as bars (owner, 2026-12-02: "meaning on the top like this — compact, one heading, animated"): the
+/// root's own sense as the lead line, then a bar per Qurʾān word — its icon by kind, the word in Arabic, its main meaning
+/// as the title, its other meanings under it, its count on the tab; each word's evidence opens from the one button.
+export function meaningBars(page: Any, general: ReturnType<typeof rootGeneral>) {
+  const kindOf = (w: string) => (page.lemmas ?? []).find((l: Any) => strip(l.lemma) === w);
+  const icon = (w: string) => {
+    const l = kindOf(w); const c = strip(l?.clsAr ?? l?.cls ?? l?.form ?? '') + ' ' + strip(l?.wazn ?? l?.pattern ?? '');
+    if (/اسم الفاعل|فاعل/.test(c)) return 'person.fill';
+    if (/اسم المفعول|مفعول/.test(c)) return 'checkmark.seal.fill';
+    if (/باب|فَعَلَ|فعل|مُفَاعَلَة|اِفْتِعَال|تفعيل/.test(c)) return 'pencil.line';
+    return 'book.closed.fill';
+  };
+  return { kind: 'bars', term: general.general.join(' · ') || null,
+    items: general.groups.map((g) => ({ icon: icon(g.w), ar: g.w, en: g.words[0] ?? '', label: g.words.slice(1).join(' · ') || null, ref: g.n ? `${g.n}×` : null })),
+    details: general.groups.map((g) => (g as Any).detail).filter(Boolean), detail_label: 'Where each one comes from' };
+}
+
 /// The whole page body: the parts in order, each a numbered band with its subtitle, its picture at its opening.
 /// Arabic letters only, for comparing two ways of writing the same phrase.
 const foldAr = (x: unknown) => strip(x).replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/[^\u0621-\u064A ]/g, '').replace(/\s+/g, ' ').trim();
@@ -533,7 +550,7 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   // at the very top, the root's meaning at a glance as a chip cloud (owner, 2026-12-02: "general root meaning — like
   // this, infographic style"): the root's own sense words, then each Qurʾān word with its senses — each word opens its page
   const general = rootGeneral(page);
-  if (general.general.length || general.groups.length) md.push('### What it means · معناه', '```gloss\n' + JSON.stringify(general) + '\n```');
+  if (general.general.length || general.groups.length) md.push('### What it means · معناه', '```graphic\n' + JSON.stringify(meaningBars(page, general)) + '\n```');
   for (const d of dicts) md.push(...nodeMd({ ...d, part: 'top' }));
   // every fact once (owner, 2026-12-02: "remove all duplication — just coherent, unique information"): the root's own
   // line is the meaning line above, so no lede says it again; then each later row that repeats a phrase is dropped
