@@ -11,7 +11,7 @@ import { lemmaReaderDoc, rootReaderDoc, type FamilyUse, type RootEpisode, type R
 // pages read (/qr/lexicon/root, /qr/lexicon/lemma), written out as reader documents; a root page also names every
 // dictionary that files the root (the AL worker's overview, keyed as each book files it), each a door into its entry.
 /// The reader pages' shape: bump it when what they carry changes.
-const READER_V = '2026-12-02w';
+const READER_V = '2026-12-02x';
 
 export function readerLexiconRoutes(router: Router<QuranEnv>) {
   // the page's shape is part of the cache key, so a new shape is never served from an older answer
@@ -97,6 +97,13 @@ export async function buildLemmaDoc(env: QuranEnv, id: string) {
       alc ? alc.lemmaPresent().then((r) => r.data.layers ?? []).catch(() => []) : Promise.resolve([]),
     ]);
     page.laneForms = laneForms;
+    // the books it quotes, named by their Arabic titles (AL ar_ling_source), never their slugs
+    const wz = page.wazn as { source?: { book?: string } } | undefined;
+    const slugs = String(wz?.source?.book ?? '').split('+').map((x) => x.trim()).filter(Boolean);
+    if (slugs.length && env.AR_LINGUISTICS) {
+      const r = await env.AR_LINGUISTICS.fetch(`https://al/al/sources/titles?slugs=${encodeURIComponent(slugs.join(','))}`).catch(() => null);
+      page.bookTitles = r?.ok ? ((await r.json()) as { data: Record<string, string> }).data : {};
+    }
     page.lemmaLayers = lemmaLayers;
     if (Array.isArray(page.tables) && page.tables.length && root) {
       const { results } = await env.DB_QR.prepare(

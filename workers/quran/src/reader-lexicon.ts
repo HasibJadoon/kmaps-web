@@ -141,20 +141,20 @@ export function familyChartMd(t: Any, uses: FamilyUse[], lemma: string | null): 
   };
   const out = [`### ${strip(t.title)}${t.meaning ? ` — ${strip(t.meaning)}` : ''}`];
   if (Array.isArray(t.chips) && t.chips.length) out.push(t.chips.map(strip).join(' · '));
-  out.push([
-    '| | past · الماضي | present · المضارع | verbal noun · المصدر | participle · اسم الفاعل والمفعول | command · الأمر | prohibition · النهي |',
-    '|---|---|---|---|---|---|---|',
-    `| active · المعلوم | ${show('past')} | ${show('pres')} | ${show('masdar')} | ${show('ap')} | ${show('cmd')} | ${show('nahy')} |`,
-    `| passive · المجهول | ${show('pastP')} | ${show('presP')} | — | ${show('pp')} | — | — |`,
-  ].join('\n'));
+  // seats as rows, active and passive as columns: three columns fit a phone held upright
+  const row = (name: string, a: Seat | null, p: Seat | null) => `| ${name} | ${a ? show(a) : '—'} | ${p ? show(p) : '—'} |`;
+  out.push(['| | active · المعلوم | passive · المجهول |', '|---|---|---|',
+    row('past · الماضي', 'past', 'pastP'), row('present · المضارع', 'pres', 'presP'), row('verbal noun · المصدر', 'masdar', null),
+    row('participle · اسم الفاعل/المفعول', 'ap', 'pp'), row('command · الأمر', 'cmd', null), row('prohibition · النهي', 'nahy', null)].join('\n'));
   if (t.chant) out.push(`> ${strip(t.chant)}`);
+  // where the Qurʾān uses each seat: its words and its āyāt, one row each
   const used = (Object.keys(SEAT_NAME) as Seat[]).filter((k) => (count[k]?.n ?? 0) > 0);
-  if (used.length) out.push(used.map((k) => {
+  if (used.length) out.push(['| in the Qurʾān | words | āyāt |', '|---|---|---|', ...used.map((k) => {
     const c = count[k]!;
-    const words = [...new Set(c.words)].slice(0, 4).join('، ');
-    const refs = [...new Set(c.refs)].slice(0, 6).map((r) => `[${r}](com.kmaps.app://quran/${r.replace(':', '/')})`).join(' · ');
-    return `- **${SEAT_NAME[k]}** — ${words} · ${c.n}×${refs ? `\n  ${refs}` : ''}`;
-  }).join('\n'));
+    const words = [...new Set(c.words)].slice(0, 3).join('، ');
+    const refs = [...new Set(c.refs)].slice(0, 4).map((r) => `[${r}](com.kmaps.app://quran/${r.replace(':', '/')})`).join(' ');
+    return `| ${SEAT_NAME[k]} · ${c.n}× | ${words} | ${refs} |`;
+  })].join('\n'));
   return out;
 }
 
@@ -224,16 +224,17 @@ export function formSenseMd(t: Any, meanings: Any[], constructions: Any[], lane:
     if (!past || !(rows.length || alone)) return [];
     const o: string[] = [];
     o.push(head(layerOf('government')));
-    out.push(['| use | meaning | how it takes its object | in the Qurʾān |', '|---|---|---|---|',
-      `| ${past} | ${strip(t.meaning) || '—'} | ${alone || '—'} | — |`,
-      ...rows.map((r) => `| ${past} ${r.p} | ${r.meaning || '—'} | ${r.name ? `${r.name} · متعدٍّ بحرف` : 'متعدٍّ بحرف'} | ${[r.n ? `${r.n}×` : '', r.at].filter(Boolean).join(' · ') || '—'} |`)].join('\n'));
+    // three columns: the use (with how it takes its object), its meaning, where the Qurʾān has it
+    o.push(['| use | meaning | in the Qurʾān |', '|---|---|---|',
+      `| ${past}${alone ? ` (${alone})` : ''} | ${strip(t.meaning) || '—'} | — |`,
+      ...rows.map((r) => `| ${past} ${r.p} (${r.name || 'متعدٍّ بحرف'}) | ${r.meaning || '—'} | ${[r.n ? `${r.n}×` : '', r.at].filter(Boolean).join(' ') || '—'} |`)].join('\n'));
     return o;
   };
   parts.range = () => {
     if (!meanings.length) return [];
     return [head(layerOf('range'), past ? ` (${past})` : ''), meanings.map((m) => {
       const ay = (m.ayat ?? []).slice(0, 4).map((r: string) => `[${r}](com.kmaps.app://quran/${r.replace(':', '/')})`).join(' · ');
-      return `- **${strip(m.en)}**${m.n ? ` — ${m.n}×` : ''}${m.ar ? ` · ${strip(m.ar)}` : ''}${ay ? `\n  ${ay}` : ''}`;
+      return `- **${strip(m.en)}**${m.n ? ` · ${m.n}×` : ''}${m.ar ? `\n  ${strip(m.ar)}` : ''}${ay ? `\n  ${ay}` : ''}`;
     }).join('\n')];
   };
   // the dictionary's whole range for this form, as Lane gives it (owner: "check Lane gives a good range of meanings")
@@ -276,15 +277,22 @@ export function lemmaReaderDoc(page: Any): ReaderDocument {
   const wz = page.wazn;
   if (wz || o) {
     md.push('## :textformat.abc: What the word is · الصيغة {#what}');
-    const rows: string[][] = [];
-    if (wz?.pattern) rows.push(['pattern', t(wz.pattern)]);
-    if (wz?.clsAr || wz?.cls) rows.push(['class', t(wz.clsAr ?? wz.cls)]);
-    if (wz?.baseVerb || o?.verb) rows.push(['from the verb', t(wz?.baseVerb ?? o?.verb)]);
-    if (wz?.transitivity) rows.push(['the verb', t(wz.transitivity)]);
-    if (o?.family) rows.push(['family', t(o.family)]);
-    if (rows.length) md.push(['| | |', '|---|---|', ...rows.map((r) => `| ${r[0]} | ${r[1]} |`)].join('\n'));
-    if (wz?.quote) md.push(`> ${t(wz.quote)}${wz.source ? `\n> **${cites([wz.source as Src])}**` : ''}`);
-    if (o?.meaning) md.push(t(o.meaning));
+    // the word in the middle, what it is around it (owner, 2026-12-02: the plain table was "rubbish")
+    const facts: Array<[string, string, string]> = [];
+    if (wz?.pattern) facts.push(['square.grid.3x3', 'pattern', t(wz.pattern)]);
+    if (wz?.clsAr || wz?.cls) facts.push(['tag.fill', 'class', t(wz.clsAr ?? wz.cls)]);
+    if (wz?.baseVerb || o?.verb) facts.push(['arrow.up.forward', 'from the verb', t(wz?.baseVerb ?? o?.verb)]);
+    if (wz?.transitivity) facts.push(['arrow.left.and.right', 'the verb', t(wz.transitivity)]);
+    if (o?.family) facts.push(['circle.hexagongrid', 'family', t(o.family)]);
+    if (facts.length >= 3) md.push('```graphic\n' + JSON.stringify({ kind: 'hub', termAr: t(page.lemma), term: t(page.gloss ?? '').slice(0, 30),
+      items: facts.map(([icon, en, v]) => (/[\u0600-\u06FF]/.test(v) ? { icon, en, ar: v } : { icon, en: `${en}: ${v}` })) }) + '\n```');
+    else if (facts.length) md.push(['| | |', '|---|---|', ...facts.map(([, a, b]) => `| ${a} | ${b} |`)].join('\n'));
+    if (wz?.quote) {
+      const books = String((wz.source as Src | undefined)?.book ?? '').split('+').map((x) => x.trim()).filter(Boolean)
+        .map((b) => page.bookTitles?.[b] ?? b.replace(/_/g, ' '));
+      md.push(`> ${t(wz.quote)}${books.length ? `\n> — ${books.join(' · ')}` : ''}`);
+    }
+    if (o?.meaning) md.push(`*${t(o.meaning)}*`);
   }
   const steps: string[] = (page.arcSteps ?? []).map((s: Any) => t(typeof s === 'string' ? s : s.en ?? s.label ?? '')).filter(Boolean);
   if (steps.length) {
@@ -311,7 +319,7 @@ export function lemmaReaderDoc(page: Any): ReaderDocument {
     md.push('## :scope: Its meanings in the Qurʾān · المعاني {#ranges}');
     for (const m of ms) {
       const ay = (m.ayat ?? []).slice(0, 4).map((r: string) => `[${r}](com.kmaps.app://quran/${r.replace(':', '/')})`).join(' · ');
-      md.push(`- **${t(m.en)}**${m.n ? ` — ${m.n}×` : ''}${m.ar ? ` · ${t(m.ar)}` : ''}${ay ? `\n  ${ay}` : ''}`);
+      md.push(`- **${t(m.en)}**${m.n ? ` · ${m.n}×` : ''}${m.ar ? `\n  ${t(m.ar)}` : ''}${ay ? `\n  ${ay}` : ''}`);
     }
   }
   if (laneNoun) md.push('## :books.vertical: In Lane · لين {#lane}', ...laneSensesMd(laneNoun, strip(page.root ?? '').replace(/\s+/g, ''), `${strip(laneNoun.head)} · ${(laneNoun.senses ?? []).length} senses`).slice(1));
@@ -349,7 +357,7 @@ export function lemmaReaderDoc(page: Any): ReaderDocument {
     kicker: 'Word',
     kickerAr: 'اللفظة',
     badge: page.count != null ? `${page.count}× in the Qurʾān` : null,
-    facts: [page.wazn?.pattern ?? page.pattern, page.wazn?.clsAr ?? page.form, root ? `root ${root}` : null].filter(Boolean).map(strip),
+    facts: [page.wazn?.pattern ?? page.pattern, page.wazn?.clsAr ?? page.form, root ? `الجذر ${root}` : null].filter(Boolean).map(strip),
     body: md.join('\n\n') || 'This word has no page yet.',
     marks: { ref: `QRLEMMA:${page.id}`, domain: 'lexicon' },
   };

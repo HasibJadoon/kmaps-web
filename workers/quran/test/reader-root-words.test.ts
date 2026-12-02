@@ -113,11 +113,11 @@ test('word page: what it is (pattern, class), its meanings with counts and āyā
     meanings: [{ en: 'the heavens', n: 189, ayat: ['2:29', '2:33'] }, { en: 'the sky above you', n: 121, ayat: ['2:19'] }],
     ranges: [{ senses: [] }] });
   const b = doc.body;
-  assert.ok(b.includes('| pattern | فَعَال |') && b.includes('| class | اسم جامد |'));
-  assert.ok(b.includes('- **the heavens** — 189×') && b.includes('[2:29](com.kmaps.app://quran/2/29)'));
+  assert.ok(b.includes('| pattern | فَعَال |') && b.includes('| class | اسم جامد |'), 'two facts: a small table (three or more: a hub)');
+  assert.ok(b.includes('- **the heavens** · 189×') && b.includes('[2:29](com.kmaps.app://quran/2/29)'));
   assert.ok(!b.includes('****'), 'no empty bullet');
   assert.ok(b.includes('::word[سمو | the root](com.kmaps.app://reader/qr/reader/root/'));
-  assert.deepEqual(doc.facts, ['فَعَال', 'اسم جامد', 'root سمو']);
+  assert.deepEqual(doc.facts, ['فَعَال', 'اسم جامد', 'الجذر سمو']);
 });
 
 test('root page: the Qurʾān words once (a table), other dictionary words as tiles without repeats', () => {

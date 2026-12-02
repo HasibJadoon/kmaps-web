@@ -41,6 +41,15 @@ export function presentNodeRoutes(router: Router<ArLinguisticsEnv>) {
   // one indexed read: kept a minute only, so a page rebuilt by the seeder shows at once
   }, { browser: 30, edge: 60 }));
 
+  // GET /al/sources/titles?slugs=a,b — each book's short Arabic title, so a page names its books, never their slugs
+  router.get('/al/sources/titles', (req, env) => cached(req, async () => {
+    const slugs = (new URL(req.url).searchParams.get('slugs') ?? '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 60);
+    const rows = slugs.length ? await query<{ slug: string; t: string | null }>(env.DB_AL,
+      `SELECT slug, COALESCE(title_short_ar, title_ar) AS t FROM ar_ling_source WHERE slug IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(slugs)]).catch(softFail([] as { slug: string; t: string | null }[])) : [];
+    return ok(Object.fromEntries(rows.filter((r) => r.t).map((r) => [r.slug, r.t])));
+  }, { browser: 300, edge: 86400 }));
+
   // GET /al/present/backlinks?type=quran&key=2:183 — every node that points at it, with its page and layer
   router.get('/al/present/backlinks', (req, env) => cached(req, async () => {
     const u = new URL(req.url);

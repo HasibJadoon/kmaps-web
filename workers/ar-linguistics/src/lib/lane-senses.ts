@@ -26,6 +26,8 @@ export function laneEnglish(t: string): string {
     .replace(/\s+/g, ' ').trim();
   // a note on the verbal nouns or the first person comes first in some senses: the gloss starts at "He …", "It …"
   s = s.replace(/^\W*(signifies|signify)(\s+also)?\s+/i, '');
+  // Lane's lead-ins before the gloss: "one says, … meaning", "you say", "and", "or" — the gloss after them
+  s = s.replace(/^(?:\W*(?:one says|you say|they say|it is said|and|or|also)\b[,;:]?\s*)+(?:meaning\s+)?/i, '').replace(/^meaning\s+/i, '');
   if (!/^(He|She|It|They|I|One|The|A|An|Any)\b/.test(s)) {
     const g = s.search(/\b(He|She|It|They|One)[\s,]+[a-z]/);
     // only past a note on the word's grammar (its verbal nouns, its first person, its origin) — never past a gloss

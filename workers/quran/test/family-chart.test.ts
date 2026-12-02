@@ -21,10 +21,12 @@ const uses = [
 
 test('the verb family as a Bayyinah chart: counts where the Qurʾān uses a seat, grey where it never does', () => {
   const md = familyChartMd(table, uses, 'مُسَمًّى').join('\n\n');
-  assert.ok(md.includes('| active · المعلوم | **سَمَّى** · 5× | **يُسَمِّي** · 1× | **تَسْمِيَةً** · 1× | ‹مُسَمٍّ› | **سَمِّ** · 1× | لَا تُسَمِّ |'), md);
-  assert.ok(md.includes('| passive · المجهول | ‹سُمِّيَ› | **يُسَمَّى** · 1× | — | ▸ **مُسَمًّى** · 21× | — | — |'), 'its own seat marked, both participle rows summed');
+  for (const r of ['| past · الماضي | **سَمَّى** · 5× | ‹سُمِّيَ› |', '| present · المضارع | **يُسَمِّي** · 1× | **يُسَمَّى** · 1× |',
+                   '| verbal noun · المصدر | **تَسْمِيَةً** · 1× | — |', '| command · الأمر | **سَمِّ** · 1× | — |', '| prohibition · النهي | لَا تُسَمِّ | — |'])
+    assert.ok(md.includes(r), r);
+  assert.ok(md.includes('| participle · اسم الفاعل/المفعول | ‹مُسَمٍّ› | ▸ **مُسَمًّى** · 21× |'), 'its own seat marked, both participle rows summed');
   assert.ok(md.includes('> سَمَّى يُسَمِّي تَسْمِيَةً فَهُوَ مُسَمٍّ'), 'the chant');
-  assert.ok(md.includes('- **past** — سَمَّاكُمُ · 5×\n  [3:36](com.kmaps.app://quran/3/36) · [22:78](com.kmaps.app://quran/22/78)'));
+  assert.ok(md.includes('| past · 5× | سَمَّاكُمُ | [3:36](com.kmaps.app://quran/3/36) [22:78](com.kmaps.app://quran/22/78) |'), 'each used seat: words and āyāt');
   assert.ok(!md.includes('السَّمَاءِ'), 'a plain noun of the root fills no seat');
 });
 
@@ -45,10 +47,11 @@ test('under a form: its head line with particles, how it takes its object, its r
   const lane = { roman: 'I', senses: [{ label: 'A', ar: 'كَتَبَهُ', en: 'He wrote it' }, { label: 'B2', ar: 'كَتَبَ عَلَيْهِ', en: 'He decreed against him' }] };
   const md = formSenseMd(t, meanings, cons, lane, 'كتب').join('\n\n');
   assert.ok(md.includes('**كَتَبَ / كَتَبَ عَلَى / كَتَبَ لِ / كَتَبَ فِي — يَكْتُبُ، كَتْبًا وكِتَابًا وكِتَابَةً**'), md);
-  assert.ok(md.includes('| كَتَبَ | to write | متعدٍّ بنفسه | — |'));
-  assert.ok(md.includes('| كَتَبَ عَلَى | to make binding on | عَلَى لِلاسْتِعْلَاء · متعدٍّ بحرف | 18× · ﴿كُتِبَ عَلَيۡكُمُ ٱلصِّيَامُ﴾ [2:183](com.kmaps.app://quran/2/183) |'));
-  assert.ok(md.includes('| كَتَبَ فِي | to write into a place | متعدٍّ بحرف | 3× · [7:145](com.kmaps.app://quran/7/145) |'), 'a particle the Qurʾān meanings show');
-  assert.ok(md.includes('- **to write down** — 5× · كتب: خطّ'));
+  assert.ok(md.includes('| كَتَبَ (متعدٍّ بنفسه) | to write | — |'), md);
+  assert.ok(md.includes('| كَتَبَ عَلَى (عَلَى لِلاسْتِعْلَاء) | to make binding on | 18× ﴿كُتِبَ عَلَيۡكُمُ ٱلصِّيَامُ﴾ [2:183](com.kmaps.app://quran/2/183) |'));
+  assert.ok(md.includes('| كَتَبَ فِي (متعدٍّ بحرف) | to write into a place | 3× [7:145](com.kmaps.app://quran/7/145) |'), 'a particle the Qurʾān meanings show');
+  assert.ok(md.includes('- **to write down** · 5×\n  كتب: خطّ'));
+  assert.ok(md.indexOf('#### With and without') < md.indexOf('| use | meaning |'), 'the table under its own heading');
   assert.ok(md.includes('#### In Lane · لين · 2 senses') && md.includes('- **B2 · كَتَبَ عَلَيْهِ** — He decreed against him'));
 });
 
