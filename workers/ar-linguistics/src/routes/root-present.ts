@@ -1,3 +1,4 @@
+import { laneSections, laneRoman, type LaneBlock } from '../lib/lane-senses';
 import type { Router } from '../../../shared/src/router';
 import { ok, badRequest } from '../../../shared/src/response';
 import { query } from '../../../shared/src/db';
@@ -106,6 +107,18 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
 };
 
 export function rootPresentRoutes(router: Router<ArLinguisticsEnv>) {
+  // GET /al/root/lane-forms/:root — Lane's article as each form's (and each noun's) range of meaning: label, the Arabic
+  // use Lane glosses, his English (lib/lane-senses.ts). Read straight from his blocks, so every root Lane files has it.
+  router.get('/al/root/lane-forms/:root', (req, env, params) => cached(req, async () => {
+    const root = decodeURIComponent(params.root ?? '').trim();
+    if (!root) return badRequest('root required');
+    const blocks = await query<LaneBlock>(env.DB_AL,
+      `SELECT b.block_type, b.text_plain FROM ar_ling_lexicon_block b JOIN ar_ling_lexicon_entry e ON e.id = b.root_entry_id
+        WHERE e.source_slug = 'lane_lexicon' AND e.root_norm = ? AND b.origin != 'derived' AND b.block_type IN ('entry_header', 'definition')
+        ORDER BY b.block_seq`, [root]).catch(softFail([] as LaneBlock[]));
+    return ok({ root, sections: laneSections(blocks).map((x) => ({ ...x, roman: laneRoman(x.form) })) });
+  }, { browser: 60, edge: 86400 }));
+
   router.get('/al/root/present/:root', (req, env, params) => cached(req, async () => {
     const root = decodeURIComponent(params.root ?? '').trim();
     if (!root) return badRequest('root required');

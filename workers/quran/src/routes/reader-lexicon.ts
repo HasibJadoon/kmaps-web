@@ -3,13 +3,14 @@ import type { Router } from '../../../shared/src/router';
 import { ok, notFound } from '../../../shared/src/response';
 import type { QuranEnv } from '../env';
 import { lexiconLemma, lexiconRoot } from './practice-sarf';
+import { createAlClient } from '../clients/al.client';
 import { lemmaReaderDoc, rootReaderDoc, type FamilyUse, type RootEpisode, type RootPresentation } from '../reader-lexicon';
 
 // The lexicon's root and lemma pages in the app's one reader (owner, 2026-11-18): the same data the Forms & words
 // pages read (/qr/lexicon/root, /qr/lexicon/lemma), written out as reader documents; a root page also names every
 // dictionary that files the root (the AL worker's overview, keyed as each book files it), each a door into its entry.
 /// The reader pages' shape: bump it when what they carry changes.
-const READER_V = '2026-12-02q';
+const READER_V = '2026-12-02s';
 
 export function readerLexiconRoutes(router: Router<QuranEnv>) {
   // the page's shape is part of the cache key, so a new shape is never served from an older answer
@@ -48,6 +49,9 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
     if (!page) return notFound(`lemma ${id}`);
     // how often the Qurʾān uses each seat of the root's verb family, for the Bayyinah-style chart
     const root = String(page.root ?? '').replace(/\s+/g, '');
+    // Lane's range of meaning, for each form's chart and for a noun's own page
+    const alc = createAlClient(env);
+    page.laneForms = alc && root ? await alc.laneForms(root).then((r) => r.data.sections ?? []).catch(() => []) : [];
     if (Array.isArray(page.tables) && page.tables.length && root) {
       const { results } = await env.DB_QR.prepare(
         `SELECT form_roman, stem_pos, gt_tense, gt_voice, gt_derivation_type, COUNT(*) AS n,
@@ -56,6 +60,9 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
           GROUP BY form_roman, stem_pos, gt_tense, gt_voice, gt_derivation_type`).bind(root, root).all<FamilyUse>()
         .catch(() => ({ results: [] as FamilyUse[] }));
       page.familyUse = results ?? [];
+      // each form's verb with its meanings, for the meanings under a chart on a noun's page
+      const rootPage = await lexiconRoot(env, root, false).catch(() => null) as { lemmas?: unknown[] } | null;
+      page.formVerbs = rootPage?.lemmas ?? [];
     }
     return ok(lemmaReaderDoc(page));
   }, { browser: 60, edge: 3600 }));

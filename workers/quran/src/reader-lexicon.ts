@@ -158,6 +158,71 @@ export function familyChartMd(t: Any, uses: FamilyUse[], lemma: string | null): 
   return out;
 }
 
+/// (matched on bare letters: ى read as ي, أ/إ as ا) The particles a verb is used with, written one way: لِ, عَلَى, فِي, إِلَى, بِ, مِنْ, عَنْ, مَعَ (a pronoun on it set aside).
+const PARTICLE: Array<[RegExp, string]> = [[/^(ل|لـ|له|لها|لهم|لك|لكم|لنا)$/, 'لِ'], [/^(علي|عليه|عليها|عليهم|عليكم)$/, 'عَلَى'],
+  [/^(في|فيه|فيها|فيهم)$/, 'فِي'], [/^(الي|اليه|اليهم)$/, 'إِلَى'], [/^(ب|بـ|به|بها|بهم)$/, 'بِ'], [/^(من|منه|منها)$/, 'مِنْ'],
+  [/^(عن|عنه|عنها)$/, 'عَنْ'], [/^(مع|معه|معهم)$/, 'مَعَ']];
+const particle = (x: string): string | null => { const b = bareAr(x).replace(/[^\u0621-\u064A]/g, ''); return PARTICLE.find(([r]) => r.test(b))?.[1] ?? null; };
+
+/// Under a form's chart (owner, 2026-12-02: "underneath, the range of meaning for each form — كَتَبَ / كَتَبَ إلى / كَتَبَ في /
+/// كَتَبَ لـ — and any change in meaning, mutaʿaddī bi-ḥarf"): the dictionary head line, how the verb takes its object
+/// alone and with each particle (the meaning each gives, the kind of particle, how often the Qurʾān has it), and the
+/// form's meanings across the Qurʾān.
+/// Lane's senses for one form or noun, each its label, the Arabic use and his English; a door to his whole article.
+export function laneSensesMd(sec: Any, root: string, title: string): string[] {
+  const ss: Any[] = (sec?.senses ?? []).slice(0, 12);
+  if (!ss.length) return [];
+  return [`#### ${title}`,
+    ss.map((x) => `- **${strip(x.label)}${x.ar ? ` · ${strip(x.ar)}` : ''}** — ${strip(x.en)}`).join('\n'),
+    `::word[Lane | the whole entry](com.kmaps.app://reader/al/reader/entry/lane_lexicon/${encodeURIComponent(root)})`];
+}
+
+export function formSenseMd(t: Any, meanings: Any[], constructions: Any[], lane: Any | null = null, root = ''): string[] {
+  const cell = (k: Seat) => { for (const row of t.table ?? []) for (const c of row ?? []) if (c?.label && SEAT_OF(c.label) === k) return strip(c.value); return ''; };
+  const past = cell('past'), pres = cell('pres');
+  const masadir = (Array.isArray(t.masadir) && t.masadir.length ? t.masadir.map(strip) : [cell('masdar')]).filter(Boolean);
+  // each particle once: the books' own (with their meaning and sources), then those the Qurʾān's meanings show
+  type Row = { p: string; meaning: string; name: string; n: number | null; at: string };
+  const rows: Row[] = [];
+  const quoteRef = (q: string) => { const m = strip(q).match(/(\d+:\d+)\s*$/); return m ? `[${m[1]}](com.kmaps.app://quran/${m[1].replace(':', '/')})` : ''; };
+  const countOf = (p: string) => {
+    const hit = constructions.filter((c) => { const m = strip(c.construction ?? '').match(/\(([^)]+)\)/); return m && particle(m[1]) === p; });
+    return hit.length ? hit.reduce((n, c) => n + (Number(c.count) || 0), 0) : null;
+  };
+  for (const x of t.preps ?? []) {
+    const p = particle(strip(x.prep ?? '')) ?? strip(x.prep ?? '');
+    if (!p || rows.some((r) => r.p === p)) continue;
+    rows.push({ p, meaning: strip(x.meaning), name: strip(x.name), n: countOf(p), at: x.quote ? `${strip(x.quote).replace(/\s*\d+:\d+\s*$/, '')} ${quoteRef(x.quote)}`.trim() : '' });
+  }
+  for (const m of meanings) {
+    const toks = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/);
+    const p = toks.length >= 2 ? particle(toks[1]) : null;
+    if (!p || rows.some((r) => r.p === p)) continue;
+    const ay = (m.ayat ?? [])[0];
+    rows.push({ p, meaning: strip(m.en), name: '', n: Number(m.n) || null, at: ay ? `[${ay}](com.kmaps.app://quran/${String(ay).replace(':', '/')})` : '' });
+  }
+  const out: string[] = [];
+  if (past) out.push(`**${[past, ...rows.map((r) => `${past} ${r.p}`)].join(' / ')}${pres ? ` — ${pres}` : ''}${masadir.length ? `، ${masadir.join(' و')}` : ''}**`);
+  // how it takes its object: alone (its chips say: by itself, by doubling, intransitive …), then by each particle
+  const alone = (t.chips ?? []).map(strip).find((c: string) => /متعد|لازم|تعدية/.test(c)) ?? '';
+  if (past && (rows.length || alone)) {
+    out.push('#### With and without prepositions · التعدية وحروف الجر');
+    out.push(['| use | meaning | how it takes its object | in the Qurʾān |', '|---|---|---|---|',
+      `| ${past} | ${strip(t.meaning) || '—'} | ${alone || '—'} | — |`,
+      ...rows.map((r) => `| ${past} ${r.p} | ${r.meaning || '—'} | ${r.name ? `${r.name} · متعدٍّ بحرف` : 'متعدٍّ بحرف'} | ${[r.n ? `${r.n}×` : '', r.at].filter(Boolean).join(' · ') || '—'} |`)].join('\n'));
+  }
+  if (meanings.length) {
+    out.push(`#### Its range of meaning · نطاق المعنى${past ? ` (${past})` : ''}`);
+    out.push(meanings.map((m) => {
+      const ay = (m.ayat ?? []).slice(0, 4).map((r: string) => `[${r}](com.kmaps.app://quran/${r.replace(':', '/')})`).join(' · ');
+      return `- **${strip(m.en)}**${m.n ? ` — ${m.n}×` : ''}${m.ar ? ` · ${strip(m.ar)}` : ''}${ay ? `\n  ${ay}` : ''}`;
+    }).join('\n'));
+  }
+  // the dictionary's whole range for this form, as Lane gives it (owner: "check Lane gives a good range of meanings")
+  if (lane) out.push(...laneSensesMd(lane, root, `In Lane · ${(lane.senses ?? []).length} senses`));
+  return out;
+}
+
 /// A root's page (the Root Synthesis view): head + its presentation in six parts — authored narrative nodes from CM
 /// when the root has them, else the same parts from its mined data (root-presentation.ts) — with doors to its slides,
 /// its full story and its Root Stories episodes.
@@ -210,13 +275,27 @@ export function lemmaReaderDoc(page: Any): ReaderDocument {
     else md.push(steps.join(' → '));
   }
   const ms: Any[] = page.meanings ?? [];
-  if (ms.length) {
+  const isVerbOf = (x: Any) => { const v = (x.table?.[0] ?? []).find((c: Any) => c?.label && SEAT_OF(c.label) === 'past')?.value; return v && page.lemma && bareAr(v) === bareAr(page.lemma); };
+  const formMeanings = (x: Any): Any[] => {
+    if (isVerbOf(x)) return ms;
+    const v = (x.table?.[0] ?? []).find((c: Any) => c?.label && SEAT_OF(c.label) === 'past')?.value;
+    const hit = v ? (page.formVerbs ?? []).find((l: Any) => bareAr(l.lemma ?? '') === bareAr(v)) : null;
+    return hit?.meanings ?? [];
+  };
+  // Lane's section for a form (by its number) and for this word when it is a noun (by its head word)
+  const laneOf = (x: Any) => { const r = String(x.id ?? '').split(':').pop(); return (page.laneForms ?? []).find((l: Any) => l.roman && l.roman === r) ?? null; };
+  const laneNoun = !(page.tables ?? []).some(isVerbOf) && page.lemma
+    ? (page.laneForms ?? []).find((l: Any) => !l.form && strip(l.head).split(/\s+/).some((h: string) => bareAr(h) === bareAr(page.lemma))) ?? null : null;
+  // a verb's meanings stand under its chart (with its prepositions); a noun keeps its own here
+  const meaningsUnder = !!page.familyUse && (page.tables ?? []).some(isVerbOf);
+  if (ms.length && !meaningsUnder) {
     md.push('## :scope: Its meanings in the Qurʾān · المعاني {#ranges}');
     for (const m of ms) {
       const ay = (m.ayat ?? []).slice(0, 4).map((r: string) => `[${r}](com.kmaps.app://quran/${r.replace(':', '/')})`).join(' · ');
       md.push(`- **${t(m.en)}**${m.n ? ` — ${m.n}×` : ''}${m.ar ? ` · ${t(m.ar)}` : ''}${ay ? `\n  ${ay}` : ''}`);
     }
   }
+  if (laneNoun) md.push('## :books.vertical: In Lane · لين {#lane}', ...laneSensesMd(laneNoun, strip(page.root ?? '').replace(/\s+/g, ''), `${strip(laneNoun.head)} · ${(laneNoun.senses ?? []).length} senses`).slice(1));
   const senses: Any[] = (page.ranges ?? []).flatMap((r: Any) => r.senses ?? []);
   if (senses.length) {
     md.push('## :books.vertical: In the books · في المعاجم {#senses}');
@@ -228,8 +307,12 @@ export function lemmaReaderDoc(page: Any): ReaderDocument {
     for (const p of plurals) md.push(`- **${t(p.ar ?? p.plural ?? p.form ?? '')}**${p.pattern ? ` (${t(p.pattern)})` : ''}${p.count != null ? ` — ${p.count}×` : ''}${p.note ? ` — ${t(p.note)}` : ''}`);
   }
   if (page.tables?.length) md.push('## :tablecells: The verb family · الصرف {#tables}',
-    ...page.tables.flatMap((x: Any) => (page.familyUse ? familyChartMd(x, page.familyUse, page.lemma) : tableMd(x))));
-  if (page.preps?.length) md.push('## :arrow.triangle.branch: Prepositions · حروف الجر {#preps}', ...prepsMd(page.preps));
+    ...page.tables.flatMap((x: Any) => (page.familyUse
+      ? [...familyChartMd(x, page.familyUse, page.lemma), ...formSenseMd(x, formMeanings(x), page.constructions ?? [], laneOf(x), strip(page.root ?? '').replace(/\s+/g, ''))]
+      : tableMd(x))));
+  // the prepositions now stand under each form's chart; listed here only when there is no chart
+  const prepsUnder = !!page.familyUse && (page.tables ?? []).some((x: Any) => (x.preps ?? []).length);
+  if (page.preps?.length && !prepsUnder) md.push('## :arrow.triangle.branch: Prepositions · حروف الجر {#preps}', ...prepsMd(page.preps));
   if (page.constructions?.length) md.push('## :text.word.spacing: How it is used · التراكيب {#uses}', ...constructionsMd(page.constructions));
   for (const n of page.near ?? []) {
     md.push(`## :circle.grid.cross: Near in meaning · ${t(n.titleAr ?? n.title)} {#near}`);

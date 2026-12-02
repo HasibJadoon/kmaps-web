@@ -125,6 +125,11 @@ export class AlClient {
     return callService(this.fetcher, `/al/root/present/${encodeURIComponent(root)}`);
   }
 
+  /** Lane's article on a root as each form's and noun's senses — for the lemma page's range of meaning. */
+  laneForms(root: string): Promise<{ ok: true; data: { root: string; sections: LaneFormSection[] } }> {
+    return callService(this.fetcher, `/al/root/lane-forms/${encodeURIComponent(root)}`);
+  }
+
   /** Every expression of a root (التعابير), by its letters — for the root's page. */
   rootExpressions(root: string): Promise<{ ok: true; data: { root: string; expressions: RootExpression[] } }> {
     return callService(this.fetcher, `/al/root/expressions/${encodeURIComponent(root)}`);
@@ -188,3 +193,5 @@ export type PresentRow = { ar?: string | null; en?: string | null; label?: strin
   ref?: string | null; source?: { slug: string; book: string; root: string; page?: string | null } | null; extra?: Record<string, unknown> };
 export type PresentLayer = { code: string; part: string; shape: string; title: string | null; titleAr: string | null; icon: string | null;
   order: number | null; max?: number | null; itemIcon?: string | null; rows: PresentRow[] };
+
+export type LaneFormSection = { form: number | null; roman: string | null; head: string; senses: Array<{ label: string; ar: string | null; en: string }> };

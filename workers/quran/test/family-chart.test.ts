@@ -33,3 +33,21 @@ test('its own seat is matched with its vowels: the active past, not the passive'
   const md = familyChartMd(t, [], 'كَتَبَ').join('\n');
   assert.ok(md.includes('▸ كَتَبَ') && !md.includes('▸ كُتِبَ'), md);
 });
+
+import { formSenseMd } from '../src/reader-lexicon';
+test('under a form: its head line with particles, how it takes its object, its range, and Lane', () => {
+  const t = { id: 'SV:كتب:I', meaning: 'to write', chips: ['بابُ نَصَرَ', 'متعدٍّ بنفسه'], masadir: ['كَتْبًا', 'كِتَابًا', 'كِتَابَةً'],
+    table: [[{ label: 'الماضي', value: 'كَتَبَ' }, { label: 'المضارع', value: 'يَكْتُبُ' }]],
+    preps: [{ prep: 'عَلَى', name: 'عَلَى لِلاسْتِعْلَاء', meaning: 'to make binding on', quote: '﴿كُتِبَ عَلَيۡكُمُ ٱلصِّيَامُ﴾ 2:183' },
+            { prep: 'لِ', name: 'لَامُ الاخْتِصَاص', meaning: 'to decree for someone' }] };
+  const meanings = [{ ar: 'كتب: خطّ', en: 'to write down', n: 5, ayat: ['2:79'] }, { ar: 'كتب في: أثبت', en: 'to write into a place', n: 3, ayat: ['7:145'] }];
+  const cons = [{ construction: 'كَتَبَ (على) + مفعول', count: 18 }];
+  const lane = { roman: 'I', senses: [{ label: 'A', ar: 'كَتَبَهُ', en: 'He wrote it' }, { label: 'B2', ar: 'كَتَبَ عَلَيْهِ', en: 'He decreed against him' }] };
+  const md = formSenseMd(t, meanings, cons, lane, 'كتب').join('\n\n');
+  assert.ok(md.includes('**كَتَبَ / كَتَبَ عَلَى / كَتَبَ لِ / كَتَبَ فِي — يَكْتُبُ، كَتْبًا وكِتَابًا وكِتَابَةً**'), md);
+  assert.ok(md.includes('| كَتَبَ | to write | متعدٍّ بنفسه | — |'));
+  assert.ok(md.includes('| كَتَبَ عَلَى | to make binding on | عَلَى لِلاسْتِعْلَاء · متعدٍّ بحرف | 18× · ﴿كُتِبَ عَلَيۡكُمُ ٱلصِّيَامُ﴾ [2:183](com.kmaps.app://quran/2/183) |'));
+  assert.ok(md.includes('| كَتَبَ فِي | to write into a place | متعدٍّ بحرف | 3× · [7:145](com.kmaps.app://quran/7/145) |'), 'a particle the Qurʾān meanings show');
+  assert.ok(md.includes('- **to write down** — 5× · كتب: خطّ'));
+  assert.ok(md.includes('#### In Lane · 2 senses') && md.includes('- **B2 · كَتَبَ عَلَيْهِ** — He decreed against him'));
+});
