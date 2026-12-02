@@ -198,7 +198,7 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
       for (const r of rows) for (const m of r.meanings) later.push({ en: m.en, ar: m.ar, p: r.p, n: m.n, src: m.src });
       // the meanings the books give the form alone — each once, none the top already says
       const seenM = new Set<string>(topKeys);
-      const possible = (rows.find((r) => !r.p)?.meanings ?? []).filter((m) => m.n == null).map((m) => ({ en: laneBrief(m.en), ar: m.ar, src: m.src }))
+      const possible = (rows.find((r) => !r.p)?.meanings ?? []).filter((m) => m.n == null).map((m) => ({ en: laneBrief(m.en), ar: m.ar && !bareAr(m.ar).startsWith(bareAr(verb).slice(0, 3)) ? m.ar : null, src: m.src }))   // not the verb itself again
         .filter((m) => { const k = nrmEn(m.en); if (!k || seenM.has(k)) return false; seenM.add(k); return true; }).slice(0, 6);
       // what each particle does: the meaning it moves to, the particle's role, and لازم → مُتَعَدٍّ when the form is لازم alone
       const lazim = (b.chips ?? []).some((c: string) => /لازم/.test(strip(c)));
