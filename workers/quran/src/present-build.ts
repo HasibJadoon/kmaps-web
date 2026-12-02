@@ -330,8 +330,10 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
         quote: c.quote ? strip(c.quote).replace(/\s*\d+:\d+\s*$/, '') : null, quoteEn: strip(c.quoteEn) || null, link: ref ? fan.link(quranRef(ref)) : null };
     });
     // every Qurʾān meaning no use took is its own row (a noun's main senses: the Book 261×), most used first
-    glance.forEach((g, k) => { if (!used.has(k)) frows.push({ p: g.p ?? '', meaning: g.en, kind: null, n: g.n, quote: null, quoteEn: null, link: null }); });
+    const rest = glance.filter((_, k) => !used.has(k)).map((g) => ({ p: g.p ?? '', meaning: g.en, kind: null, n: g.n, quote: null, quoteEn: null, link: null }));
     frows.sort((a, b) => (Number(b.n) || 0) - (Number(a.n) || 0));
+    // a noun's own meanings lead (كِتَاب: the Book), then the uses its verb's particles bring; a verb's uses lead
+    if (!tables.some(isVerbOf)) frows.unshift(...rest); else frows.push(...rest);
     fan.ui = { type: 'usage', data: { verb: strip(page.lemma), meaning: general.length ? general.join(' · ') : null, alone: null, rows: frows } };
     out.push(fan);
     headJson.takeaway = null;
