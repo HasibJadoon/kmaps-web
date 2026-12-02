@@ -232,18 +232,20 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
     const hub = glance.length >= 3 && glance.length <= 6 ? new N(2, 'block', '14-SENSE', {}, { type: 'hub', data: { kind: 'hub', termAr: strip(page.lemma),
       term: '', items: glance.map((g) => ({ icon: g.p ? 'arrow.turn.down.right' : 'circle.fill', en: phrase(g.en),
         ...(g.p ? { ar: `${strip(page.lemma)} ${g.p}` } : g.ar ? { ar: g.ar.split(/[،,]/)[0].trim() } : {}) })) } }) : null;
-    // the word's general meaning first, as chips (its dictionary gloss cut into sense words), then its Qurʾān meanings
-    const general = senseWords(strip(page.gloss));
-    const kids = [...(general.length ? [new N(2, 'block', '14-SENSE', { en: 'General meaning', ar: 'المعنى العام' }, { type: 'gloss', data: { general, groups: [] } })] : []),
-      hub ?? new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance } })];
-    if (general.length) headJson.takeaway = null;   // the chips say it
-    push(b, kids);
+    push(b, [hub ?? new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance } })]);
   }
   // the gloss under the word is not said again when the first meaning already says it
   const norm = (x: string | null | undefined) => strip(x ?? '').toLowerCase().replace(/[^a-z ]/g, '').trim();
   if (glance.length && norm(headJson.takeaway) && norm(glance[0].en) && (norm(headJson.takeaway) === norm(glance[0].en)
       || norm(headJson.takeaway).startsWith(norm(glance[0].en)))) headJson.takeaway = null;
   groups.sort((a, b) => a.order - b.order);
+  // the word's general meaning right under its heading, before any part (owner, 2026-12-02: "same as the root — right
+  // after the heading"): its dictionary gloss cut into sense words, as chips
+  const general = senseWords(strip(page.gloss));
+  if (general.length) {
+    out.push(new N(2, 'block', '14-SENSE', { en: 'General meaning', ar: 'المعنى العام' }, { type: 'gloss', data: { general, groups: [] } }));
+    headJson.takeaway = null;   // the chips say it
+  }
   for (const g of groups) out.push(...g.nodes);
 
   // the tree: ids, parents, order

@@ -37,8 +37,9 @@ test('each verb form: one range table — the verb alone, then each particle —
 test('the page leads with its meanings at a glance — every shade once — before any grammar', () => {
   const nodes = lemmaNodes(page, {}, { M: { key: 'M', en: 'Its meanings at a glance', ar: 'معانيه', order: 0 }, I: { key: 'I', en: 'The word', ar: 'اللفظة', order: 6 },
     II: { key: 'II', en: 'Its family', ar: 'الصرف', order: 1 } }, 'AL:k');
-  assert.equal(nodes[1].anchor, 'part-M', 'the first part after the head');
-  const gloss = JSON.parse(nodes[2].ui_json!);
+  assert.equal(JSON.parse(nodes[1].ui_json!).type, 'gloss', 'the general meaning right under the heading');
+  assert.equal(nodes[2].anchor, 'part-M', 'then the first part');
+  const gloss = JSON.parse(nodes[1].ui_json!);
   assert.equal(gloss.type, 'gloss'); assert.deepEqual(gloss.data.general, ['to write', 'to prescribe'], 'the general meaning as chips first');
   const hub = JSON.parse(nodes[3].ui_json!);
   assert.equal(hub.type, 'hub', 'three meanings: drawn as the docs\' hub, the word in the middle');
