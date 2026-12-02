@@ -28,7 +28,8 @@ export function laneEnglish(t: string): string {
   s = s.replace(/^\W*(signifies|signify)(\s+also)?\s+/i, '');
   if (!/^(He|She|It|They|I|One|The|A|An|Any)\b/.test(s)) {
     const g = s.search(/\b(He|She|It|They|One)[\s,]+[a-z]/);
-    if (g > 0) s = s.slice(g);
+    // only past a note on the word's grammar (its verbal nouns, its first person, its origin) — never past a gloss
+    if (g > 0 && /(first|inf\.|anomal|original|pers\.|syn\.|accord|aor|said|termed)/i.test(s.slice(0, g))) s = s.slice(g);
   }
   s = s.replace(/^(signifies|signify)(\s+also)?\s+/i, '').replace(/\s*\[[^\]]*$/, '').replace(/[\[\]]/g, '')
        .replace(/(,?\s*as also( and)?)+\s*$/i, '').replace(/\s+/g, ' ').trim();

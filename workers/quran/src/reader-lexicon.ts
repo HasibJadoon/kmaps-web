@@ -107,7 +107,7 @@ function seatOf(u: FamilyUse): Seat | null {
   if (t.endsWith('imperfect')) return passive ? 'presP' : 'pres';
   return null;
 }
-const bareAr = (x: string) => strip(x).replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي');
+const bareAr = (x: string) => strip(x).replace(/[\u064B-\u0655\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي');
 
 /// One verb form as the Bayyinah-style chart (owner, 2026-12-02: "each lemma — the full table of its verb family, as
 /// Bayyinah has it, where there are words"): active and passive rows across past · present · verbal noun · participle ·
@@ -192,7 +192,9 @@ export function formSenseMd(t: Any, meanings: Any[], constructions: Any[], lane:
   for (const x of t.preps ?? []) {
     const p = particle(strip(x.prep ?? '')) ?? strip(x.prep ?? '');
     if (!p || rows.some((r) => r.p === p)) continue;
-    rows.push({ p, meaning: strip(x.meaning), name: strip(x.name), n: countOf(p), at: x.quote ? `${strip(x.quote).replace(/\s*\d+:\d+\s*$/, '')} ${quoteRef(x.quote)}`.trim() : '' });
+    // its count from the constructions, else from the Qurʾān meaning that names this particle
+    const fromMeaning = meanings.find((m) => { const k = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/); return k.length >= 2 && particle(k[1]) === p; });
+    rows.push({ p, meaning: strip(x.meaning), name: strip(x.name), n: countOf(p) ?? (Number(fromMeaning?.n) || null), at: x.quote ? `${strip(x.quote).replace(/\s*\d+:\d+\s*$/, '')} ${quoteRef(x.quote)}`.trim() : '' });
   }
   for (const m of meanings) {
     const toks = strip(m.ar ?? '').split(':')[0].trim().split(/\s+/);
