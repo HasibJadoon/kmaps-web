@@ -8,7 +8,7 @@ export type PresentNode = {
   id: string; parent_id: string | null; page_id: string; seq: number; depth: number; kind: 'page' | 'band' | 'section' | 'block';
   scope: 'root' | 'lemma'; root_norm: string; lemma_id: string | null; sub_code: string | null;
   title_en: string | null; title_ar: string | null; icon: string | null; anchor: string | null;
-  body_md: string; head_json: string | null; refs_json: string;
+  body_md: string; head_json: string | null; refs_json: string; ui_json?: string | null;
 };
 
 export type PresentRef = { t: string; ref?: string; id?: string; source?: string; book?: string; root?: string };

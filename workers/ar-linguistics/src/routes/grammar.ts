@@ -72,7 +72,8 @@ export function grammarRoutes(router: Router<ArLinguisticsEnv>): void {
     if (!ids.length) return badRequest('ids (comma-separated GT term ids) param required');
     if (ids.length > 200) return badRequest(`too many ids (${ids.length}); max 200`);
     const rows = (await env.DB_AL.prepare(
-      `SELECT id, category_key, term_key, name_ar, name_en, name_ur
+      `SELECT id, category_key, term_key, name_ar, name_en, name_ur, short_ar, short_en, short_ur,
+              definition_en, definition_ar, badge_color, badge_color_dark, icon
          FROM ar_ling_gram_term
         WHERE status = 'live' AND id IN (${ids.map(() => '?').join(',')})`,
     ).bind(...ids).all<Record<string, unknown>>()).results ?? [];

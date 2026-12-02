@@ -5,6 +5,7 @@ import type { QuranEnv } from '../env';
 import { lexiconLemma, lexiconRoot } from './practice-sarf';
 import { createAlClient } from '../clients/al.client';
 import { docNodes, rootPageId, lemmaPageId } from '../present-nodes';
+import { lemmaNodes, type GT, type Part } from '../present-build';
 import { lemmaReaderDoc, rootReaderDoc, type FamilyUse, type RootEpisode, type RootPresentation } from '../reader-lexicon';
 
 // The lexicon's root and lemma pages in the app's one reader (owner, 2026-11-18): the same data the Forms & words
@@ -49,9 +50,17 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
   });
   router.get('/qr/present/build/lemma/:id', async (_req, env, params) => {
     const id = decodeURIComponent(params.id ?? '').trim();
-    const doc = await buildLemmaDoc(env, id);
-    const root = (doc as { root?: string } | null)?.root ?? '';
-    return doc ? ok({ nodes: docNodes(doc, { scope: 'lemma', root, lemmaId: id }) }) : notFound(`lemma ${id}`);
+    const page = await enrichLemma(env, id);
+    if (!page) return notFound(`lemma ${id}`);
+    // its grammar words as GT terms (names, short form, definition, colour, icon) and the parts' titles, from AL
+    const al = async <T,>(path: string): Promise<T | null> => env.AR_LINGUISTICS
+      ? env.AR_LINGUISTICS.fetch(`https://al${path}`).then(async (r) => (r.ok ? ((await r.json()) as { data: T }).data : null)).catch(() => null) : null;
+    const ids = [...new Set([...((page.lemmaProps as Array<{ id: string }> | undefined) ?? []).map((p) => p.id), 'GT:form_tier:sarf_saghir'])].filter((x) => x.startsWith('GT:'));
+    const [gt, keys] = await Promise.all([
+      ids.length ? al<Record<string, GT>>(`/al/gram/terms/resolve?ids=${encodeURIComponent(ids.join(','))}`) : Promise.resolve({}),
+      al<Record<string, Part>>(`/al/present/parts/lemma`),
+    ]);
+    return ok({ nodes: lemmaNodes(page, gt ?? {}, keys ?? {}, id) });
   });
 }
 
@@ -85,6 +94,13 @@ export async function buildRootDoc(env: QuranEnv, root: string) {
 
 /// A word's page composed from its layers.
 export async function buildLemmaDoc(env: QuranEnv, id: string) {
+    const page = await enrichLemma(env, id);
+    if (!page) return null;
+    return { ...lemmaReaderDoc(page), root: String(page.root ?? '').replace(/\s+/g, '') };
+}
+
+/// A word with everything its page draws: its AL layers, Lane by form, the Qurʾān's use of each seat, its books' titles.
+export async function enrichLemma(env: QuranEnv, id: string): Promise<Record<string, unknown> | null> {
     const page = await lexiconLemma(env, id, false) as Record<string, unknown> | null;
     if (!page) return null;
     // how often the Qurʾān uses each seat of the root's verb family, for the Bayyinah-style chart
@@ -117,5 +133,5 @@ export async function buildLemmaDoc(env: QuranEnv, id: string) {
       const rootPage = await lexiconRoot(env, root, false).catch(() => null) as { lemmas?: unknown[] } | null;
       page.formVerbs = rootPage?.lemmas ?? [];
     }
-    return { ...lemmaReaderDoc(page), root: String(page.root ?? '').replace(/\s+/g, '') };
+    return page;
 }

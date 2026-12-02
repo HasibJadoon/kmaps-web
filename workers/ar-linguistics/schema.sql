@@ -4121,6 +4121,7 @@ CREATE TABLE ar_ling_present_node (
   body_md TEXT NOT NULL DEFAULT '',                            -- reader markdown, ready to show
   head_json TEXT CHECK (head_json IS NULL OR json_valid(head_json)),           -- page node: title, kicker, badge, facts, voice
   refs_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(refs_json)),
+  ui_json TEXT CHECK (ui_json IS NULL OR json_valid(ui_json)),
   build_v TEXT NOT NULL,
   built_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -4133,3 +4134,10 @@ SELECT n.id AS node_id, n.page_id, n.scope, n.root_norm, n.lemma_id, n.sub_code,
        COALESCE(json_extract(r.value, '$.ref'), json_extract(r.value, '$.id'), json_extract(r.value, '$.root')) AS ref_key,
        json_extract(r.value, '$.source') AS ref_source, json_extract(r.value, '$.book') AS ref_book
   FROM ar_ling_present_node n, json_each(n.refs_json) r;
+
+CREATE TABLE IF NOT EXISTS ar_ling_reg_present_key (
+  key        TEXT PRIMARY KEY,                       -- link:app · label:quran_count …
+  kind       TEXT NOT NULL CHECK (kind IN ('link_base', 'label')),
+  value_json TEXT NOT NULL CHECK (json_valid(value_json)),   -- link_base: {"uri":…} · label: {"en":…,"ar":…,"ur":…}
+  note       TEXT
+);

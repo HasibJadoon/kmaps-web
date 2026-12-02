@@ -33,13 +33,32 @@ export function presentNodeRoutes(router: Router<ArLinguisticsEnv>) {
   // GET /al/reader/present/:pageId — PN:root:<root> or PN:lemma:<id>
   router.get('/al/reader/present/:pageId', (req, env, params) => cached(req, async () => {
     const pageId = decodeURIComponent(params.pageId ?? '');
-    const nodes = await query<Node>(env.DB_AL,
-      `SELECT id, parent_id, seq, depth, title_en, title_ar, icon, anchor, body_md, head_json, build_v
-         FROM ar_ling_present_node WHERE page_id = ? ORDER BY seq`, [pageId]).catch(softFail([] as Node[]));
+    const nodes = await query<Node & { ui_json: string | null; refs_json: string; sub_code: string | null; kind: string }>(env.DB_AL,
+      `SELECT id, parent_id, seq, depth, kind, sub_code, title_en, title_ar, icon, anchor, body_md, head_json, ui_json, refs_json, build_v
+         FROM ar_ling_present_node WHERE page_id = ? ORDER BY seq`, [pageId]).catch(softFail([] as (Node & { ui_json: string | null; refs_json: string; sub_code: string | null; kind: string })[]));
     const doc = nodesDoc(nodes);
-    return doc ? ok(doc) : notFound(`page ${pageId}`);
+    if (!doc) return notFound(`page ${pageId}`);
+    // a page built as typed nodes is sent as they are — with its constants (link bases, labels) — and drawn by the
+    // reader; a page still in markdown is sent as its body
+    if (nodes.some((n) => n.ui_json)) {
+      const keys = await query<{ key: string; kind: string; value_json: string }>(env.DB_AL,
+        `SELECT key, kind, value_json FROM ar_ling_reg_present_key`).catch(softFail([] as { key: string; kind: string; value_json: string }[]));
+      const parse = (s: string | null) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+      doc.nodes = nodes.map((n) => ({ id: n.id, parent: n.parent_id, depth: n.depth, kind: n.kind, layer: n.sub_code,
+        title: { en: n.title_en, ar: n.title_ar }, icon: n.icon, anchor: n.anchor, ui: parse(n.ui_json), refs: parse(n.refs_json) ?? [] }));
+      doc.bases = Object.fromEntries(keys.filter((k) => k.kind === 'link_base').map((k) => [k.key.replace(/^link:/, ''), parse(k.value_json)?.uri ?? '']));
+      doc.labels = Object.fromEntries(keys.filter((k) => k.kind === 'label').map((k) => [k.key.replace(/^label:/, ''), parse(k.value_json)]));
+    }
+    return ok(doc);
   // one indexed read: kept a minute only, so a page rebuilt by the seeder shows at once
   }, { browser: 30, edge: 60 }));
+
+  // GET /al/present/parts/:scope — a page's parts (title EN · AR, subtitle, tone), keyed I…VII (ar_ling_reg_present_key part:<scope>:*)
+  router.get('/al/present/parts/:scope', (req, env, params) => cached(req, async () => {
+    const rows = await query<{ key: string; value_json: string }>(env.DB_AL,
+      `SELECT key, value_json FROM ar_ling_reg_present_key WHERE key LIKE ?`, [`part:${params.scope}:%`]).catch(softFail([] as { key: string; value_json: string }[]));
+    return ok(Object.fromEntries(rows.map((r) => { const k = r.key.split(':').pop()!; try { return [k, { key: k, ...JSON.parse(r.value_json) }]; } catch { return [k, null]; } })));
+  }, { browser: 60, edge: 300 }));
 
   // GET /al/sources/titles?slugs=a,b — each book's short Arabic title, so a page names its books, never their slugs
   router.get('/al/sources/titles', (req, env) => cached(req, async () => {

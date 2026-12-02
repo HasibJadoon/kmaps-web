@@ -16,7 +16,7 @@ type Any = Record<string, any>;
 import { presentationMd, presentationVoice, type RootEpisode, type RootPresentation } from './root-presentation';
 export type { RootEpisode, RootPresentation } from './root-presentation';
 
-const strip = (s: unknown): string =>
+export const strip = (s: unknown): string =>
   typeof s === 'string' ? s.replace(/[‎‏⁦-⁩]/g, '').replace(/\s*\n+\s*/g, ' ').trim() : '';
 const lexLink = (s: Src) => `com.kmaps.app://lexicon/reader/${encodeURIComponent(s.source)}/${encodeURIComponent(s.root)}`;
 /// The books a line rests on, each a link to its entry: "[al-Rāghib 609](…) · [Ṣiḥāḥ 1528](…)".
@@ -79,8 +79,8 @@ function tableMd(t: Any): string[] {
 export type FamilyUse = { form_roman: string | null; stem_pos: string | null; gt_tense: string | null; gt_voice: string | null;
   gt_derivation_type: string | null; n: number; words: string | null; refs: string | null };
 
-type Seat = 'past' | 'pres' | 'masdar' | 'ap' | 'cmd' | 'nahy' | 'pastP' | 'presP' | 'pp';
-const SEAT_OF = (label: string): Seat | null => {
+export type Seat = 'past' | 'pres' | 'masdar' | 'ap' | 'cmd' | 'nahy' | 'pastP' | 'presP' | 'pp';
+export const SEAT_OF = (label: string): Seat | null => {
   const l = strip(label);
   if (l.includes('الماضي المجهول')) return 'pastP';
   if (l.includes('المضارع المجهول')) return 'presP';
@@ -106,13 +106,15 @@ function seatOf(u: FamilyUse): Seat | null {
   if (t.endsWith('imperfect')) return passive ? 'presP' : 'pres';
   return null;
 }
-const bareAr = (x: string) => strip(x).replace(/[\u064B-\u0655\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي');
+export const bareAr = (x: string) => strip(x).replace(/[\u064B-\u0655\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي');
 
 /// One verb form as the Bayyinah-style chart (owner, 2026-12-02: "each lemma — the full table of its verb family, as
 /// Bayyinah has it, where there are words"): active and passive rows across past · present · verbal noun · participle ·
 /// command · prohibition; a seat the Qurʾān uses carries its count, one it never uses stays grey; ▸ marks this word's
 /// own seat. Under it the chant, then each used seat with its words and āyāt.
-export function familyChartMd(t: Any, uses: FamilyUse[], lemma: string | null): string[] {
+/// One verb form's paradigm as data (22-BAB as kept, each cell with its Qurʾān count, words and āyāt as links
+/// {base, path}) — the build step stores it in a node's ui_json; the markdown path wraps it in a ```sarf fence.
+export function sarfBlock(t: Any, uses: FamilyUse[], lemma: string | null) {
   const form = String(t.id ?? '').split(':').pop() || 'I';
   const cell: Partial<Record<Seat, string>> = {};
   for (const row of t.table ?? []) for (const c of row ?? []) { const k = c?.label ? SEAT_OF(c.label) : null; if (k && !cell[k]) cell[k] = strip(c.value); }
@@ -131,7 +133,6 @@ export function familyChartMd(t: Any, uses: FamilyUse[], lemma: string | null): 
   const ownSeat = !lemma ? null : (seats.find((k) => voweled(cell[k]!) === voweled(lemma))
     ?? seats.find((k) => bareAr(cell[k]!) === bareAr(lemma)) ?? null);
 
-  const out = [`### ${strip(t.title)}${t.meaning ? ` — ${strip(t.meaning)}` : ''}`];
   // our paradigm, exactly as AL keeps it (22-BAB: the textbook ṣarf ṣaghīr rows in their own order — owner, 2026-12-02:
   // "paradigm, ours only"), drawn by the reader's ```sarf block: each cell its label over its form, a cell the Qurʾān
   // uses with its count, one it never uses faint, this word's cell ringed; the long ṣarf ṣaghīr (the chant) under it
@@ -148,19 +149,26 @@ export function familyChartMd(t: Any, uses: FamilyUse[], lemma: string | null): 
     return [{ label: strip(c.label), w: strip(c.value), kind: k && NOUN.has(k) ? 'noun' : 'verb',
       ...(k === 'nahy' ? { unknown: true } : k ? { n: q?.n ?? 0 } : {}), ...(k && k === ownSeat ? { own: true } : {}),
       ...(q && q.n > 0 ? { q: { words: [...new Set(q.words)].slice(0, 6),
-        refs: [...new Set(q.refs)].slice(0, 8).map((r) => ({ label: r, url: `com.kmaps.app://quran/${r.replace(':', '/')}` })) } } : {}) }];
+        refs: [...new Set(q.refs)].slice(0, 8).map((r) => ({ label: r, base: 'app', path: `quran/${r.replace(':', '/')}` })) } } : {}) }];
   })).filter((r: Any[]) => r.length);
-  // the chart's own words travel with it (until the registry's labels row holds them: owner, "all labels JSON")
+  return { title: strip(t.title), meaning: strip(t.meaning) || null, chips: (t.chips ?? []).map(strip) as string[], rows: rowsOut,
+           chant: t.chant ? strip(t.chant) : null };
+}
+
+/// The markdown path (pages not yet built as nodes): the paradigm in a ```sarf fence, its links written out.
+export function familyChartMd(t: Any, uses: FamilyUse[], lemma: string | null): string[] {
+  const b = sarfBlock(t, uses, lemma);
+  const rows = b.rows.map((r: Any[]) => r.map((c: Any) => (c.q ? { ...c, q: { ...c.q, refs: c.q.refs.map((x: Any) => ({ label: x.label, url: `com.kmaps.app://${x.path}` })) } } : c)));
   const labels = { chant: 'الصرف الصغير', verb: 'verb · فعل', noun: 'noun · اسم', absent: 'not in the Qurʾān' };
-  out.push('```sarf\n' + JSON.stringify({ chips: (t.chips ?? []).map(strip), rows: rowsOut, ...(t.chant ? { chant: strip(t.chant) } : {}), labels }) + '\n```');
-  return out;
+  return [`### ${b.title}${b.meaning ? ` — ${b.meaning}` : ''}`,
+    '```sarf\n' + JSON.stringify({ chips: b.chips, rows, ...(b.chant ? { chant: b.chant } : {}), labels }) + '\n```'];
 }
 
 /// (matched on bare letters: ى read as ي, أ/إ as ا) The particles a verb is used with, written one way: لِ, عَلَى, فِي, إِلَى, بِ, مِنْ, عَنْ, مَعَ (a pronoun on it set aside).
 const PARTICLE: Array<[RegExp, string]> = [[/^(ل|لـ|له|لها|لهم|لك|لكم|لنا)$/, 'لِ'], [/^(علي|عليه|عليها|عليهم|عليكم)$/, 'عَلَى'],
   [/^(في|فيه|فيها|فيهم)$/, 'فِي'], [/^(الي|اليه|اليهم)$/, 'إِلَى'], [/^(ب|بـ|به|بها|بهم)$/, 'بِ'], [/^(من|منه|منها)$/, 'مِنْ'],
   [/^(عن|عنه|عنها)$/, 'عَنْ'], [/^(مع|معه|معهم)$/, 'مَعَ']];
-const particle = (x: string): string | null => { const b = bareAr(x).replace(/[^\u0621-\u064A]/g, ''); return PARTICLE.find(([r]) => r.test(b))?.[1] ?? null; };
+export const particle = (x: string): string | null => { const b = bareAr(x).replace(/[^\u0621-\u064A]/g, ''); return PARTICLE.find(([r]) => r.test(b))?.[1] ?? null; };
 
 /// Under a form's chart (owner, 2026-12-02: "underneath, the range of meaning for each form — كَتَبَ / كَتَبَ إلى / كَتَبَ في /
 /// كَتَبَ لـ — and any change in meaning, mutaʿaddī bi-ḥarf"): the dictionary head line, how the verb takes its object
