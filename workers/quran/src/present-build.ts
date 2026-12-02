@@ -84,7 +84,7 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   for (const p of props) { if (p.id.startsWith('GT:jumud') || p.id.startsWith('GT:form_family')) continue; const g = gtLabel(gt[p.id], strip(p.ar)); if (g) pills.push(g); }
   const headJson = { docId: `QR:LEMMA:${lemmaId}`, marks: { ref: `QRLEMMA:${lemmaId}`, domain: 'lexicon' },
     title: strip(page.lemma), titleAr: strip(page.lemma), kicker: 'Word', kickerAr: 'اللفظة',
-    badge: page.count ? `${page.count}× in the Qurʾān` : null, pills, takeaway: strip(page.gloss) || null, root };
+    badge: page.count ? `${page.count}× in the Qurʾān` : null, pills, takeaway: (strip(page.gloss) || null) as string | null, root };
   out.push(head);
 
   const band = (key: string, layer: string) => {
@@ -226,6 +226,10 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
     const b = p ? new N(1, 'band', '14-SENSE', { en: p.en, ar: p.ar }, { type: 'band', data: { sub: p.sub ?? null, tone: p.tone ?? null } }, null, 'part-M') : null;
     push(b, [new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance } })]);
   }
+  // the gloss under the word is not said again when the first meaning already says it
+  const norm = (x: string | null | undefined) => strip(x ?? '').toLowerCase().replace(/[^a-z ]/g, '').trim();
+  if (glance.length && norm(headJson.takeaway) && norm(glance[0].en) && (norm(headJson.takeaway) === norm(glance[0].en)
+      || norm(headJson.takeaway).startsWith(norm(glance[0].en)))) headJson.takeaway = null;
   groups.sort((a, b) => a.order - b.order);
   for (const g of groups) out.push(...g.nodes);
 
