@@ -76,6 +76,84 @@ function tableMd(t: Any): string[] {
   return out;
 }
 
+/// How often the Qurʾān uses each seat of a root's verb family: one row per form/kind (qr_word_occurrence).
+export type FamilyUse = { form_roman: string | null; stem_pos: string | null; gt_tense: string | null; gt_voice: string | null;
+  gt_derivation_type: string | null; n: number; words: string | null; refs: string | null };
+
+type Seat = 'past' | 'pres' | 'masdar' | 'ap' | 'cmd' | 'nahy' | 'pastP' | 'presP' | 'pp';
+const SEAT_OF = (label: string): Seat | null => {
+  const l = strip(label);
+  if (l.includes('الماضي المجهول')) return 'pastP';
+  if (l.includes('المضارع المجهول')) return 'presP';
+  if (l.includes('اسم المفعول')) return 'pp';
+  if (l.includes('اسم الفاعل')) return 'ap';
+  if (l.includes('الأمر')) return 'cmd';
+  if (l.includes('النهي')) return 'nahy';
+  if (l.includes('المصدر')) return 'masdar';
+  if (l.includes('المضارع')) return 'pres';
+  if (l.includes('الماضي')) return 'past';
+  return null;
+};
+const SEAT_NAME: Record<Seat, string> = { past: 'past', pres: 'present', masdar: 'verbal noun', ap: 'active participle', cmd: 'command',
+  nahy: 'prohibition', pastP: 'past (passive)', presP: 'present (passive)', pp: 'passive participle' };
+function seatOf(u: FamilyUse): Seat | null {
+  const d = u.gt_derivation_type ?? '', t = u.gt_tense ?? '', passive = (u.gt_voice ?? '').endsWith('passive');
+  if (d.endsWith('masdar')) return 'masdar';
+  if (d.endsWith('active_participle')) return 'ap';
+  if (d.endsWith('passive_participle')) return 'pp';
+  if (u.stem_pos !== 'V') return null;
+  if (t.endsWith('imperative')) return 'cmd';
+  if (t.endsWith('perfect') && !t.endsWith('imperfect')) return passive ? 'pastP' : 'past';
+  if (t.endsWith('imperfect')) return passive ? 'presP' : 'pres';
+  return null;
+}
+const bareAr = (x: string) => strip(x).replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي');
+
+/// One verb form as the Bayyinah-style chart (owner, 2026-12-02: "each lemma — the full table of its verb family, as
+/// Bayyinah has it, where there are words"): active and passive rows across past · present · verbal noun · participle ·
+/// command · prohibition; a seat the Qurʾān uses carries its count, one it never uses stays grey; ▸ marks this word's
+/// own seat. Under it the chant, then each used seat with its words and āyāt.
+export function familyChartMd(t: Any, uses: FamilyUse[], lemma: string | null): string[] {
+  const form = String(t.id ?? '').split(':').pop() || 'I';
+  const cell: Partial<Record<Seat, string>> = {};
+  for (const row of t.table ?? []) for (const c of row ?? []) { const k = c?.label ? SEAT_OF(c.label) : null; if (k && !cell[k]) cell[k] = strip(c.value); }
+  const mine = uses.filter((u) => (u.form_roman ?? 'I') === form || (form === 'I' && !u.form_roman));
+  const count: Partial<Record<Seat, { n: number; words: string[]; refs: string[] }>> = {};
+  for (const u of mine) {
+    const k = seatOf(u); if (!k) continue;
+    const c = (count[k] ??= { n: 0, words: [], refs: [] });
+    c.n += Number(u.n) || 0;
+    c.words.push(...(u.words ?? '').split(',').map(strip).filter(Boolean));
+    c.refs.push(...(u.refs ?? '').split(',').map(strip).filter(Boolean));
+  }
+  const me = lemma ? bareAr(lemma) : '';
+  const show = (k: Seat): string => {
+    const v = cell[k];
+    if (!v) return '—';
+    const own = me && bareAr(v) === me ? '▸ ' : '';
+    if (k === 'nahy') return `${own}${v}`;                       // the Qurʾān's prohibitions are not told apart here: no count
+    const c = count[k]?.n ?? 0;
+    return c > 0 ? `${own}**${v}** · ${c}×` : (own ? `${own}${v}` : `‹${v}›`);
+  };
+  const out = [`### ${strip(t.title)}${t.meaning ? ` — ${strip(t.meaning)}` : ''}`];
+  if (Array.isArray(t.chips) && t.chips.length) out.push(t.chips.map(strip).join(' · '));
+  out.push([
+    '| | past · الماضي | present · المضارع | verbal noun · المصدر | participle · اسم الفاعل والمفعول | command · الأمر | prohibition · النهي |',
+    '|---|---|---|---|---|---|---|',
+    `| active · المعلوم | ${show('past')} | ${show('pres')} | ${show('masdar')} | ${show('ap')} | ${show('cmd')} | ${show('nahy')} |`,
+    `| passive · المجهول | ${show('pastP')} | ${show('presP')} | — | ${show('pp')} | — | — |`,
+  ].join('\n'));
+  if (t.chant) out.push(`> ${strip(t.chant)}`);
+  const used = (Object.keys(SEAT_NAME) as Seat[]).filter((k) => (count[k]?.n ?? 0) > 0);
+  if (used.length) out.push(used.map((k) => {
+    const c = count[k]!;
+    const words = [...new Set(c.words)].slice(0, 4).join('، ');
+    const refs = [...new Set(c.refs)].slice(0, 6).map((r) => `[${r}](com.kmaps.app://quran/${r.replace(':', '/')})`).join(' · ');
+    return `- **${SEAT_NAME[k]}** — ${words} · ${c.n}×${refs ? `\n  ${refs}` : ''}`;
+  }).join('\n'));
+  return out;
+}
+
 /// A root's page (the Root Synthesis view): head + its presentation in six parts — authored narrative nodes from CM
 /// when the root has them, else the same parts from its mined data (root-presentation.ts) — with doors to its slides,
 /// its full story and its Root Stories episodes.
@@ -145,7 +223,8 @@ export function lemmaReaderDoc(page: Any): ReaderDocument {
     md.push('## :square.stack.3d.up: Plurals · الجموع {#plurals}');
     for (const p of plurals) md.push(`- **${t(p.ar ?? p.plural ?? p.form ?? '')}**${p.pattern ? ` (${t(p.pattern)})` : ''}${p.count != null ? ` — ${p.count}×` : ''}${p.note ? ` — ${t(p.note)}` : ''}`);
   }
-  if (page.tables?.length) md.push('## :tablecells: The verb tables · الصرف الصغير {#tables}', ...page.tables.flatMap(tableMd));
+  if (page.tables?.length) md.push('## :tablecells: The verb family · الصرف {#tables}',
+    ...page.tables.flatMap((x: Any) => (page.familyUse ? familyChartMd(x, page.familyUse, page.lemma) : tableMd(x))));
   if (page.preps?.length) md.push('## :arrow.triangle.branch: Prepositions · حروف الجر {#preps}', ...prepsMd(page.preps));
   if (page.constructions?.length) md.push('## :text.word.spacing: How it is used · التراكيب {#uses}', ...constructionsMd(page.constructions));
   for (const n of page.near ?? []) {
