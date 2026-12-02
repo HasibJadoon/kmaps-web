@@ -329,15 +329,14 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   const top = nodes.filter((n) => n.part === 'top');
   if (!top.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
   for (const n of top) md.push(...nodeMd(n));
-  let k = 0;
   for (const part of ORDER.slice(1) as Exclude<PartKey, 'top'>[]) {
     const ns = nodes.filter((n) => n.part === part);
     const exprHere = part === 'IV' && ns.some((n) => n.kind === 'expressions');
     if (!ns.length) continue;
-    k += 1;
     const h = { ...PARTS[part], ...(pres?.parts?.[part] ?? {}) };
     // like the doc reader (owner, 2026-12-02: "same as doc view reader"): a numbered band (01, 02 …) in its tone, no icon
-    md.push(`## ${h.en} · ${h.ar} {#part-${k}}`, `*${h.sub}*`);
+    // anchored by the part's own key, so its voice clip (presentationVoice) finds the band whatever parts are empty
+    md.push(`## ${h.en} · ${h.ar} {#part-${part}}`, `*${h.sub}*`);
     if (!authored && !ns.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
     for (const n of ns) {
       if (n.kind === 'expressions' && !n.table && !n.graphic) {
@@ -356,10 +355,12 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
 
 /// The page read aloud, for the reader's header play icon: each part's narration clip in page order (the whole-root clip
 /// is left out — the parts in a row are the whole). Null when the presentation has no voiced part.
-export function presentationVoice(pres: RootPresentation | null): { status: string; sections: Array<{ title: string; url: string; seconds: number }>; seconds: number } | null {
+export function presentationVoice(pres: RootPresentation | null): { status: string; sections: Array<{ title: string; url: string; seconds: number; anchor?: string }>; seconds: number } | null {
   const order: PartKey[] = ['top', 'I', 'II', 'III', 'IV', 'V', 'VI'];
   const clips = (pres?.nodes ?? []).filter((n) => n.kind === 'narration' && n.audio?.url)
     .sort((a, b) => order.indexOf(a.part) - order.indexOf(b.part))
-    .map((n) => ({ title: strip(n.audio!.label ?? '') || 'Listen', url: n.audio!.url, seconds: 0 }));
+    // each clip names the band it reads (its part's anchor): the reader puts a small play icon on that band
+    .map((n) => ({ title: strip(n.audio!.label ?? '') || 'Listen', url: n.audio!.url, seconds: 0,
+                   ...(n.part !== 'top' ? { anchor: `part-${n.part}` } : {}) }));
   return clips.length ? { status: 'done', sections: clips, seconds: 0 } : null;
 }
