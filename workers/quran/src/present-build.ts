@@ -224,7 +224,12 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   if (glance.length) {
     const p = parts['M'];
     const b = p ? new N(1, 'band', '14-SENSE', { en: p.en, ar: p.ar }, { type: 'band', data: { sub: p.sub ?? null, tone: p.tone ?? null } }, null, 'part-M') : null;
-    push(b, [new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance } })]);
+    // drawn as the docs draw it (owner, 2026-12-02: "proper doc infographics"): the word in the middle, each meaning a
+    // spoke — its plain English and count, the particle that brings it — when it has 3 to 8; else the clean list
+    const hub = glance.length >= 3 && glance.length <= 8 ? new N(2, 'block', '14-SENSE', {}, { type: 'hub', data: { kind: 'hub', termAr: strip(page.lemma),
+      term: `${glance.length} meanings`, items: glance.map((g) => ({ icon: g.p ? 'arrow.turn.down.right' : 'circle.fill',
+        en: `${g.en.length > 26 ? `${g.en.slice(0, 25).trimEnd()}…` : g.en}${g.n ? ` · ${g.n}×` : ''}`, ...(g.p ? { ar: `${strip(page.lemma)} ${g.p}` } : g.ar ? { ar: g.ar.length > 18 ? `${g.ar.slice(0, 17)}…` : g.ar } : {}) })) } }) : null;
+    push(b, [hub ?? new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance } })]);
   }
   // the gloss under the word is not said again when the first meaning already says it
   const norm = (x: string | null | undefined) => strip(x ?? '').toLowerCase().replace(/[^a-z ]/g, '').trim();

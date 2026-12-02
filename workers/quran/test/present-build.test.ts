@@ -38,9 +38,12 @@ test('the page leads with its meanings at a glance — every shade once — befo
   const nodes = lemmaNodes(page, {}, { M: { key: 'M', en: 'Its meanings at a glance', ar: 'معانيه', order: 0 }, I: { key: 'I', en: 'The word', ar: 'اللفظة', order: 6 },
     II: { key: 'II', en: 'Its family', ar: 'الصرف', order: 1 } }, 'AL:k');
   assert.equal(nodes[1].anchor, 'part-M', 'the first part after the head');
-  const g = JSON.parse(nodes[2].ui_json!).data.items;
-  assert.deepEqual(g.map((x: any) => x.en), ['to write down, to set on record', 'to decree on someone', 'to write into a place so it stays'], 'the Qurʾān meanings only, all of them');
-  assert.deepEqual(g.map((x: any) => x.p), [null, 'عَلَى', 'فِي']);
+  const hub = JSON.parse(nodes[2].ui_json!);
+  assert.equal(hub.type, 'hub', 'three meanings: drawn as the docs\' hub, the word in the middle');
+  assert.equal(hub.data.termAr, 'كَتَبَ');
+  assert.deepEqual(hub.data.items.map((x: any) => x.en), ['to write down, to set on… · 5×', 'to decree on someone · 4×', 'to write into a place so… · 3×']);
+  assert.deepEqual(hub.data.items.map((x: any) => x.ar), ['خطّ وسجّل', 'كَتَبَ عَلَى', 'كَتَبَ فِي'], 'a spoke a particle brings names it');
+  const g = hub.data.items;
   assert.equal(new Set(g.map((x: any) => x.en.toLowerCase())).size, g.length, 'each shade once');
   assert.ok(nodes.findIndex((n) => n.anchor === 'part-II') > nodes.findIndex((n) => n.anchor === 'part-M'));
   assert.ok(!JSON.stringify(nodes[0]).includes('form_family'), 'no family tag');
