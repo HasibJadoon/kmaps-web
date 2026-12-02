@@ -172,6 +172,6 @@ test('where the meaning starts: each reading once — books grouped as the sides
   assert.equal(g.kind, 'bars');
   assert.equal(g.items.length, 1, 'one picture');
   assert.equal(g.items[0].en, 'joining one thing to another → writing', 'the readings in the order the books first give them');
-  assert.ok(g.items[0].label.startsWith('First: joining one thing to another — 2 books, from الخليل (170هـ)'), 'who gives which, in one line');
+  assert.equal(g.items[0].label, 'First: joining one thing to another · Then: writing; the book', 'meanings only — no book names or counts');
   assert.equal(g.details.length, 4, 'one button opens every book’s words');
 });

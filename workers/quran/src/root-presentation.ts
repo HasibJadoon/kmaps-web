@@ -279,12 +279,11 @@ export function presentedNodes(page: Any): RootNode[] {
         // the button, and the books themselves are the dictionary links at the top
         const byFirst = [...groups].sort((a, b) => Math.min(...a.rows.map((r) => r.count ?? 9999)) - Math.min(...b.rows.map((r) => r.count ?? 9999)));
         const oldest = (g: typeof groups[number]) => [...g.rows].sort((a, b) => (a.count ?? 9999) - (b.count ?? 9999))[0];
-        const say = (g: typeof groups[number], i: number) => {
-          const o = oldest(g);
-          return `${i === 0 ? 'First' : 'Then'}: ${g.en} — ${g.rows.length} ${g.rows.length === 1 ? 'book' : 'books'}, from ${who(o)}${o.count ? ` (${o.count}هـ)` : ''}`;
-        };
+        // meanings only (owner, 2026-12-02: "the person wants to see meanings"): each reading in the books' own plainest
+        // words — the agreed book's, else the oldest — no book names or counts (those are the footnotes)
+        const meaningOf = (g: typeof groups[number]) => strip((g.rows.find((r) => r === p) ?? oldest(g)).en);
         const item = { icon: 'lightbulb.fill', en: byFirst.map((g) => g.en).join(' → '), ar: byFirst.map((g) => g.ar).filter(Boolean).join(' ← ') || undefined,
-          label: byFirst.map(say).join('. ') + '.', ref: `${rows.length} books` };
+          label: byFirst.map((g, i) => `${i === 0 ? 'First' : 'Then'}: ${meaningOf(g)}`).join(' · ') };
         out.push({ ...base, title: null, graphic: { kind: 'bars', items: [item], details, detail_label: L.detailLabel ?? 'Footnotes: each book’s words' } });
         break;
       }
