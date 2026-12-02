@@ -1,0 +1,6 @@
+-- كتب: its four directions of meaning in plain English (owner, 2026-12-02: "make this useful", plain-writing rule);
+-- same sources, same claims, Arabic kept in Arabic script.
+UPDATE ar_ling_root_sense_axis SET note_en = 'The main line. It starts with something you can touch — stitching leather with a strip (خَرْزُ الأديمِ بالسَّيْر) — and ends with something you cannot: God''s speech is a كِتاب even before it is written down. Al-Rāghib names both ends.' WHERE id = 'AX:كتب:concrete_abstract';
+UPDATE ar_ling_root_sense_axis SET note_en = 'One word, two sides: الكِتاب is the act of writing, and also the thing written, gathered together. الكِتابة is writing as a craft.' WHERE id = 'AX:كتب:act_product';
+UPDATE ar_ling_root_sense_axis SET note_en = 'The little word decides it: كَتَبَ عَلَى — written against you, a duty or a fate; كَتَبَ لِ — written for you, a gift. Al-Rāghib (Mufradāt) points this out.' WHERE id = 'AX:كتب:burden_benefit';
+UPDATE ar_ling_root_sense_axis SET note_en = 'The root ties things shut — a waterskin with its cord, a she-camel. Yet writing also sets free: the مُكاتَبة contract ends with a slave going free, and a written receipt clears a debt.' WHERE id = 'AX:كتب:bind_release';
