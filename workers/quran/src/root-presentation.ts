@@ -309,18 +309,14 @@ export function presentedNodes(page: Any): RootNode[] {
         }
         break;
       case 'petals': {
-        // each petal says its own line in plain words (owner, 2026-12-02: "make this useful" — a cut-off note said
-        // nothing): the Arabic, then the English in full; the longer note and its books open in the reader's popup
-        const used = rows.slice(0, cap(4));
-        // a row with a title (a memory hook) shows its title; its body opens in the popup
+        // horizontal bars (owner, 2026-12-02: "bars instead — a better view"): each idea its title, its Arabic, and its
+        // whole line on the bar — nothing cut off, nothing behind a tap
         const head = (r: Any) => strip(r.label && r.en ? r.label : (r.en ?? r.label ?? ''));
-        const more = (r: Any) => strip(r.note ?? (r.label && r.en ? r.en : ''));
-        const g: Any = { kind: 'petals', items: used.map((r) => ({ icon: ic('circle.hexagongrid'), en: brief(head(r), 16),
-          ...(r.ar && /[\u0600-\u06FF]/.test(strip(r.ar)) ? { ar: t(r.ar, 30) } : {}), label: head(r) })) };
-        const details = used.filter((r) => more(r)).map((r) => ({ title: head(r) || null, sub: strip(r.ar) || null,
-          lines: [{ ar: null, en: more(r), cite: ((r.books ?? []) as string[]).join(' · ') || null }] }));
-        if (details.length) { g.details = details; g.detail_label = L.detailLabel ?? 'What each one means'; }
-        out.push({ ...base, graphic: g }); break;
+        const line = (r: Any) => strip(r.note ?? (r.label && r.en ? r.en : ''));
+        const items = rows.slice(0, cap(4)).map((r) => ({ en: head(r), ...(r.ar && /[\u0600-\u06FF]/.test(strip(r.ar)) ? { ar: t(r.ar, 30) } : {}), label: line(r) }))
+          .filter((x) => x.en);
+        if (items.length) out.push({ ...base, graphic: { kind: 'bars', items } });
+        break;
       }
       // a few short items as a compact grid round the root (owner, 2026-12-02: the stacked cards wasted space)
       case 'hub': if (rows.length >= 3) { out.push({ ...base, graphic: { kind: 'hub', termAr: strip(page.root), term: t(L.title ?? '', 30),

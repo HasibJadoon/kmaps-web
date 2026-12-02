@@ -99,7 +99,7 @@ test('root page: AL layers drawn by their registry part and shape; word wazn and
     { en: 'a learned person', n: 11, ayat: ['7:109', '12:55'] }, { en: 'the All-Knowing', n: 152, ayat: ['2:29'] }] }];
   const b = rootReaderDoc({ root: 'علم', count: 163, present, lemmas }, []).body;
   assert.ok(b.includes('**The height from which come the sky and the name**'), 'the DNA line is the lede');
-  assert.ok(b.includes('"kind":"petals"') && b.indexOf('"kind":"petals"') < b.indexOf('Its words · كلماته'), 'axes as petals, in part II');
+  assert.ok(b.includes('"kind":"bars"') && b.indexOf('"kind":"bars"') < b.indexOf('Its words · كلماته'), 'axes as horizontal bars, in part II');
   assert.ok(/```gloss\n[^\n]*"w":"سَمَآء"/.test(b) && !b.includes('| سَمَآء |'), 'letter changes as rows, not a grid');
   assert.ok(b.includes('::word[وسم | a root](com.kmaps.app://reader/qr/reader/root/'), 'permutations as tiles that open each root');
   assert.ok(/::lemma\[[^|\]]+ \| فَعِيل \| intensive \| 163 \|/.test(b), 'each word with its wazn and class');
