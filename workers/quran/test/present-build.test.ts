@@ -23,31 +23,27 @@ test('each verb form: one range table — the verb alone, then each particle —
   const nodes = lemmaNodes(page, {}, { M: { key: 'M', en: 'Its meanings at a glance', ar: 'معانيه', order: 0 }, II: { key: 'II', en: 'Its family', ar: 'الصرف', order: 1 } }, 'AL:k');
   const range = nodes.find((n) => n.ui_json && JSON.parse(n.ui_json).type === 'range')!;
   const d = JSON.parse(range.ui_json!).data;
-  assert.deepEqual(d.rows.map((r: any) => r.use), ['كَتَبَ', 'كَتَبَ + عَلَى', 'كَتَبَ + فِي', 'كَتَبَ + لِ']);
+  // the top block says the Qurʾān's meanings; the table keeps the books' and Lane's senses, by particle
+  assert.deepEqual(d.rows.map((r: any) => r.use), ['كَتَبَ', 'كَتَبَ + عَلَى', 'كَتَبَ + لِ']);
   const alone = d.rows[0], ala = d.rows[1];
   assert.equal(alone.kind, 'متعدٍّ بنفسه');
-  assert.deepEqual(alone.meanings.map((m: any) => m.en), ['to write down, to set on record', 'He wrote it']);
-  assert.deepEqual(ala.meanings.map((m: any) => m.en), ['to decree on someone', 'to make binding on', 'He decreed against him']);
+  assert.deepEqual(alone.meanings.map((m: any) => m.en), ['He wrote it']);
+  assert.deepEqual(ala.meanings.map((m: any) => m.en), ['to make binding on', 'He decreed against him']);
   assert.equal(ala.kind, 'عَلَى لِلاسْتِعْلَاء'); assert.equal(ala.n, 18);
   const refs = JSON.parse(range.refs_json);
   assert.deepEqual(ala.links.map((i: number) => refs[i].path), ['quran/2/183'], 'its example āyah, a link {base, path}');
   assert.ok(!nodes.some((n) => n.ui_json && ['usage', 'meanings'].includes(JSON.parse(n.ui_json).type)), 'nothing said twice');
 });
 
-test('the page leads with its meanings at a glance — every shade once — before any grammar', () => {
+test('one meanings block under the heading — general sense, then each Qurʾān meaning a row — nothing again below', () => {
   const nodes = lemmaNodes(page, {}, { M: { key: 'M', en: 'Its meanings at a glance', ar: 'معانيه', order: 0 }, I: { key: 'I', en: 'The word', ar: 'اللفظة', order: 6 },
     II: { key: 'II', en: 'Its family', ar: 'الصرف', order: 1 } }, 'AL:k');
-  assert.equal(JSON.parse(nodes[1].ui_json!).type, 'gloss', 'the general meaning right under the heading');
-  assert.equal(nodes[2].anchor, 'part-M', 'then the first part');
-  const gloss = JSON.parse(nodes[1].ui_json!);
-  assert.equal(gloss.type, 'gloss'); assert.deepEqual(gloss.data.general, ['to write', 'to prescribe'], 'the general meaning as chips first');
-  const hub = JSON.parse(nodes[3].ui_json!);
-  assert.equal(hub.type, 'hub', 'three meanings: drawn as the docs\' hub, the word in the middle');
-  assert.equal(hub.data.termAr, 'كَتَبَ');
-  assert.deepEqual(hub.data.items.map((x: any) => x.en), ['to write down', 'to decree on someone', 'to write into a…']);
-  assert.deepEqual(hub.data.items.map((x: any) => x.ar), ['خطّ وسجّل', 'كَتَبَ عَلَى', 'كَتَبَ فِي'], 'a spoke a particle brings names it');
-  const g = hub.data.items;
-  assert.equal(new Set(g.map((x: any) => x.en.toLowerCase())).size, g.length, 'each shade once');
-  assert.ok(nodes.findIndex((n) => n.anchor === 'part-II') > nodes.findIndex((n) => n.anchor === 'part-M'));
-  assert.ok(!JSON.stringify(nodes[0]).includes('form_family'), 'no family tag');
+  const top = JSON.parse(nodes[1].ui_json!);
+  assert.equal(top.type, 'gloss', 'right under the heading');
+  assert.deepEqual(top.data.general, ['to prescribe'], 'the general sense, minus what the Qurʾān meanings say');
+  assert.deepEqual(top.data.groups.map((g: any) => [g.w, g.words[0], g.n]), [['كَتَبَ', 'to write down, to set on record', 5],
+    ['كَتَبَ عَلَى', 'to decree on someone', 4], ['كَتَبَ فِي', 'to write into a place so it stays', 3]]);
+  const types = nodes.map((n) => n.ui_json && JSON.parse(n.ui_json).type);
+  assert.ok(!types.includes('hub') && !types.includes('glance') && !types.includes('meanings'), 'no second meanings view');
+  assert.ok(!nodes.some((n) => n.anchor === 'part-M'), 'no separate glance part');
 });

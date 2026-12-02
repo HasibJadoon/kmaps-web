@@ -114,7 +114,7 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   {
     const items = props.filter((p) => !p.id.startsWith('GT:jumud') && !p.id.startsWith('GT:form_family')).map((p) => ({ icon: gt[p.id]?.icon ?? 'tag.fill', en: gt[p.id]?.name_en ?? '', ar: gt[p.id]?.name_ar ?? strip(p.ar) }));
     const kids: N[] = [];
-    if (items.length >= 3) kids.push(new N(2, 'block', '200-LEM', {}, { type: 'hub', data: { kind: 'hub', termAr: strip(page.lemma), term: strip(page.gloss ?? '').slice(0, 30), items } }));
+    void items;   // what the word is: the head's pills say it (no second hub)
     const wz = page.wazn;
     if (wz?.quote) {
       const books = String(wz.source?.book ?? '').split('+').map((x: string) => x.trim()).filter(Boolean).map((b: string) => page.bookTitles?.[b] ?? b.replace(/_/g, ' '));
@@ -138,7 +138,9 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
       const lane = (page.laneForms ?? []).find((l: Any) => l.roman && l.roman === roman) ?? null;
       const verb = String((t.table?.[0] ?? []).find((c: Any) => c?.label && SEAT_OF(c.label) === 'past')?.value ?? '');
       const verbMeanings = isVerbOf(t) ? meanings : ((page.formVerbs ?? []).find((l: Any) => bareAr(l.lemma ?? '') === bareAr(verb))?.meanings ?? []);
-      const rows = rangeRows(t, strip(verb), verbMeanings, lane, page.constructions ?? []);
+      const rows = rangeRows(t, strip(verb), verbMeanings, lane, page.constructions ?? [])
+        .map((r) => (isVerbOf(t) ? { ...r, meanings: r.meanings.filter((m) => m.n == null) } : r))   // the top block says the Qurʾān's
+        .filter((r) => r.meanings.length);
       for (const r of rows) for (const m of r.meanings) later.push({ en: m.en, ar: m.ar, p: r.p, n: m.n, src: m.src });
       if (rows.length) {
         const n = new N(3, 'block', '14-SENSE', { en: 'Range of meaning', ar: 'نطاق المعنى' }, null);
@@ -188,12 +190,7 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   // V · In the Qurʾān: its meanings, each with how often and where
   {
     const kids: N[] = [];
-    if (meanings.length && !tables.some(isVerbOf)) {
-      const n = new N(2, 'block', '14-SENSE', { en: 'Its meanings in the Qurʾān', ar: 'معانيه في القرآن' }, null);
-      n.ui = { type: 'meanings', data: { items: meanings.map((m: Any) => ({ en: strip(m.en), ar: strip(m.ar) || null, n: m.n ?? null,
-        links: (m.ayat ?? []).slice(0, 6).map((r: string) => n.link(quranRef(r))) })) } };
-      kids.push(n);
-    }
+    // the Qurʾān's meanings are the top block's rows (owner: "use one only"): this part shows only what the top does not
     push(band('V', '40-LINK'), kids);
   }
 
@@ -223,31 +220,18 @@ export function lemmaNodes(page: Any, gt: Record<string, GT>, parts: Record<stri
   const ln0 = (page.laneForms ?? []).find((l: Any) => !l.form && strip(l.head).split(/\s+/).some((h: string) => bareAr(h) === bareAr(page.lemma ?? '')));
   // Lane fills the top only for a word the Qurʾān gives no meanings of its own
   if (!tables.length && !meanings.length) for (const x of (ln0?.senses ?? []).slice(0, 8)) addGlance({ en: x.en, src: 'Lane' });
-  if (glance.length) {
-    const p = parts['M'];
-    const b = p ? new N(1, 'band', '14-SENSE', { en: p.en, ar: p.ar }, { type: 'band', data: { sub: p.sub ?? null, tone: p.tone ?? null } }, null, 'part-M') : null;
-    // drawn as the docs draw it (owner, 2026-12-02: "proper doc infographics"): the word in the middle, each meaning a
-    // spoke — its plain English and count, the particle that brings it — when it has 3 to 8; else the clean list
-    // a spoke says one short phrase (the first, before a comma): a hub reads at a glance, the full wording is below
-    const phrase = (en: string) => { const f = en.split(/, | — |; /)[0].trim(); return f.length > 20 ? `${f.slice(0, 20).replace(/\s+\S*$/, '')}…` : f; };
-    const hub = glance.length >= 3 && glance.length <= 6 ? new N(2, 'block', '14-SENSE', {}, { type: 'hub', data: { kind: 'hub', termAr: strip(page.lemma),
-      term: '', items: glance.map((g) => ({ icon: g.p ? 'arrow.turn.down.right' : 'circle.fill', en: phrase(g.en),
-        ...(g.p ? { ar: `${strip(page.lemma)} ${g.p}` } : g.ar ? { ar: g.ar.split(/[،,]/)[0].trim() } : {}) })) } }) : null;
-    push(b, [hub ?? new N(2, 'block', '14-SENSE', {}, { type: 'glance', data: { items: glance } })]);
-  }
-  // the gloss under the word is not said again when the first meaning already says it
-  const norm = (x: string | null | undefined) => strip(x ?? '').toLowerCase().replace(/[^a-z ]/g, '').trim();
-  if (glance.length && norm(headJson.takeaway) && norm(glance[0].en) && (norm(headJson.takeaway) === norm(glance[0].en)
-      || norm(headJson.takeaway).startsWith(norm(glance[0].en)))) headJson.takeaway = null;
   groups.sort((a, b) => a.order - b.order);
-  // the word's general meaning right under its heading, before any part (owner, 2026-12-02: "same as the root — right
-  // after the heading"): its dictionary gloss cut into sense words, as chips
-  // only the senses its Qurʾān meanings do not already say (owner: "all unique in one glance") — none, when it would repeat
-  const said = new Set(glance.map((g) => g.en.toLowerCase().replace(/[^a-z ]/g, '').trim()));
-  const general = senseWords(strip(page.gloss)).filter((w) => !said.has(w.toLowerCase().replace(/[^a-z ]/g, '').trim()));
-  if (general.length) {
-    out.push(new N(2, 'block', '14-SENSE', { en: 'General meaning', ar: 'المعنى العام' }, { type: 'gloss', data: { general, groups: [] } }));
-    headJson.takeaway = null;   // the chips say it
+  // ONE meanings block, right under the heading (owner, 2026-12-02: "use one only — audit fully"): the word's general
+  // sense (only what its Qurʾān meanings do not already say), then each Qurʾān meaning as a row — with the particle that
+  // brings it and how often — every sense once; no second hub or list below
+  const nrm = (x: string) => x.toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+  const said = glance.map((g) => nrm(g.en));
+  // a sense is already said when a Qurʾān meaning is it, or begins with it ("to write" ⊂ "to write down …")
+  const general = senseWords(strip(page.gloss)).filter((w) => { const k = nrm(w); return k && !said.some((x) => x === k || x.startsWith(`${k} `)); });
+  const rows = glance.map((g) => ({ w: g.p ? `${strip(page.lemma)} ${g.p}` : strip(page.lemma), n: g.n, url: null, words: [g.en] }));
+  if (general.length || rows.length) {
+    out.push(new N(2, 'block', '14-SENSE', { en: 'Meanings', ar: 'المعاني' }, { type: 'gloss', data: { general, groups: rows } }));
+    headJson.takeaway = null;
   }
   for (const g of groups) out.push(...g.nodes);
 
