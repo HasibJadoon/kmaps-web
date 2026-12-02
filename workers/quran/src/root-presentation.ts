@@ -218,11 +218,14 @@ export function presentedNodes(page: Any): RootNode[] {
     const rows: Any[] = L.rows ?? [];
     const base = { kind: `layer:${L.code}`, part: (L.part ?? 'II') as PartKey, title: strip(L.title) || null, icon: L.icon ?? null };
     const t = (x: unknown, n: number) => short(strip(x), n);
+    // how many items and which icon each wears come from the registry row (present_max, present_item_icon; 0231)
+    const cap = (d: number) => (typeof L.max === 'number' && L.max > 0 ? L.max : d);
+    const ic = (d: string) => (typeof L.itemIcon === 'string' && L.itemIcon ? L.itemIcon : d);
     switch (L.shape) {
       case 'lede': out.push({ ...base, title: null, text: [t(rows[0]?.en, 200) && `**${t(rows[0]?.en, 200)}**`, t(rows[0]?.ar, 160)].filter(Boolean).join('\n\n') }); break;
       case 'timeline': {
-        const g = { kind: 'timeline', items: rows.slice(0, 5).map((r, i) => ({ label: [t(r.label, 18), r.count ? `ت ${r.count}هـ` : ''].filter(Boolean).join(' · ') || String(i + 1),
-          icon: r.note === 'primary' ? 'star.fill' : 'book.closed', en: t(r.en, 56), ...(r.note === 'primary' ? { focus: true } : {}) })) };
+        const g = { kind: 'timeline', items: rows.slice(0, cap(5)).map((r, i) => ({ label: [t(r.label, 18), r.count ? `ت ${r.count}هـ` : ''].filter(Boolean).join(' · ') || String(i + 1),
+          icon: r.note === 'primary' ? 'star.fill' : ic('book.closed'), en: t(r.en, 56), ...(r.note === 'primary' ? { focus: true } : {}) })) };
         const p = rows.find((r) => r.note === 'primary') ?? rows[0];
         // the timeline already shows the primary line: its quote stands alone only when the timeline cannot be drawn
         out.push({ ...base, title: base.title ? `${base.title} · ${rows.length}` : null, graphic: rows.length >= 3 ? g : null,
@@ -230,28 +233,28 @@ export function presentedNodes(page: Any): RootNode[] {
         break;
       }
       case 'steps': {
-        const items = rows.map((r) => ({ icon: 'arrow.up.right', ar: t(r.ar, 34), en: t(r.en, 54) }));
+        const items = rows.map((r) => ({ icon: ic('arrow.up.right'), ar: t(r.ar, 34), en: t(r.en, 54) }));
         const g = items.length <= 5 ? { kind: 'steps', items } : items.length <= 7 ? { kind: 'timeline', items: items.map((x, i) => ({ ...x, label: String(i + 1) })) } : null;
         out.push({ ...base, graphic: g, text: g ? null : rows.map((r, i) => `${i + 1}. **${strip(r.en)}**${r.ar ? ` — ${strip(r.ar)}` : ''}`).join('\n') });
         break;
       }
       case 'chevrons':
-        for (const r of rows.slice(0, 2)) {
+        for (const r of rows.slice(0, cap(2))) {
           const steps: Any[] = (r.extra?.steps ?? []).slice(0, 5);
           if (steps.length < 3) continue;
           out.push({ ...base, title: strip(r.en) || base.title, graphic: { kind: 'chevrons', items: steps.map((x, i) => ({
             icon: i === steps.length - 1 ? 'flag.checkered' : 'arrow.right.circle', en: t(x.en, 44), ...(x.ar ? { ar: t(x.ar, 30) } : {}) })) } });
         }
         break;
-      case 'petals': out.push({ ...base, graphic: { kind: 'petals', items: rows.slice(0, 4).map((r) => ({ icon: 'circle.hexagongrid', en: t(r.en ?? r.label, 32),
+      case 'petals': out.push({ ...base, graphic: { kind: 'petals', items: rows.slice(0, cap(4)).map((r) => ({ icon: ic('circle.hexagongrid'), en: t(r.en ?? r.label, 32),
                                 ...(r.ar ? { ar: t(r.ar, 30) } : {}), label: t(r.note ?? r.en ?? '', 70) })) } }); break;
       // a few short items as a compact grid round the root (owner, 2026-12-02: the stacked cards wasted space)
       case 'hub': if (rows.length >= 3) { out.push({ ...base, graphic: { kind: 'hub', termAr: strip(page.root), term: t(L.title ?? '', 30),
-                    items: rows.slice(0, 8).map((r) => ({ icon: 'tag.fill', en: t(r.en ?? r.label, 22), ...(r.ar ? { ar: t(r.ar, 20) } : {}) })) } }); break; }
+                    items: rows.slice(0, cap(8)).map((r) => ({ icon: ic('tag.fill'), en: t(r.en ?? r.label, 22), ...(r.ar ? { ar: t(r.ar, 20) } : {}) })) } }); break; }
       // fewer than three: fall through to badges
-      case 'badges': out.push({ ...base, graphic: { kind: 'badges', items: rows.slice(0, 4).map((r) => ({ icon: 'tag.fill', en: t(r.en, 24), ...(r.ar ? { ar: t(r.ar, 24) } : {}),
+      case 'badges': out.push({ ...base, graphic: { kind: 'badges', items: rows.slice(0, cap(4)).map((r) => ({ icon: ic('tag.fill'), en: t(r.en, 24), ...(r.ar ? { ar: t(r.ar, 24) } : {}),
                                 points: [t(r.note ?? '', 48)].filter(Boolean), ...(r.label ? { label: t(r.label, 18) } : {}) })) } }); break;
-      case 'table': out.push({ ...base, table: { head: ['', 'what', 'note'], rows: rows.slice(0, 8).map((r) => [t(r.ar ?? r.label, 40), t(r.en ?? r.label, 90), t(r.note ?? r.ref ?? '', 60)]) } }); break;
+      case 'table': out.push({ ...base, table: { head: ['', 'what', 'note'], rows: rows.slice(0, cap(8)).map((r) => [t(r.ar ?? r.label, 40), t(r.en ?? r.label, 90), t(r.note ?? r.ref ?? '', 60)]) } }); break;
       case 'compare': {
         const o = rows[0];
         out.push({ ...base, graphic: { kind: 'compare', term: 'vs',
@@ -260,7 +263,7 @@ export function presentedNodes(page: Any): RootNode[] {
         break;
       }
       case 'tiles': out.push({ ...base, tiles: rows.map((r) => ({ label: strip(r.ar), sub: strip(r.label) || null, url: `com.kmaps.app://reader/qr/reader/root/${encodeURIComponent(strip(r.ar))}` })) }); break;
-      case 'quotes': out.push({ ...base, quotes: rows.slice(0, 3).map((r) => ({ en: t(r.en, 320), cite: r.source?.book ?? r.label ?? null })) }); break;
+      case 'quotes': out.push({ ...base, quotes: rows.slice(0, cap(3)).map((r) => ({ en: t(r.en, 320), cite: r.source?.book ?? r.label ?? null })) }); break;
       default: break;
     }
   }

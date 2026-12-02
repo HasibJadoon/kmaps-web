@@ -187,4 +187,4 @@ export interface RootExpression {
 export type PresentRow = { ar?: string | null; en?: string | null; label?: string | null; note?: string | null; count?: number | null;
   ref?: string | null; source?: { slug: string; book: string; root: string; page?: string | null } | null; extra?: Record<string, unknown> };
 export type PresentLayer = { code: string; part: string; shape: string; title: string | null; titleAr: string | null; icon: string | null;
-  order: number | null; rows: PresentRow[] };
+  order: number | null; max?: number | null; itemIcon?: string | null; rows: PresentRow[] };

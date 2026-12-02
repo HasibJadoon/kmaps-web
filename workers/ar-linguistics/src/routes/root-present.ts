@@ -15,7 +15,8 @@ import { ASL_BOOK, SOURCES } from './arcs';
 type Row = { ar?: string | null; en?: string | null; label?: string | null; note?: string | null; count?: number | null;
              ref?: string | null; source?: { slug: string; book: string; root: string; page?: string | null } | null; extra?: Record<string, unknown> };
 type Reg = { sub_code: string; present_part: string; present_shape: string; present_title_en: string | null; present_title_ar: string | null;
-             present_icon: string | null; present_order: number | null };
+             present_icon: string | null; present_order: number | null;
+             present_max: number | null; present_item_icon: string | null };
 type Env = ArLinguisticsEnv;
 const book = (slug: string | null) => (slug ? ASL_BOOK[slug] ?? SOURCES[slug]?.short?.replace(/^the /, '') ?? slug : '');
 /// a book's name in Arabic script for anything shown (no transliteration on the page)
@@ -109,14 +110,14 @@ export function rootPresentRoutes(router: Router<ArLinguisticsEnv>) {
     const root = decodeURIComponent(params.root ?? '').trim();
     if (!root) return badRequest('root required');
     const [reg, ids] = await Promise.all([
-      query<Reg>(env.DB_AL, `SELECT sub_code, present_part, present_shape, present_title_en, present_title_ar, present_icon, present_order
+      query<Reg>(env.DB_AL, `SELECT sub_code, present_part, present_shape, present_title_en, present_title_ar, present_icon, present_order, present_max, present_item_icon
                                FROM ar_ling_reg_sub_layer WHERE status = 'live' AND present_part IS NOT NULL ORDER BY present_order`).catch(softFail([] as Reg[])),
       query<{ id: string }>(env.DB_AL, `SELECT id FROM ar_ling_roots WHERE root_text = ? LIMIT 1`, [root]).catch(softFail([] as { id: string }[])),
     ]);
     const uid = ids[0]?.id ?? '';
     const layers = await Promise.all(reg.filter((r) => READERS[r.sub_code]).map(async (r) => ({
       code: r.sub_code, part: r.present_part, shape: r.present_shape, title: r.present_title_en, titleAr: r.present_title_ar,
-      icon: r.present_icon, order: r.present_order, rows: await READERS[r.sub_code](env, root, uid),
+      icon: r.present_icon, order: r.present_order, max: r.present_max, itemIcon: r.present_item_icon, rows: await READERS[r.sub_code](env, root, uid),
     })));
     return ok({ root, rootUid: uid || null, layers: layers.filter((l) => l.rows.length) });
   }, { browser: 60, edge: 3600 }));
