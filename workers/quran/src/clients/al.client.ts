@@ -127,7 +127,7 @@ export class AlClient {
 
   /** The root layers a lemma page draws under each verb form, in registry order (lemma_present_json). */
   lemmaPresent(): Promise<{ ok: true; data: { layers: LemmaPresentLayer[] } }> {
-    return callService(this.fetcher, `/al/lemma/present`);
+    return callService(this.fetcher, `/al/lemma/present?v=0234`);   // the registry version in the key: a new order shows at once
   }
 
   /** Lane's article on a root as each form's and noun's senses — for the lemma page's range of meaning. */

@@ -69,7 +69,6 @@ function prepsMd(ps: Any[]): string[] {
 /// One verb table: its chips as a line, then label | value rows.
 function tableMd(t: Any): string[] {
   const out = [`### ${strip(t.title)}${t.meaning ? ` — ${strip(t.meaning)}` : ''}`];
-  if (Array.isArray(t.chips) && t.chips.length) out.push(t.chips.map(strip).join(' · '));
   const rows: string[][] = [];
   for (const row of t.table ?? []) for (const cell of row ?? []) if (cell?.label) rows.push([strip(cell.label), strip(cell.value)]);
   if (rows.length) out.push(rows.map((r) => `| ${r.join(' | ')} |`).join('\n'));
@@ -131,22 +130,18 @@ export function familyChartMd(t: Any, uses: FamilyUse[], lemma: string | null): 
   const seats = Object.keys(cell) as Seat[];
   const ownSeat = !lemma ? null : (seats.find((k) => voweled(cell[k]!) === voweled(lemma))
     ?? seats.find((k) => bareAr(cell[k]!) === bareAr(lemma)) ?? null);
-  const show = (k: Seat): string => {
-    const v = cell[k];
-    if (!v) return '—';
-    const own = k === ownSeat ? '▸ ' : '';
-    if (k === 'nahy') return `${own}${v}`;                       // the Qurʾān's prohibitions are not told apart here: no count
-    const c = count[k]?.n ?? 0;
-    return c > 0 ? `${own}**${v}** · ${c}×` : (own ? `${own}${v}` : `‹${v}›`);
-  };
+
   const out = [`### ${strip(t.title)}${t.meaning ? ` — ${strip(t.meaning)}` : ''}`];
-  if (Array.isArray(t.chips) && t.chips.length) out.push(t.chips.map(strip).join(' · '));
-  // seats as rows, active and passive as columns: three columns fit a phone held upright
-  const row = (name: string, a: Seat | null, p: Seat | null) => `| ${name} | ${a ? show(a) : '—'} | ${p ? show(p) : '—'} |`;
-  out.push(['| | active · المعلوم | passive · المجهول |', '|---|---|---|',
-    row('past · الماضي', 'past', 'pastP'), row('present · المضارع', 'pres', 'presP'), row('verbal noun · المصدر', 'masdar', null),
-    row('participle · اسم الفاعل/المفعول', 'ap', 'pp'), row('command · الأمر', 'cmd', null), row('prohibition · النهي', 'nahy', null)].join('\n'));
-  if (t.chant) out.push(`> ${strip(t.chant)}`);
+  // our paradigm, exactly as AL keeps it (22-BAB: the textbook ṣarf ṣaghīr rows in their own order — owner, 2026-12-02:
+  // "paradigm, ours only"), drawn by the reader's ```sarf block: each cell its label over its form, a cell the Qurʾān
+  // uses with its count, one it never uses faint, this word's cell ringed; the long ṣarf ṣaghīr (the chant) under it
+  const NOUN = new Set<Seat>(['masdar', 'ap', 'pp']);
+  const rowsOut = (t.table ?? []).map((row: Any[]) => (row ?? []).filter((c: Any) => c?.label).map((c: Any) => {
+    const k = SEAT_OF(c.label);
+    return { label: strip(c.label), w: strip(c.value), kind: k && NOUN.has(k) ? 'noun' : 'verb',
+             ...(k === 'nahy' ? { unknown: true } : k ? { n: count[k]?.n ?? 0 } : {}), ...(k && k === ownSeat ? { own: true } : {}) };
+  })).filter((r: Any[]) => r.length);
+  out.push('```sarf\n' + JSON.stringify({ chips: (t.chips ?? []).map(strip), rows: rowsOut, ...(t.chant ? { chant: strip(t.chant) } : {}) }) + '\n```');
   // where the Qurʾān uses each seat: its words and its āyāt, one row each
   const used = (Object.keys(SEAT_NAME) as Seat[]).filter((k) => (count[k]?.n ?? 0) > 0);
   if (used.length) out.push(['| in the Qurʾān | words | āyāt |', '|---|---|---|', ...used.map((k) => {
@@ -182,8 +177,8 @@ export const LEMMA_LAYERS_DEFAULT = [
   { code: '22-BAB', shape: 'chart', title_en: 'The verb family', title_ar: 'الصرف' },
   { code: '20-GOV', shape: 'government', title_en: 'With and without prepositions', title_ar: 'التعدية وحروف الجر' },
   { code: '14-SENSE', shape: 'range', title_en: 'Its range of meaning', title_ar: 'نطاق المعنى' },
-  { code: '010-SRC', shape: 'lane', title_en: 'In Lane', title_ar: 'لين' },
 ];
+LEMMA_LAYERS_DEFAULT.splice(1, 0, { code: '010-SRC', shape: 'lane', title_en: 'Its range in Lane', title_ar: 'نطاق المعنى عند لين' });
 
 export function formSenseMd(t: Any, meanings: Any[], constructions: Any[], lane: Any | null = null, root = '',
                             layers: Any[] = LEMMA_LAYERS_DEFAULT): string[] {
@@ -238,7 +233,7 @@ export function formSenseMd(t: Any, meanings: Any[], constructions: Any[], lane:
     }).join('\n')];
   };
   // the dictionary's whole range for this form, as Lane gives it (owner: "check Lane gives a good range of meanings")
-  parts.lane = () => (lane ? laneSensesMd(lane, root, head(layerOf('lane'), ` · ${(lane.senses ?? []).length} senses`).slice(5)) : []);
+  parts.lane = () => (lane ? laneSensesMd(lane, root, head(layerOf('lane'), `${lane.roman ? ` (Form ${lane.roman})` : ''} · ${(lane.senses ?? []).length} senses`).slice(5)) : []);
   for (const L of layers) if (parts[L.shape]) out.push(...parts[L.shape]());
   return out;
 }

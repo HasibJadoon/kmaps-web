@@ -21,11 +21,16 @@ const uses = [
 
 test('the verb family as a Bayyinah chart: counts where the Qurʾān uses a seat, grey where it never does', () => {
   const md = familyChartMd(table, uses, 'مُسَمًّى').join('\n\n');
-  for (const r of ['| past · الماضي | **سَمَّى** · 5× | ‹سُمِّيَ› |', '| present · المضارع | **يُسَمِّي** · 1× | **يُسَمَّى** · 1× |',
-                   '| verbal noun · المصدر | **تَسْمِيَةً** · 1× | — |', '| command · الأمر | **سَمِّ** · 1× | — |', '| prohibition · النهي | لَا تُسَمِّ | — |'])
-    assert.ok(md.includes(r), r);
-  assert.ok(md.includes('| participle · اسم الفاعل/المفعول | ‹مُسَمٍّ› | ▸ **مُسَمًّى** · 21× |'), 'its own seat marked, both participle rows summed');
-  assert.ok(md.includes('> سَمَّى يُسَمِّي تَسْمِيَةً فَهُوَ مُسَمٍّ'), 'the chant');
+  const sarf = JSON.parse(md.split('```sarf\n')[1].split('\n```')[0]);
+  // the paradigm's own rows, in its own order, each cell its label over its form
+  assert.deepEqual(sarf.rows.map((r: any[]) => r.map((c) => c.label)), [['الماضي', 'المضارع', 'المصدر', 'فهو اسم الفاعل'],
+    ['الماضي المجهول', 'المضارع المجهول', 'المصدر', 'فهو اسم المفعول'], ['الأمر منه', 'والنهي عنه']]);
+  assert.deepEqual(sarf.rows[0][0], { label: 'الماضي', w: 'سَمَّى', kind: 'verb', n: 5 });
+  assert.deepEqual(sarf.rows[0][3], { label: 'فهو اسم الفاعل', w: 'مُسَمٍّ', kind: 'noun', n: 0 });
+  assert.deepEqual(sarf.rows[1][3], { label: 'فهو اسم المفعول', w: 'مُسَمًّى', kind: 'noun', n: 21, own: true }, 'its own cell ringed');
+  assert.deepEqual(sarf.rows[2][1], { label: 'والنهي عنه', w: 'لَا تُسَمِّ', kind: 'verb', unknown: true }, 'the prohibition is not counted');
+  assert.equal(sarf.chant, 'سَمَّى يُسَمِّي تَسْمِيَةً فَهُوَ مُسَمٍّ', 'the long ṣarf ṣaghīr inside the chart');
+  assert.deepEqual(sarf.chips, ['تَفْعِيل']);
   assert.ok(md.includes('| past · 5× | سَمَّاكُمُ | [3:36](com.kmaps.app://quran/3/36) [22:78](com.kmaps.app://quran/22/78) |'), 'each used seat: words and āyāt');
   assert.ok(!md.includes('السَّمَاءِ'), 'a plain noun of the root fills no seat');
 });
@@ -33,7 +38,8 @@ test('the verb family as a Bayyinah chart: counts where the Qurʾān uses a seat
 test('its own seat is matched with its vowels: the active past, not the passive', () => {
   const t = { id: 'PAR:كتب:I', title: 'كَتَبَ يَكْتُبُ', table: [[{ label: 'الماضي', value: 'كَتَبَ' }], [{ label: 'الماضي المجهول', value: 'كُتِبَ' }]] };
   const md = familyChartMd(t, [], 'كَتَبَ').join('\n');
-  assert.ok(md.includes('▸ كَتَبَ') && !md.includes('▸ كُتِبَ'), md);
+  const sarf = JSON.parse(md.split('```sarf\n')[1].split('\n```')[0]);
+  assert.equal(sarf.rows[0][0].own, true); assert.equal(sarf.rows[1][0].own, undefined);
 });
 
 import { formSenseMd } from '../src/reader-lexicon';
@@ -52,7 +58,7 @@ test('under a form: its head line with particles, how it takes its object, its r
   assert.ok(md.includes('| كَتَبَ فِي (متعدٍّ بحرف) | to write into a place | 3× [7:145](com.kmaps.app://quran/7/145) |'), 'a particle the Qurʾān meanings show');
   assert.ok(md.includes('- **to write down** · 5×\n  كتب: خطّ'));
   assert.ok(md.indexOf('#### With and without') < md.indexOf('| use | meaning |'), 'the table under its own heading');
-  assert.ok(md.includes('#### In Lane · لين · 2 senses') && md.includes('- **B2 · كَتَبَ عَلَيْهِ** — He decreed against him'));
+  assert.ok(md.includes('#### Its range in Lane · نطاق المعنى عند لين (Form I) · 2 senses') && md.includes('- **B2 · كَتَبَ عَلَيْهِ** — He decreed against him'));
 });
 
 test('the parts under a form follow the registry: its order, its titles, nothing it leaves out', () => {
