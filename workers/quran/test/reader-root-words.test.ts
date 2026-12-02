@@ -45,8 +45,8 @@ test('root page: six parts with headings; aṣl as a timeline once; dictionaries
     lemmas: [{ id: 'A', lemma: 'سَمَاء', count: 310 }, { id: 'B', lemma: 'اسْم', count: 39 }, { id: 'C', lemma: 'مُسَمًّى', count: 21 }] },
     [{ slug: 'jawhari_sihah', title: 'الصحاح', key: 'سمو', death: 393 }]);
   const b = doc.body;
-  assert.ok(b.includes('## :eye: The Picture · الصورة {#part-1}'));
-  assert.ok(b.includes('## :square.grid.3x3.fill: The Family · الأسرة'));
+  assert.ok(b.includes('## The Picture · الصورة {#part-1}'), 'a numbered band like the doc reader, no icon');
+  assert.ok(b.includes('## The Family · الأسرة'));
   assert.ok(b.includes('"kind":"timeline"'), 'three aṣl books → a timeline');
   assert.ok(b.includes('Its words in the Qurʾān · 3'), 'three Qurʾān words → one table');
   assert.equal(b.split('سما ارتفع').length - 1, 1, 'the aṣl line once (in the timeline) — no quote repeating it, no picture line repeating it');

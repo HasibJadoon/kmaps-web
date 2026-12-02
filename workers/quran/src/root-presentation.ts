@@ -66,7 +66,8 @@ export function fits(g: Any | null | undefined): boolean {
 /// One node as reader markdown: its sub-heading, picture, line, graphic, table, quotes, āyah card, tiles and doors.
 export function nodeMd(n: RootNode): string[] {
   const out: string[] = [];
-  if (n.title) out.push(`### ${n.icon ? `:${n.icon}: ` : ''}${strip(n.title)}`);
+  // a plain sub-heading with its line under it, as a document's — no icon circle
+  if (n.title) out.push(`### ${strip(n.title)}`);
   // audio is not drawn in the body: the page's voice plays from the header icon (owner, 2026-12-02)
   if (n.image?.url) out.push(`::image[${strip(n.image.alt ?? '')}](${n.image.url})`);
   if (n.text) out.push(n.text.trim());
@@ -332,11 +333,12 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
     if (!ns.length) continue;
     k += 1;
     const h = { ...PARTS[part], ...(pres?.parts?.[part] ?? {}) };
-    md.push(`## :${h.icon}: ${h.en} · ${h.ar} {#part-${k}}`, `*${h.sub}*`);
+    // like the doc reader (owner, 2026-12-02: "same as doc view reader"): a numbered band (01, 02 …) in its tone, no icon
+    md.push(`## ${h.en} · ${h.ar} {#part-${k}}`, `*${h.sub}*`);
     if (!authored && !ns.some((n) => n.image) && free.length) { const p = free.shift()!; md.push(`::image[${p.alt}](${p.url})`); }
     for (const n of ns) {
       if (n.kind === 'expressions' && !n.table && !n.graphic) {
-        if (n.title) md.push(`### ${n.icon ? `:${n.icon}: ` : ''}${strip(n.title)}`);
+        if (n.title) md.push(`### ${strip(n.title)}`);
         if (n.text) md.push(n.text.trim());
         const block = exprHere ? expressionsMd() : null;
         if (block) md.push(block);
