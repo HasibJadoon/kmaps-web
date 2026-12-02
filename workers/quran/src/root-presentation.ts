@@ -567,7 +567,9 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   for (const d of dicts) md.push(...nodeMd({ ...d, part: 'top' }));
   // every fact once (owner, 2026-12-02: "remove all duplication — just coherent, unique information"): the root's own
   // line is the meaning line above, so no lede says it again; then each later row that repeats a phrase is dropped
-  const kept = uniqueNodes(nodes.filter((n) => !n.meaningTiles?.length && !(general.general.length && (n.kind === 'lede' || n.kind === 'layer:10-DNA'))), page, general);
+  // no "Remember it" part on any root (owner, 2026-12-02: "not useful for the end user" — its picture and summary
+  // only said the page again), whatever layer still fills it
+  const kept = uniqueNodes(nodes.filter((n) => n.part !== 'VI' && !n.meaningTiles?.length && !(general.general.length && (n.kind === 'lede' || n.kind === 'layer:10-DNA'))), page, general);
   nodes.length = 0; nodes.push(...kept);
   const said = saidUses(page);
   const top = nodes.filter((n) => n.part === 'top');
@@ -601,7 +603,7 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
 /// is left out — the parts in a row are the whole). Null when the presentation has no voiced part.
 export function presentationVoice(pres: RootPresentation | null): { status: string; sections: Array<{ title: string; url: string; seconds: number; anchor?: string }>; seconds: number } | null {
   const order: PartKey[] = ['top', 'I', 'II', 'III', 'IV', 'V', 'VI'];
-  const clips = (pres?.nodes ?? []).filter((n) => n.kind === 'narration' && n.audio?.url)
+  const clips = (pres?.nodes ?? []).filter((n) => n.kind === 'narration' && n.audio?.url && n.part !== 'VI')
     .sort((a, b) => order.indexOf(a.part) - order.indexOf(b.part))
     // each clip names the band it reads (its part's anchor): the reader puts a small play icon on that band
     .map((n) => ({ title: strip(n.audio!.label ?? '') || 'Listen', url: n.audio!.url, seconds: 0,
