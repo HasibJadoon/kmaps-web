@@ -273,15 +273,19 @@ export function presentedNodes(page: Any): RootNode[] {
         // each reading ONCE, as a small brick wall (owner, 2026-12-02: "design the infographic — all like bricks; only
         // the unique ones"): the reading is the foundation, its books the bricks laid on it in time order — each brick
         // its author, the book and the year, the agreed one starred; its books' own words open from the wall's button
-        // each reading ONCE, as a bar (owner, 2026-12-02: book names in bricks were "not useful for the end user"): the
-        // reading as the title, its Arabic, the clearest book's own words as the line (the agreed book, else the oldest),
-        // how many books give it on the tab; every book and its words stay behind the one button
-        const items = groups.map((g) => {
-          const best = g.rows.find((r) => r === p) ?? g.rows[0];
-          return { icon: (!!p && g.rows.includes(p)) ? 'star.fill' : 'book.closed.fill', en: g.en, ar: g.ar ?? undefined,
-            label: `${strip(best.en)} — ${who(best)}، ${strip(best.source?.book ?? '')}`, ref: `${g.rows.length} ${g.rows.length === 1 ? 'book' : 'books'}` };
-        });
-        out.push({ ...base, title: null, graphic: { kind: 'bars', items, details, detail_label: L.detailLabel ?? 'Each book’s own words' } });
+        // ONE picture, read at a glance (owner, 2026-12-02: "useful for the user — one compact picture; the books are
+        // footnotes and links"): where the meaning starts and where it goes — the readings in the order the books first
+        // give them (oldest first), one plain line saying who gives which; each book's words are the footnotes behind
+        // the button, and the books themselves are the dictionary links at the top
+        const byFirst = [...groups].sort((a, b) => Math.min(...a.rows.map((r) => r.count ?? 9999)) - Math.min(...b.rows.map((r) => r.count ?? 9999)));
+        const oldest = (g: typeof groups[number]) => [...g.rows].sort((a, b) => (a.count ?? 9999) - (b.count ?? 9999))[0];
+        const say = (g: typeof groups[number], i: number) => {
+          const o = oldest(g);
+          return `${i === 0 ? 'First' : 'Then'}: ${g.en} — ${g.rows.length} ${g.rows.length === 1 ? 'book' : 'books'}, from ${who(o)}${o.count ? ` (${o.count}هـ)` : ''}`;
+        };
+        const item = { icon: 'lightbulb.fill', en: byFirst.map((g) => g.en).join(' → '), ar: byFirst.map((g) => g.ar).filter(Boolean).join(' ← ') || undefined,
+          label: byFirst.map(say).join('. ') + '.', ref: `${rows.length} books` };
+        out.push({ ...base, title: null, graphic: { kind: 'bars', items: [item], details, detail_label: L.detailLabel ?? 'Footnotes: each book’s words' } });
         break;
       }
       case 'timeline': {

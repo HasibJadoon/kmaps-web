@@ -170,7 +170,8 @@ test('where the meaning starts: each reading once — books grouped as the sides
   assert.equal(ns.length, 1, 'one graphic under the one heading');
   const g = ns[0].graphic;
   assert.equal(g.kind, 'bars');
-  assert.deepEqual(g.items.map((x: any) => [x.en, x.ref, x.icon]), [['joining one thing to another', '2 books', 'star.fill'], ['writing', '2 books', 'book.closed.fill']], 'a bar per reading, the agreed one first, its book count on the tab');
-  assert.ok(g.items[0].label.startsWith('joining one thing to another — ابن دريد'), 'the agreed book’s own words as the line');
+  assert.equal(g.items.length, 1, 'one picture');
+  assert.equal(g.items[0].en, 'joining one thing to another → writing', 'the readings in the order the books first give them');
+  assert.ok(g.items[0].label.startsWith('First: joining one thing to another — 2 books, from الخليل (170هـ)'), 'who gives which, in one line');
   assert.equal(g.details.length, 4, 'one button opens every book’s words');
 });
