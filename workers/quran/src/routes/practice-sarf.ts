@@ -1069,6 +1069,20 @@ async function lexiconLemmaRaw(env: QuranEnv, gid: string, refresh: boolean) {
                               rootOfGid: new Map(root ? [[id, root]] : []) }, refresh);
   const K = await kitOf(env, D);
   const lemma = D.lemmaTextOf(id) ?? rows[0].lemma ?? '';
+  // the word's own presentation data, straight from the layers (owner, 2026-12-02 audit): its wazn and class (AL 200-LEM,
+  // GT names), its meanings in the Qurʾān with counts and āyāt and its English gloss (QR display row)
+  const alc = createAlClient(env);
+  const [present, disp] = await Promise.all([
+    alc && root ? alc.rootPresent(root).then((r) => r.data.layers ?? []).catch(() => [] as PresentLayer[]) : Promise.resolve([] as PresentLayer[]),
+    query<{ gloss_en: string | null; quran_meanings_json: string | null; sense_arc_en: string | null }>(env.DB_QR,
+      `SELECT gloss_en, quran_meanings_json, sense_arc_en FROM qr_morph_display_lemma WHERE gid_lemma = ? LIMIT 1`, [id])
+      .catch(softFail([] as { gloss_en: string | null; quran_meanings_json: string | null; sense_arc_en: string | null }[])),
+  ]);
+  const w = (present.find((l) => l.code === '200-LEM')?.rows ?? []).find((r) => String(r.extra?.lemmaId ?? '') === bare) ?? null;
+  const wazn = w ? { pattern: w.label ?? null, clsAr: w.note ?? null, cls: w.en ?? null, baseVerb: (w.extra?.baseVerb as string) ?? null,
+                     transitivity: (w.extra?.transitivity as string) ?? null, quote: (w.extra?.quote as string) ?? null,
+                     source: w.source ? { slug: w.source.slug, book: w.source.book, root: root ?? '' } : null } : null;
+  const meanings = parseJson<Array<{ ar?: string; en?: string; n?: number; ayat?: string[] }>>(disp[0]?.quran_meanings_json ?? null, []).filter((x) => x.en);
   const own = D.verbs.filter((v) => v.lemma_id === bare);
   const arc = D.arcOf(id, null);
   // what QAC says the lemma's words are (a participle, a verbal noun …), for a lemma AL gives no form facts for
@@ -1084,6 +1098,7 @@ async function lexiconLemmaRaw(env: QuranEnv, gid: string, refresh: boolean) {
   return {
     sections: sectionsOf(K), lex: K.lex,
     id, lemma, root, letters: root ? root : null, count: rows.reduce((t, r) => t + r.n, 0),
+    gloss: disp[0]?.gloss_en ?? null, wazn, meanings,
     arc, arcSteps: (arc ?? '').split('→').map((x) => x.trim()).filter(Boolean),
     form: D.formOf(id)?.form ?? null, pattern: D.formOf(id)?.pattern ?? null, lemmaProps: D.lemmaPropsOf(id),
     plurals: D.pluralsOfGid(id).map((p) => ({ ar: p.ar, quote: K.cite(p.cite) })),

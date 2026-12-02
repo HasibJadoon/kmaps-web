@@ -38,7 +38,7 @@ export const PARTS: Record<Exclude<PartKey, 'top'>, { en: string; ar: string; su
   I: { en: 'The Picture', ar: 'الصورة', sub: 'What the three letters mean, in every book', icon: 'eye' },
   II: { en: 'How It Grew', ar: 'نموّ المعنى', sub: 'From the first picture to every sense', icon: 'stairs' },
   III: { en: 'The Family', ar: 'الأسرة', sub: 'Every form and word, by real usage', icon: 'square.grid.3x3.fill' },
-  IV: { en: 'In the Qurʾān', ar: 'في القرآن', sub: 'Where it stands, and what the mufassirūn say', icon: 'book.fill' },
+  IV: { en: 'In the Qurʾān', ar: 'في القرآن', sub: 'Where it stands, and what the commentators say', icon: 'book.fill' },
   V: { en: 'Around It', ar: 'ما حوله', sub: 'Its neighbours, its opposite, its debates', icon: 'circle.grid.cross' },
   VI: { en: 'Seen Whole', ar: 'الصورة كاملة', sub: 'The root in one view', icon: 'sparkles' },
 };
@@ -155,16 +155,19 @@ function familyNodes(page: Any): RootNode[] {
 function wordsNodes(page: Any): RootNode[] {
   const ls: Any[] = page.lemmas ?? [];
   if (!ls.length) return [];
-  const top = [...ls].filter((l) => (l.count ?? 0) > 0).sort((a, b) => b.count - a.count).slice(0, 8);
-  const hub = { kind: 'hub', termAr: strip(page.root), term: `${page.count ?? ''}× in the Qurʾān`,
-                items: top.map((l) => ({ icon: 'character.book.closed', ar: strip(l.lemma), en: `${l.count}×` })) };
+  const link = (l: Any) => `com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)}`;
   const inQ = ls.filter((l) => (l.count ?? 0) > 0);
-  const table = inQ.length ? { head: ['word', 'pattern', 'class', 'in the Qurʾān'],
-    rows: inQ.slice(0, 8).map((l) => [`[${strip(l.lemma)}](com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)})`,
-                                      strip(l.wazn ?? l.pattern) || '—', strip(l.cls ?? l.form) || '—', `${l.count}×`]) } : null;
-  return [{ kind: 'words', part: 'III', title: `All its words · ${ls.length}`, icon: 'character.book.closed', graphic: fits(hub) ? hub : null, table,
-            tiles: ls.map((l) => ({ label: strip(l.lemma), sub: [l.count ? `${l.count}×` : null, strip(l.form) || null].filter(Boolean).join(' · ') || null,
-                                    url: `com.kmaps.app://reader/qr/reader/lemma/${encodeURIComponent(l.id)}` })) }];
+  const bare = (x: string) => strip(x).replace(/[\u064B-\u0652\u0670\u0640ٰ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي');
+  const seen = new Set(inQ.map((l) => bare(l.lemma)));
+  const others = ls.filter((l) => !(l.count > 0)).filter((l) => { const k = bare(l.lemma); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+  const out: RootNode[] = [];
+  // the Qurʾān's words once: word · pattern · class (its GT name in Arabic) · how often (owner: no word shown three times)
+  if (inQ.length) out.push({ kind: 'words', part: 'III', title: `Its words in the Qurʾān · ${inQ.length}`, icon: 'character.book.closed',
+    table: { head: ['word', 'pattern', 'class', 'times'], rows: inQ.map((l) => [`[${strip(l.lemma)}](${link(l)})`, strip(l.wazn ?? l.pattern) || '—',
+                                                                           strip(l.clsAr ?? l.cls ?? l.form) || '—', `${l.count}×`]) } });
+  if (others.length) out.push({ kind: 'words-more', part: 'III', title: `More words in the dictionaries · ${others.length}`, icon: 'books.vertical',
+    tiles: others.map((l) => ({ label: strip(l.lemma), sub: strip(l.form) || null, url: link(l) })) });
+  return out;
 }
 
 function aroundNodes(page: Any): RootNode[] {
@@ -213,7 +216,7 @@ export function presentedNodes(page: Any): RootNode[] {
     switch (L.shape) {
       case 'lede': out.push({ ...base, title: null, text: [t(rows[0]?.en, 200) && `**${t(rows[0]?.en, 200)}**`, t(rows[0]?.ar, 160)].filter(Boolean).join('\n\n') }); break;
       case 'timeline': {
-        const g = { kind: 'timeline', items: rows.slice(0, 5).map((r, i) => ({ label: [t(r.label, 18), r.count ? `d. ${r.count}` : ''].filter(Boolean).join(' · ') || String(i + 1),
+        const g = { kind: 'timeline', items: rows.slice(0, 5).map((r, i) => ({ label: [t(r.label, 18), r.count ? `ت ${r.count}هـ` : ''].filter(Boolean).join(' · ') || String(i + 1),
           icon: r.note === 'primary' ? 'star.fill' : 'book.closed', en: t(r.en, 56), ...(r.note === 'primary' ? { focus: true } : {}) })) };
         const p = rows.find((r) => r.note === 'primary') ?? rows[0];
         // the timeline already shows the primary line: its quote stands alone only when the timeline cannot be drawn
@@ -293,7 +296,7 @@ function filled(n: RootNode, page: Any, books: Book[]): RootNode[] {
   if (!empty) return [n];
   const keep = (xs: RootNode[]) => xs.map((x, i) => (i === 0 ? { ...x, part: n.part, title: n.title ?? x.title, text: n.text ?? x.text, image: n.image ?? x.image, audio: n.audio ?? x.audio } : { ...x, part: n.part }));
   switch (n.kind) {
-    case 'asl': return keep(aslNodes(page));
+    case 'asl': { const pn = presentedNodes(page).filter((x) => x.kind === 'layer:12-ASL'); return keep(pn.length ? pn : aslNodes(page)); }
     case 'dictionaries': { const d = dictionariesNode(books); return d ? keep([d]) : []; }
     case 'growth': return keep(growthNodes(page));
     case 'words': return keep(wordsNodes(page));

@@ -4,16 +4,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rootReaderDoc } from '../src/reader-lexicon';
 
-test("a root's words are word-only tiles that open each word's page", () => {
+test("a root's Qurʾān words are one table row each, each word a link to its page", () => {
   const doc = rootReaderDoc({ root: 'جدل', lemmas: [
     { id: 'L1', lemma: 'جِدَال', form: 'اِسْم', count: 2 },
     { id: 'L2', lemma: '‏جَدَل', form: 'اِسْم', count: 2 },
   ] }, []);
-  const tiles = doc.body.split('\n').filter((l) => l.startsWith('::word['));
-  assert.deepEqual(tiles, [
-    '::word[جِدَال | 2× · اِسْم](com.kmaps.app://reader/qr/reader/lemma/L1)',
-    '::word[جَدَل | 2× · اِسْم](com.kmaps.app://reader/qr/reader/lemma/L2)',
-  ]);
+  assert.ok(doc.body.includes('| [جِدَال](com.kmaps.app://reader/qr/reader/lemma/L1) | — | اِسْم | 2× |'));
+  assert.ok(doc.body.includes('| [جَدَل](com.kmaps.app://reader/qr/reader/lemma/L2) | — | اِسْم | 2× |'));
   assert.ok(!doc.body.includes('expressions'), 'no expressions section when the root has none');
 });
 
@@ -51,7 +48,7 @@ test('root page: six parts with headings; aṣl as a timeline once; dictionaries
   assert.ok(b.includes('## :eye: The Picture · الصورة {#part-1}'));
   assert.ok(b.includes('## :square.grid.3x3.fill: The Family · الأسرة'));
   assert.ok(b.includes('"kind":"timeline"'), 'three aṣl books → a timeline');
-  assert.ok(b.includes('"kind":"hub"'), 'three words with counts → a hub');
+  assert.ok(b.includes('Its words in the Qurʾān · 3'), 'three Qurʾān words → one table');
   assert.equal(b.split('سما ارتفع').length - 1, 1, 'the aṣl line once (in the timeline) — no quote repeating it, no picture line repeating it');
   assert.ok(b.includes('::word[الصحاح | ت 393هـ]'));
   const thin = rootReaderDoc({ root: 'ابو', lemmas: [{ id: 'A', lemma: 'أَب', count: 1 }] }, []);
@@ -101,4 +98,27 @@ test('root page: AL layers drawn by their registry part and shape; word wazn and
   assert.ok(b.includes('| فَعِيل | intensive | 163× |'), 'each word with its wazn and class');
   assert.ok(b.includes('- a learned person — 11× · [7:109](com.kmaps.app://quran/7/109) · [12:55]'), 'a meaning with its count and āyāt');
   assert.ok(b.indexOf('Its meanings in the Qurʾān') > b.indexOf('In the Qurʾān · في القرآن'), 'meanings in part IV');
+});
+
+test('word page: what it is (pattern, class), its meanings with counts and āyāt, senses — never an empty bullet; root as a tile', () => {
+  const { lemmaReaderDoc } = require('../src/reader-lexicon');
+  const doc = lemmaReaderDoc({ id: 'AL:1', lemma: 'سَمَاء', root: 'سمو', count: 310, gloss: 'sky, heaven',
+    wazn: { pattern: 'فَعَال', clsAr: 'اسم جامد' }, arcSteps: ['loftiness', 'sky'],
+    meanings: [{ en: 'the heavens', n: 189, ayat: ['2:29', '2:33'] }, { en: 'the sky above you', n: 121, ayat: ['2:19'] }],
+    ranges: [{ senses: [] }] });
+  const b = doc.body;
+  assert.ok(b.includes('| pattern | فَعَال |') && b.includes('| class | اسم جامد |'));
+  assert.ok(b.includes('- **the heavens** — 189×') && b.includes('[2:29](com.kmaps.app://quran/2/29)'));
+  assert.ok(!b.includes('****'), 'no empty bullet');
+  assert.ok(b.includes('::word[سمو | the root](com.kmaps.app://reader/qr/reader/root/'));
+  assert.deepEqual(doc.facts, ['فَعَال', 'اسم جامد', 'root سمو']);
+});
+
+test('root page: the Qurʾān words once (a table), other dictionary words as tiles without repeats', () => {
+  const lemmas = [{ id: 'A', lemma: 'سَمَآء', count: 310, wazn: 'فَعَال', clsAr: 'جامد' }, { id: 'B', lemma: 'اسْم', count: 39 }, { id: 'C', lemma: 'سَمَّى', count: 8 },
+                  { id: 'D', lemma: 'سما', count: 0 }, { id: 'E', lemma: 'سَمَا', count: 0 }, { id: 'F', lemma: 'سماء', count: 0 }];
+  const b = rootReaderDoc({ root: 'سمو', count: 357, lemmas }, []).body;
+  assert.equal(b.split('سَمَآء').length - 1, 1, 'a Qurʾān word once');
+  assert.ok(!b.includes('"kind":"hub"'), 'no hub repeating the table');
+  assert.equal(b.split('::word[سما').length - 1, 1, 'سما / سَمَا collapse to one tile; سماء (in the table) is not a tile');
 });

@@ -99,31 +99,59 @@ export function rootReaderDoc(page: Any, dictionaries: Array<{ slug: string; tit
 /// prepositions, its ranges across the Qurʾān, how it is used, near words, opposites, and a door to its root.
 export function lemmaReaderDoc(page: Any): ReaderDocument {
   const md: string[] = [];
+  const t = (x: unknown) => strip(x);
+  // clean and in order (owner, 2026-12-02 audit): what the word is → how its meaning moves → its meanings in the Qurʾān
+  // (each with how often and where) → its senses in the books → plurals, tables, prepositions, uses, near, opposite
+  if (page.gloss) md.push(`**${t(page.gloss)}**`);
   const o = page.origin;
-  if (o) md.push([o.verb && `**${strip(o.verb)}**`, strip(o.meaning ?? ''), o.family && strip(o.family), o.derivation && strip(o.derivation)].filter(Boolean).join(' — '));
-  if (page.arcSteps?.length) {
+  const wz = page.wazn;
+  if (wz || o) {
+    md.push('## :textformat.abc: What the word is · الصيغة {#what}');
+    const rows: string[][] = [];
+    if (wz?.pattern) rows.push(['pattern', t(wz.pattern)]);
+    if (wz?.clsAr || wz?.cls) rows.push(['class', t(wz.clsAr ?? wz.cls)]);
+    if (wz?.baseVerb || o?.verb) rows.push(['from the verb', t(wz?.baseVerb ?? o?.verb)]);
+    if (wz?.transitivity) rows.push(['the verb', t(wz.transitivity)]);
+    if (o?.family) rows.push(['family', t(o.family)]);
+    if (rows.length) md.push(['| | |', '|---|---|', ...rows.map((r) => `| ${r[0]} | ${r[1]} |`)].join('\n'));
+    if (wz?.quote) md.push(`> ${t(wz.quote)}${wz.source ? `\n> **${cites([wz.source as Src])}**` : ''}`);
+    if (o?.meaning) md.push(t(o.meaning));
+  }
+  const steps: string[] = (page.arcSteps ?? []).map((s: Any) => t(typeof s === 'string' ? s : s.en ?? s.label ?? '')).filter(Boolean);
+  if (steps.length) {
     md.push('## :arrow.right.circle: How the meaning moves · المسار {#arc}');
-    page.arcSteps.forEach((s: Any, i: number) => md.push(`${i + 1}. ${strip(typeof s === 'string' ? s : s.en ?? s.label ?? '')}`));
+    if (steps.length >= 3 && steps.length <= 5) md.push('```graphic\n' + JSON.stringify({ kind: 'chevrons', items: steps.map((s, i) => ({
+      icon: i === steps.length - 1 ? 'flag.checkered' : 'arrow.right.circle', en: s.length > 44 ? `${s.slice(0, 43)}…` : s })) }) + '\n```');
+    else md.push(steps.join(' → '));
+  }
+  const ms: Any[] = page.meanings ?? [];
+  if (ms.length) {
+    md.push('## :scope: Its meanings in the Qurʾān · المعاني {#ranges}');
+    for (const m of ms) {
+      const ay = (m.ayat ?? []).slice(0, 4).map((r: string) => `[${r}](com.kmaps.app://quran/${r.replace(':', '/')})`).join(' · ');
+      md.push(`- **${t(m.en)}**${m.n ? ` — ${m.n}×` : ''}${m.ar ? ` · ${t(m.ar)}` : ''}${ay ? `\n  ${ay}` : ''}`);
+    }
+  }
+  const senses: Any[] = (page.ranges ?? []).flatMap((r: Any) => r.senses ?? []);
+  if (senses.length) {
+    md.push('## :books.vertical: In the books · في المعاجم {#senses}');
+    for (const s of senses) md.push(`- **${t(s.en)}**${s.ar ? ` — ${t(s.ar)}` : ''}${(s.quotes ?? []).length ? `\n  ${(s.quotes as unknown[]).map(t).filter(Boolean).slice(0, 2).join(' · ')}` : ''}`);
   }
   const plurals = [...(page.plurals ?? []), ...(page.otherPlurals ?? [])];
   if (plurals.length) {
     md.push('## :square.stack.3d.up: Plurals · الجموع {#plurals}');
-    for (const p of plurals) md.push(`- **${strip(p.ar ?? p.plural ?? p.form ?? '')}**${p.pattern ? ` (${strip(p.pattern)})` : ''}${p.count != null ? ` — ${p.count}×` : ''}${p.note ? ` — ${strip(p.note)}` : ''}`);
+    for (const p of plurals) md.push(`- **${t(p.ar ?? p.plural ?? p.form ?? '')}**${p.pattern ? ` (${t(p.pattern)})` : ''}${p.count != null ? ` — ${p.count}×` : ''}${p.note ? ` — ${t(p.note)}` : ''}`);
   }
   if (page.tables?.length) md.push('## :tablecells: The verb tables · الصرف الصغير {#tables}', ...page.tables.flatMap(tableMd));
   if (page.preps?.length) md.push('## :arrow.triangle.branch: Prepositions · حروف الجر {#preps}', ...prepsMd(page.preps));
-  if (page.ranges?.length) {
-    md.push('## :scope: Its meanings in the Qurʾān · المعاني {#ranges}');
-    for (const r of page.ranges) md.push(withCites(`- **${strip(r.en ?? r.meaning ?? '')}**${r.ar ? ` — ${strip(r.ar)}` : ''}${r.count != null ? ` · ${r.count}×` : ''}${r.quote ? ` ${strip(r.quote)}` : ''}`, r.sources));
-  }
   if (page.constructions?.length) md.push('## :text.word.spacing: How it is used · التراكيب {#uses}', ...constructionsMd(page.constructions));
   for (const n of page.near ?? []) {
-    md.push(`## :circle.grid.cross: Near in meaning · ${strip(n.titleAr ?? n.title)} {#near}`);
-    if (n.contrast) md.push(withCites(strip(n.contrast), n.sources));
+    md.push(`## :circle.grid.cross: Near in meaning · ${t(n.titleAr ?? n.title)} {#near}`);
+    if (n.contrast) md.push(withCites(t(n.contrast), n.sources));
   }
   if (page.opposites?.length) md.push('## :arrow.left.arrow.right: Opposites · الأضداد {#opposites}', ...opposites(page.opposites));
   const root = strip(page.root);
-  if (root) md.push(`::door[${root} | The root, in every dictionary](com.kmaps.app://reader/qr/reader/root/${encodeURIComponent(root)})`);
+  if (root) md.push(`::word[${root} | the root](com.kmaps.app://reader/qr/reader/root/${encodeURIComponent(root)})`);
 
   return {
     docId: `QR:LEMMA:${page.id}`,
@@ -131,7 +159,7 @@ export function lemmaReaderDoc(page: Any): ReaderDocument {
     kicker: 'Word',
     kickerAr: 'اللفظة',
     badge: page.count != null ? `${page.count}× in the Qurʾān` : null,
-    facts: [page.form, page.pattern, root ? `root ${root}` : null].filter(Boolean).map(strip),
+    facts: [page.wazn?.pattern ?? page.pattern, page.wazn?.clsAr ?? page.form, root ? `root ${root}` : null].filter(Boolean).map(strip),
     body: md.join('\n\n') || 'This word has no page yet.',
     marks: { ref: `QRLEMMA:${page.id}`, domain: 'lexicon' },
   };
