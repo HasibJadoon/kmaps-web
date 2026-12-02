@@ -166,12 +166,12 @@ test('where the meaning starts: each reading once — books grouped as the sides
     row('الجوهري', 393, 'writing; the book', 'writing'), row('ابن دريد', 321, 'joining one thing to another', 'joining one thing to another', true),
     row('ابن منظور', 711, 'to write a thing', 'writing'), row('الخليل', 170, 'stitching', 'joining one thing to another')] }] };
   const ns = presentedNodes(page);
-  assert.equal(ns.length, 2, 'one row per reading');
-  assert.equal(ns[0].title, 'joining one thing to another — 2 books', 'the agreed reading first');
-  assert.equal(ns[0].graphic.kind, 'badges');
-  assert.deepEqual(ns[0].graphic.items.map((i: any) => i.slab), ['الخليل', '★ ابن دريد'], 'its authors on slabs, oldest first, the agreed one starred');
+  assert.equal(ns.length, 2, 'one wall per reading');
+  assert.equal(ns[0].graphic.kind, 'bricks');
+  assert.equal(ns[0].graphic.term, 'joining one thing to another', 'the agreed reading first, as the foundation');
+  assert.deepEqual(ns[0].graphic.items.map((i: any) => [i.slab, i.icon]), [['الخليل', 'book.closed'], ['ابن دريد', 'star.fill']], 'its books as bricks, oldest first, the agreed one starred');
   assert.deepEqual(ns[1].graphic.items.map((i: any) => i.slab), ['الجوهري', 'ابن منظور']);
-  assert.equal(ns[1].graphic.details.length, 2, 'each row opens its own books’ words');
+  assert.equal(ns[1].graphic.details.length, 2, 'each wall opens its own books’ words');
   const many = presentedNodes({ root: 'كتب', present: [{ ...page.present[0], rows: Array.from({ length: 8 }, (_, i) => row(`ك${i}`, 100 + i, 'w', 'writing')) }] });
-  assert.deepEqual(many.map((x: any) => [x.graphic.kind, x.graphic.items.length]), [['chevrons', 4], ['chevrons', 4]], 'eight books run on as two rows of arrows');
+  assert.deepEqual(many.map((x: any) => [x.graphic.kind, x.graphic.items.length]), [['bricks', 8]], 'eight books, one wall');
 });

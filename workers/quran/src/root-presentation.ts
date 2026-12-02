@@ -270,25 +270,15 @@ export function presentedNodes(page: Any): RootNode[] {
             lines: [{ ar: strip(r.ar) || null, en: strip(r.en) || null }, ...((r.examples ?? []) as string[]).slice(0, 2).map((x) => ({ ar: strip(x), en: null }))].filter((l) => l.ar || l.en),
             more: url ? { label: 'Open the book', url } : null };
         });
-        // each reading its own row of arrows (owner, 2026-12-02: "not a table — like → →, infographics each row"): its
-        // books in time order as chevrons, the reading as the row's heading; more than five books run on in balanced
-        // rows (the chevron graphic holds five); every book's own words open from the row's button
+        // each reading ONCE, as a small brick wall (owner, 2026-12-02: "design the infographic — all like bricks; only
+        // the unique ones"): the reading is the foundation, its books the bricks laid on it in time order — each brick
+        // its author, the book and the year, the agreed one starred; its books' own words open from the wall's button
         groups.forEach((g, gi) => {
-          const chunks = Math.ceil(g.rows.length / 5), per = Math.ceil(g.rows.length / chunks);
+          const items = g.rows.map((r) => ({ icon: r === p ? 'star.fill' : 'book.closed', slab: who(r),
+            ar: strip(r.source?.book ?? '') || who(r), en: r.count ? `${r.count}هـ` : '' }));
           const mine = details.filter((d) => g.rows.some((r) => who(r) === d.title));
-          for (let c = 0; c < chunks; c++) {
-            const part = g.rows.slice(c * per, (c + 1) * per);
-            const items = part.map((r, i) => ({ icon: r === p ? 'star.fill' : (c === chunks - 1 && i === part.length - 1 ? 'flag.checkered' : 'arrow.right.circle'),
-              // the author on a slab over the arrow; the book and its year inside it (owner: "slab for the author name")
-              slab: r === p ? `★ ${who(r)}` : who(r), ar: strip(r.source?.book ?? '') || who(r), en: r.count ? `${r.count}هـ` : '' }));
-            // three or more books: arrows; two: a pair of badges; one: the book on a line of its own
-            const graphic: Any | null = items.length >= 3 ? { kind: 'chevrons', items } : items.length === 2 ? { kind: 'badges', items } : null;
-            if (graphic && c === chunks - 1) { graphic.details = mine; graphic.detail_label = L.detailLabel ?? 'Each book’s own words'; }
-            out.push({ ...base, kind: gi === 0 && c === 0 ? base.kind : `${base.kind}:${gi}:${c}`,
-              // English first, the Arabic last (Arabic between English words reorders the line)
-              title: c === 0 ? [`${g.en} — ${g.rows.length} ${g.rows.length === 1 ? 'book' : 'books'}`, g.ar].filter(Boolean).join(' · ') : null,
-              graphic, text: graphic ? null : `**${items[0].ar}${items[0].en ? ` · ${items[0].en}` : ''}** — ${strip(part[0].en)}` });
-          }
+          out.push({ ...base, kind: gi === 0 ? base.kind : `${base.kind}:${gi}`, title: null,
+            graphic: { kind: 'bricks', term: g.en, termAr: g.ar ?? '', items, details: mine, detail_label: L.detailLabel ?? 'Each book’s own words' } });
         });
         break;
       }
