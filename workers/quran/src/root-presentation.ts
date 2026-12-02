@@ -67,7 +67,7 @@ export function fits(g: Any | null | undefined): boolean {
 export function nodeMd(n: RootNode): string[] {
   const out: string[] = [];
   if (n.title) out.push(`### ${n.icon ? `:${n.icon}: ` : ''}${strip(n.title)}`);
-  if (n.audio?.url) out.push(`::audio[${strip(n.audio.label ?? '') || 'Listen'}](${n.audio.url})`);
+  // audio is not drawn in the body: the page's voice plays from the header icon (owner, 2026-12-02)
   if (n.image?.url) out.push(`::image[${strip(n.image.alt ?? '')}](${n.image.url})`);
   if (n.text) out.push(n.text.trim());
   if (n.ayah?.ref && n.ayah.ar) out.push(`> ﴿${strip(n.ayah.ar)}﴾\n> ${strip(n.ayah.en ?? '')} [(${n.ayah.ref})](${quranUrl(n.ayah.ref)})`);
@@ -347,4 +347,14 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   }
   if (links.length) md.push(...nodeMd({ kind: 'links', part: 'VI', title: 'More on this root', icon: 'square.grid.2x2', tiles: links }));
   return md.join('\n\n');
+}
+
+/// The page read aloud, for the reader's header play icon: each part's narration clip in page order (the whole-root clip
+/// is left out — the parts in a row are the whole). Null when the presentation has no voiced part.
+export function presentationVoice(pres: RootPresentation | null): { status: string; sections: Array<{ title: string; url: string; seconds: number }>; seconds: number } | null {
+  const order: PartKey[] = ['top', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+  const clips = (pres?.nodes ?? []).filter((n) => n.kind === 'narration' && n.audio?.url)
+    .sort((a, b) => order.indexOf(a.part) - order.indexOf(b.part))
+    .map((n) => ({ title: strip(n.audio!.label ?? '') || 'Listen', url: n.audio!.url, seconds: 0 }));
+  return clips.length ? { status: 'done', sections: clips, seconds: 0 } : null;
 }

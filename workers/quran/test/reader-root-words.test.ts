@@ -75,7 +75,9 @@ test('root page: an authored presentation is drawn node by node, with its pictur
   assert.ok(!b.includes('::door['), 'no big cards');
   assert.ok(b.indexOf('More on this root') > b.indexOf('In the Qurʾān · في القرآن'), 'the links at the end, once');
   assert.equal(b.split('::word[Slides').length - 1, 1);
-  assert.ok(b.includes('::audio[Listen · The Picture](/api/ar/audio/roots/smw/p1.m4a)'));
+  assert.ok(!b.includes('::audio['), 'no Listen pills in the body');
+  const v = rootReaderDoc({ root: 'سمو' }, [], pres, eps).voice;
+  assert.deepEqual(v?.sections.map((x: any) => x.url), ['/api/ar/audio/roots/smw/p1.m4a'], 'the page voice plays from the header');
   assert.ok(b.includes('::word[الصحاح](com.kmaps.app://reader/al/reader/entry/jawhari_sihah/'), 'an empty dictionaries node is filled from the books');
   assert.ok(b.includes('> ﴿وَٱلسَّمَآءَ بِنَآءٗ﴾'));
   assert.ok(b.indexOf('The Picture · الصورة') < b.indexOf('In the Qurʾān · في القرآن'));

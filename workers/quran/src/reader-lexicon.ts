@@ -7,11 +7,13 @@ export interface ReaderDocument {
   docId: string; title: string; titleAr?: string | null; kicker?: string | null; kickerAr?: string | null;
   badge?: string | null; facts?: string[]; body: string; siblings?: ReaderAddress[]; siblingsLabel?: string | null;
   marks?: { ref: string; domain: string } | null; cite?: string | null;
+  /** read aloud: played from the reader's header icon */
+  voice?: { status: string; sections: Array<{ title: string; url: string; seconds: number }>; seconds: number } | null;
 }
 
 type Src = { book: string; page?: number | null; source: string; root: string; block?: string | null };
 type Any = Record<string, any>;
-import { presentationMd, type RootEpisode, type RootPresentation } from './root-presentation';
+import { presentationMd, presentationVoice, type RootEpisode, type RootPresentation } from './root-presentation';
 export type { RootEpisode, RootPresentation } from './root-presentation';
 
 const strip = (s: unknown): string =>
@@ -91,6 +93,7 @@ export function rootReaderDoc(page: Any, dictionaries: Array<{ slug: string; tit
     facts: [dictionaries.length ? `${dictionaries.length} dictionaries` : null, page.lemmas?.length ? `${page.lemmas.length} words` : null]
       .filter((x): x is string => !!x),
     body,
+    voice: presentationVoice(pres),
     marks: { ref: `QRROOT:${root}`, domain: 'lexicon' },
   };
 }
