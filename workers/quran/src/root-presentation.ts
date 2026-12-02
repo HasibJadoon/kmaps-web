@@ -280,7 +280,7 @@ export function presentedNodes(page: Any): RootNode[] {
             const part = g.rows.slice(c * per, (c + 1) * per);
             const items = part.map((r, i) => ({ icon: r === p ? 'star.fill' : (c === chunks - 1 && i === part.length - 1 ? 'flag.checkered' : 'arrow.right.circle'),
               // the author on a slab over the arrow; the book and its year inside it (owner: "slab for the author name")
-              slab: who(r), ar: strip(r.source?.book ?? '') || who(r), en: r.count ? `${r.count}هـ` : '' }));
+              slab: r === p ? `★ ${who(r)}` : who(r), ar: strip(r.source?.book ?? '') || who(r), en: r.count ? `${r.count}هـ` : '' }));
             // three or more books: arrows; two: a pair of badges; one: the book on a line of its own
             const graphic: Any | null = items.length >= 3 ? { kind: 'chevrons', items } : items.length === 2 ? { kind: 'badges', items } : null;
             if (graphic && c === chunks - 1) { graphic.details = mine; graphic.detail_label = L.detailLabel ?? 'Each book’s own words'; }
