@@ -125,6 +125,11 @@ export class AlClient {
     return callService(this.fetcher, `/al/root/present/${encodeURIComponent(root)}`);
   }
 
+  /** The root layers a lemma page draws under each verb form, in registry order (lemma_present_json). */
+  lemmaPresent(): Promise<{ ok: true; data: { layers: LemmaPresentLayer[] } }> {
+    return callService(this.fetcher, `/al/lemma/present`);
+  }
+
   /** Lane's article on a root as each form's and noun's senses — for the lemma page's range of meaning. */
   laneForms(root: string): Promise<{ ok: true; data: { root: string; sections: LaneFormSection[] } }> {
     return callService(this.fetcher, `/al/root/lane-forms/${encodeURIComponent(root)}`);
@@ -195,3 +200,4 @@ export type PresentLayer = { code: string; part: string; shape: string; title: s
   order: number | null; max?: number | null; itemIcon?: string | null; rows: PresentRow[] };
 
 export type LaneFormSection = { form: number | null; roman: string | null; head: string; senses: Array<{ label: string; ar: string | null; en: string }> };
+export type LemmaPresentLayer = { code: string; order?: number; shape: string; title_en?: string; title_ar?: string; source?: string };

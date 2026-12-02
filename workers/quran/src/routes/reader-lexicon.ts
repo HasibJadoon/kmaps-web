@@ -10,7 +10,7 @@ import { lemmaReaderDoc, rootReaderDoc, type FamilyUse, type RootEpisode, type R
 // pages read (/qr/lexicon/root, /qr/lexicon/lemma), written out as reader documents; a root page also names every
 // dictionary that files the root (the AL worker's overview, keyed as each book files it), each a door into its entry.
 /// The reader pages' shape: bump it when what they carry changes.
-const READER_V = '2026-12-02u';
+const READER_V = '2026-12-02v';
 
 export function readerLexiconRoutes(router: Router<QuranEnv>) {
   // the page's shape is part of the cache key, so a new shape is never served from an older answer
@@ -51,7 +51,13 @@ export function readerLexiconRoutes(router: Router<QuranEnv>) {
     const root = String(page.root ?? '').replace(/\s+/g, '');
     // Lane's range of meaning, for each form's chart and for a noun's own page
     const alc = createAlClient(env);
-    page.laneForms = alc && root ? await alc.laneForms(root).then((r) => r.data.sections ?? []).catch(() => []) : [];
+    const [laneForms, lemmaLayers] = await Promise.all([
+      alc && root ? alc.laneForms(root).then((r) => r.data.sections ?? []).catch(() => []) : Promise.resolve([]),
+      // the layers the registry puts under each form on a word's page (lemma_present_json)
+      alc ? alc.lemmaPresent().then((r) => r.data.layers ?? []).catch(() => []) : Promise.resolve([]),
+    ]);
+    page.laneForms = laneForms;
+    page.lemmaLayers = lemmaLayers;
     if (Array.isArray(page.tables) && page.tables.length && root) {
       const { results } = await env.DB_QR.prepare(
         `SELECT form_roman, stem_pos, gt_tense, gt_voice, gt_derivation_type, COUNT(*) AS n,

@@ -1327,7 +1327,7 @@ CREATE TABLE ar_ling_reg_sub_layer (
   display_order INTEGER NOT NULL,
   status        TEXT NOT NULL DEFAULT 'live',
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
-, tables_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tables_json)), bab_count   INTEGER NOT NULL DEFAULT 0, fill_state  TEXT NOT NULL DEFAULT 'missing', band_name_ur TEXT, na_when_json TEXT NOT NULL DEFAULT '[]', produced_by TEXT NOT NULL DEFAULT 'ingest', carrier_state TEXT NOT NULL DEFAULT 'unknown', display_icon TEXT, present_part TEXT, present_shape TEXT, present_title_en TEXT, present_title_ar TEXT, present_icon TEXT, present_order INTEGER, present_max INTEGER, present_item_icon TEXT);
+, tables_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tables_json)), bab_count   INTEGER NOT NULL DEFAULT 0, fill_state  TEXT NOT NULL DEFAULT 'missing', band_name_ur TEXT, na_when_json TEXT NOT NULL DEFAULT '[]', produced_by TEXT NOT NULL DEFAULT 'ingest', carrier_state TEXT NOT NULL DEFAULT 'unknown', display_icon TEXT, present_part TEXT, present_shape TEXT, present_title_en TEXT, present_title_ar TEXT, present_icon TEXT, present_order INTEGER, present_max INTEGER, present_item_icon TEXT, lemma_present_json TEXT);
 
 CREATE TABLE ar_ling_reg_surah (
   surah INTEGER PRIMARY KEY CHECK (surah BETWEEN 1 AND 114),

@@ -49,5 +49,17 @@ test('under a form: its head line with particles, how it takes its object, its r
   assert.ok(md.includes('| كَتَبَ عَلَى | to make binding on | عَلَى لِلاسْتِعْلَاء · متعدٍّ بحرف | 18× · ﴿كُتِبَ عَلَيۡكُمُ ٱلصِّيَامُ﴾ [2:183](com.kmaps.app://quran/2/183) |'));
   assert.ok(md.includes('| كَتَبَ فِي | to write into a place | متعدٍّ بحرف | 3× · [7:145](com.kmaps.app://quran/7/145) |'), 'a particle the Qurʾān meanings show');
   assert.ok(md.includes('- **to write down** — 5× · كتب: خطّ'));
-  assert.ok(md.includes('#### In Lane · 2 senses') && md.includes('- **B2 · كَتَبَ عَلَيْهِ** — He decreed against him'));
+  assert.ok(md.includes('#### In Lane · لين · 2 senses') && md.includes('- **B2 · كَتَبَ عَلَيْهِ** — He decreed against him'));
+});
+
+test('the parts under a form follow the registry: its order, its titles, nothing it leaves out', () => {
+  const t = { id: 'SV:كتب:I', meaning: 'to write', chips: ['متعدٍّ بنفسه'], table: [[{ label: 'الماضي', value: 'كَتَبَ' }]], preps: [] };
+  const meanings = [{ ar: 'كتب: خطّ', en: 'to write down', n: 5, ayat: ['2:79'] }];
+  const lane = { senses: [{ label: 'A', ar: 'كَتَبَهُ', en: 'He wrote it' }] };
+  const md = formSenseMd(t, meanings, [], lane, 'كتب', [
+    { code: '010-SRC', shape: 'lane', title_en: 'Lane says', title_ar: 'لين' },
+    { code: '14-SENSE', shape: 'range', title_en: 'Range', title_ar: 'المدى' },
+  ]).join('\n');
+  assert.ok(md.indexOf('#### Lane says · لين · 1 senses') < md.indexOf('#### Range · المدى (كَتَبَ)'), md);
+  assert.ok(!md.includes('With and without prepositions'), 'a layer the registry does not list is not drawn');
 });

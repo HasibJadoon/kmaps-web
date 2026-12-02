@@ -177,7 +177,18 @@ export function laneSensesMd(sec: Any, root: string, title: string): string[] {
     `::word[Lane | the whole entry](com.kmaps.app://reader/al/reader/entry/lane_lexicon/${encodeURIComponent(root)})`];
 }
 
-export function formSenseMd(t: Any, meanings: Any[], constructions: Any[], lane: Any | null = null, root = ''): string[] {
+/// The lemma page's layers under a form when the registry cannot be read: the same order and titles as 0232 seeds.
+export const LEMMA_LAYERS_DEFAULT = [
+  { code: '22-BAB', shape: 'chart', title_en: 'The verb family', title_ar: 'الصرف' },
+  { code: '20-GOV', shape: 'government', title_en: 'With and without prepositions', title_ar: 'التعدية وحروف الجر' },
+  { code: '14-SENSE', shape: 'range', title_en: 'Its range of meaning', title_ar: 'نطاق المعنى' },
+  { code: '010-SRC', shape: 'lane', title_en: 'In Lane', title_ar: 'لين' },
+];
+
+export function formSenseMd(t: Any, meanings: Any[], constructions: Any[], lane: Any | null = null, root = '',
+                            layers: Any[] = LEMMA_LAYERS_DEFAULT): string[] {
+  const head = (L: Any | null, extra = '') => `#### ${[strip(L?.title_en), strip(L?.title_ar)].filter(Boolean).join(' · ')}${extra}`;
+  const layerOf = (shape: string) => layers.find((l) => l.shape === shape) ?? null;
   const cell = (k: Seat) => { for (const row of t.table ?? []) for (const c of row ?? []) if (c?.label && SEAT_OF(c.label) === k) return strip(c.value); return ''; };
   const past = cell('past'), pres = cell('pres');
   const masadir = (Array.isArray(t.masadir) && t.masadir.length ? t.masadir.map(strip) : [cell('masdar')]).filter(Boolean);
@@ -207,21 +218,27 @@ export function formSenseMd(t: Any, meanings: Any[], constructions: Any[], lane:
   if (past) out.push(`**${[past, ...rows.map((r) => `${past} ${r.p}`)].join(' / ')}${pres ? ` — ${pres}` : ''}${masadir.length ? `، ${masadir.join(' و')}` : ''}**`);
   // how it takes its object: alone (its chips say: by itself, by doubling, intransitive …), then by each particle
   const alone = (t.chips ?? []).map(strip).find((c: string) => /متعد|لازم|تعدية/.test(c)) ?? '';
-  if (past && (rows.length || alone)) {
-    out.push('#### With and without prepositions · التعدية وحروف الجر');
+  // each part drawn as its root layer says (20-GOV, 14-SENSE, 010-SRC …), in the registry's order
+  const parts: Record<string, () => string[]> = {};
+  parts.government = () => {
+    if (!past || !(rows.length || alone)) return [];
+    const o: string[] = [];
+    o.push(head(layerOf('government')));
     out.push(['| use | meaning | how it takes its object | in the Qurʾān |', '|---|---|---|---|',
       `| ${past} | ${strip(t.meaning) || '—'} | ${alone || '—'} | — |`,
       ...rows.map((r) => `| ${past} ${r.p} | ${r.meaning || '—'} | ${r.name ? `${r.name} · متعدٍّ بحرف` : 'متعدٍّ بحرف'} | ${[r.n ? `${r.n}×` : '', r.at].filter(Boolean).join(' · ') || '—'} |`)].join('\n'));
-  }
-  if (meanings.length) {
-    out.push(`#### Its range of meaning · نطاق المعنى${past ? ` (${past})` : ''}`);
-    out.push(meanings.map((m) => {
+    return o;
+  };
+  parts.range = () => {
+    if (!meanings.length) return [];
+    return [head(layerOf('range'), past ? ` (${past})` : ''), meanings.map((m) => {
       const ay = (m.ayat ?? []).slice(0, 4).map((r: string) => `[${r}](com.kmaps.app://quran/${r.replace(':', '/')})`).join(' · ');
       return `- **${strip(m.en)}**${m.n ? ` — ${m.n}×` : ''}${m.ar ? ` · ${strip(m.ar)}` : ''}${ay ? `\n  ${ay}` : ''}`;
-    }).join('\n'));
-  }
+    }).join('\n')];
+  };
   // the dictionary's whole range for this form, as Lane gives it (owner: "check Lane gives a good range of meanings")
-  if (lane) out.push(...laneSensesMd(lane, root, `In Lane · ${(lane.senses ?? []).length} senses`));
+  parts.lane = () => (lane ? laneSensesMd(lane, root, head(layerOf('lane'), ` · ${(lane.senses ?? []).length} senses`).slice(5)) : []);
+  for (const L of layers) if (parts[L.shape]) out.push(...parts[L.shape]());
   return out;
 }
 
@@ -308,9 +325,11 @@ export function lemmaReaderDoc(page: Any): ReaderDocument {
     md.push('## :square.stack.3d.up: Plurals · الجموع {#plurals}');
     for (const p of plurals) md.push(`- **${t(p.ar ?? p.plural ?? p.form ?? '')}**${p.pattern ? ` (${t(p.pattern)})` : ''}${p.count != null ? ` — ${p.count}×` : ''}${p.note ? ` — ${t(p.note)}` : ''}`);
   }
-  if (page.tables?.length) md.push('## :tablecells: The verb family · الصرف {#tables}',
+  const layers: Any[] = page.lemmaLayers?.length ? page.lemmaLayers : LEMMA_LAYERS_DEFAULT;
+  const chartL = layers.find((l) => l.shape === 'chart') ?? LEMMA_LAYERS_DEFAULT[0];
+  if (page.tables?.length) md.push(`## :tablecells: ${[strip(chartL.title_en), strip(chartL.title_ar)].filter(Boolean).join(' · ')} {#tables}`,
     ...page.tables.flatMap((x: Any) => (page.familyUse
-      ? [...familyChartMd(x, page.familyUse, page.lemma), ...formSenseMd(x, formMeanings(x), page.constructions ?? [], laneOf(x), strip(page.root ?? '').replace(/\s+/g, ''))]
+      ? [...familyChartMd(x, page.familyUse, page.lemma), ...formSenseMd(x, formMeanings(x), page.constructions ?? [], laneOf(x), strip(page.root ?? '').replace(/\s+/g, ''), layers)]
       : tableMd(x))));
   // the prepositions now stand under each form's chart; listed here only when there is no chart
   const prepsUnder = !!page.familyUse && (page.tables ?? []).some((x: Any) => (x.preps ?? []).length);

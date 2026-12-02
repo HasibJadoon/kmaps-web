@@ -109,6 +109,17 @@ const READERS: Record<string, (env: Env, root: string, uid: string) => Promise<R
 export function rootPresentRoutes(router: Router<ArLinguisticsEnv>) {
   // GET /al/root/lane-forms/:root — Lane's article as each form's (and each noun's) range of meaning: label, the Arabic
   // use Lane glosses, his English (lib/lane-senses.ts). Read straight from his blocks, so every root Lane files has it.
+  // GET /al/lemma/present — the root layers a word's page draws under each verb form, in order, with their shape and
+  // title (ar_ling_reg_sub_layer.lemma_present_json, 0232): the lemma page follows the registry, as the root page does.
+  router.get('/al/lemma/present', (req, env) => cached(req, async () => {
+    const rows = await query<{ sub_code: string; lemma_present_json: string | null }>(env.DB_AL,
+      `SELECT sub_code, lemma_present_json FROM ar_ling_reg_sub_layer WHERE status = 'live' AND lemma_present_json IS NOT NULL`)
+      .catch(softFail([] as { sub_code: string; lemma_present_json: string | null }[]));
+    const layers = rows.flatMap((r) => { try { return [{ code: r.sub_code, ...JSON.parse(r.lemma_present_json ?? '{}') }]; } catch { return []; } })
+      .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+    return ok({ layers });
+  }, { browser: 60, edge: 3600 }));
+
   // the extractor's version is part of the cache key: a better reading of Lane is never served from an older one
   const LANE_V = '2026-12-02c';
   const laneKey = (req: Request) => { const u = new URL(req.url); u.searchParams.set('v', LANE_V); return new Request(u.toString(), req); };
