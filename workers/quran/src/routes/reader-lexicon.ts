@@ -76,7 +76,7 @@ export async function rootBooks(env: QuranEnv, root: string): Promise<Array<{ sl
     .then(async (r) => (r.ok ? ((await r.json()) as { data: T }).data : null)).catch(() => null);
   const [d, layers] = await Promise.all([
     get<Overview>(`/al/lex/v2/roots/${encodeURIComponent(root)}`),
-    get<{ layers?: Array<{ code: string; rows?: Array<{ source?: { slug?: string } }> }> }>(`/al/root/present/${encodeURIComponent(root)}?v=0244`),
+    get<{ layers?: Array<{ code: string; rows?: Array<{ source?: { slug?: string } }> }> }>(`/al/root/present/${encodeURIComponent(root)}?v=0245`),
   ]);
   const asl = new Set(((layers?.layers ?? []).find((l) => l.code === '12-ASL')?.rows ?? []).map((r) => r.source?.slug).filter(Boolean) as string[]);
   return (d?.sources ?? []).filter((s) => (s.sections ?? 1) > 0 || asl.has(s.source_slug)).map((s) => ({
