@@ -616,9 +616,17 @@ export function runPage(reg: Registry, b: EpisodeBundle, scenes: { scenes?: Arra
   const data = {
     scenes: { episode: card(reg, b), people: peopleOf(reg, b).filter((p) => p.role !== 'manager'), items: scenes?.scenes ?? [],
       next_label: label(reg, 'presenter.next'), scene_label: label(reg, 'presenter.scene'),
-      room: `studio/episodes/${b.ep.id}/room`, prompter: prompterOf(reg, b) },
+      room: `studio/episodes/${b.ep.id}/room`, prompter: prompterOf(reg, b), reader: readerOf(b) },
   };
   return { view, id: b.ep.id, sections: fill(sectionsOf(reg, view, platform), data) };
+}
+
+/// The episode's script as the one reader reads it (owner 2026-12-01: "reader universal with infographics"): its `read`
+/// resource — ref = the km_content doc (/cm/reader/doc/:id), url = the app link. Null when the episode has none; the app
+/// then draws the scenes' plain lines.
+export function readerOf(b: EpisodeBundle): { doc: string; url: string | null; title: string | null } | null {
+  const r = b.resources.filter((x) => x.group_key === 'read' && x.ref).sort((x, y) => x.seq - y.seq)[0];
+  return r ? { doc: r.ref as string, url: r.url ?? null, title: r.label_override ?? null } : null;
 }
 
 /// The optional prompter: its words (labels prompter.*) and where a take recorded on the Mac goes — the episode's
