@@ -69,21 +69,32 @@ function app() {
   };
 }
 
-const allIds = (data: any) => (data.sections as any[]).flatMap((s) => s.items.map((i: any) => i.id)).sort();
+const allIds = (data: any) => (data.items as any[]).map((i) => i.id).sort();
+/** Every entry reachable from a screen: follow its cards down to the entries, as a reader would. */
+async function reach(call: ReturnType<typeof app>, user: string, params: Record<string, string> = {}): Promise<string[]> {
+  const qs = new URLSearchParams(params).toString();
+  const { data } = await call('GET', `/cm/research${qs ? `?${qs}` : ''}`, user);
+  if (!data.cards.length) return allIds(data);
+  const below = await Promise.all((data.cards as any[]).map((c) => reach(call, user, Object.fromEntries(Object.entries(c.target).filter(([, x]) => x)) as Record<string, string>)));
+  return below.flat().sort();
+}
 
 test('each reader sees their own notes and the ones shared into their workspaces, nothing else', async () => {
   const call = app();
-  assert.deepEqual(allIds((await call('GET', '/cm/research', HASIB)).data), ['N:a-shared', 'N:h-private', 'N:h-shared']);
-  assert.deepEqual(allIds((await call('GET', '/cm/research', ALI)).data), ['N:a-shared', 'N:h-shared']);
-  assert.deepEqual(allIds((await call('GET', '/cm/research', SADAF)).data), ['N:s-other-ws', 'N:s-own']);
+  assert.deepEqual(await reach(call, HASIB), ['N:a-shared', 'N:h-private', 'N:h-shared']);
+  assert.deepEqual(await reach(call, ALI), ['N:a-shared', 'N:h-shared']);
+  assert.deepEqual(await reach(call, SADAF), ['N:s-other-ws', 'N:s-own']);
+  assert.deepEqual(await reach(call, HASIB, { domain: 'quran' }), []);
+  assert.deepEqual(await reach(call, HASIB, { by: 'series' }), ['N:a-shared', 'N:h-private', 'N:h-shared']);
 });
 
 test('cards carry their names: kind, sub-domain, author, workspace, series and episode', async () => {
   const call = app();
-  const { data } = await call('GET', '/cm/research?by=series', ALI);
-  const ep = (data.sections as any[]).find((s) => s.key === 'ep:EP:dz-wv:001');
-  assert.equal(ep.title, 'Revelation and Human Reason · Episode 1 · Six days');
-  const q = ep.items[0];
+  const { data } = await call('GET', '/cm/research?by=series&series=CM:COL:series:zawiya-bible&episode=EP:dz-wv:001', ALI);
+  assert.equal(data.level.title, 'Revelation and Human Reason · Episode 1 · Six days');
+  assert.equal(data.level.subtitle, '1 entry');
+  const q = data.items[0];
+  assert.equal(q.line, 'Episode 1 · Six days');
   assert.equal(q.kindTitle, 'Question'); assert.equal(q.groupTitle, 'Bible'); assert.equal(q.authorName, 'Hasib');
   assert.equal(q.sharedWith, 'Do Zāwiya'); assert.equal(q.mine, false);
   assert.equal(data.hub.title, 'Research');
@@ -93,10 +104,77 @@ test('cards carry their names: kind, sub-domain, author, workspace, series and e
 test('filters: by person, kind and subject', async () => {
   const call = app();
   assert.deepEqual(allIds((await call('GET', `/cm/research?person=${ALI}`, HASIB)).data), ['N:a-shared']);
-  assert.deepEqual(allIds((await call('GET', '/cm/research?person=me', HASIB)).data), ['N:h-private', 'N:h-shared']);
+  assert.deepEqual(await reach(call, HASIB, { person: 'me' }), ['N:h-private', 'N:h-shared']);
   assert.deepEqual(allIds((await call('GET', '/cm/research?kind=question', HASIB)).data), ['N:h-shared']);
-  const byKind = (await call('GET', '/cm/research?by=kind', HASIB)).data;
-  assert.equal((byKind.sections as any[]).find((s) => s.key === 'kind:log').empty, 'Nothing logged yet.');
+  assert.deepEqual(await reach(call, HASIB, { domain: 'worldview', group: '_none' }), ['N:a-shared', 'N:h-private']);
+  assert.deepEqual(allIds((await call('GET', '/cm/research?q=philo', HASIB)).data), ['N:a-shared']);
+});
+
+test('every step is a screen of cards; a step with one card is passed over; the last screen is the entries', async () => {
+  const call = app();
+  // Hasib has Worldview only, so the subject step is passed over: the home is Worldview's sub-domains
+  const home = (await call('GET', '/cm/research', HASIB)).data;
+  assert.equal(home.level.home, true);
+  assert.deepEqual(home.items, []);
+  assert.deepEqual((home.cards as any[]).map((c) => [c.title, c.count, c.target.group, c.subtitle]),
+    [['Bible', 1, 'bible', null], ['General', 2, '_none', 'Brainstorms 1 · Notes 1']]);
+  // inside General: a card per kind
+  const general = (await call('GET', '/cm/research?group=_none', HASIB)).data;
+  assert.deepEqual(general.items, []);
+  assert.deepEqual((general.cards as any[]).map((c) => [c.title, c.count, c.target.group, c.target.kind]), [['Brainstorms', 1, '_none', 'brainstorm'], ['Notes', 1, '_none', 'note']]);
+  // inside a kind: the entries
+  const notes = (await call('GET', '/cm/research?group=_none&kind=note', HASIB)).data;
+  assert.deepEqual(notes.cards, []); assert.deepEqual(allIds(notes), ['N:h-private']);
+  assert.equal(notes.level.title, 'Worldview · General · Notes');   // the passed-over subject still names the screen
+  // one kind only inside Bible: straight to its entries
+  const bible = (await call('GET', '/cm/research?group=bible', HASIB)).data;
+  assert.deepEqual(bible.cards, []); assert.deepEqual(allIds(bible), ['N:h-shared']);
+  assert.equal(bible.defaults.group, 'bible');
+
+  const series = (await call('GET', '/cm/research?by=series', HASIB)).data;
+  assert.deepEqual((series.cards as any[]).map((c) => [c.title, c.count]), [['Revelation and Human Reason', 1], ['Not in a series', 2]]);
+  const kinds = (await call('GET', '/cm/research?by=kind', HASIB)).data;
+  assert.deepEqual((kinds.cards as any[]).map((c) => c.title), ['Brainstorms', 'Questions', 'Notes']);
+  const people = (await call('GET', '/cm/research?by=person', HASIB)).data;
+  assert.deepEqual((people.cards as any[]).map((c) => [c.title, c.target.person]), [['Me', 'me'], ['Ali', ALI]]);
+  // Sadaf has two Qurʾān notes of one kind: nothing to split, so her home is the entries
+  const sadaf = (await call('GET', '/cm/research', SADAF)).data;
+  assert.deepEqual(sadaf.cards, []); assert.deepEqual(allIds(sadaf), ['N:s-other-ws', 'N:s-own']);
+});
+
+test('entries offer chips for what the steps do not cover, and a quick log opens filed there', async () => {
+  const call = app();
+  const list = (await call('GET', '/cm/research?domain=worldview&group=_none&kind=note', HASIB)).data;
+  assert.deepEqual(list.chips, []);   // one author, and kind is a step
+  assert.deepEqual(list.defaults, { kind: 'note', domain: 'worldview', group: null, series: null, episode: null });
+  const none = (await call('GET', '/cm/research?by=series&series=_none', HASIB)).data;
+  assert.deepEqual((none.chips as any[]).map((c) => [c.param, c.title, c.count]), [['kind', 'Brainstorm', 1], ['kind', 'Note', 1], ['person', 'Ali', 1], ['person', 'Me', 1]]);
+  assert.deepEqual(allIds((await call('GET', '/cm/research?by=series&series=_none&kind=note', HASIB)).data), ['N:h-private']);
+});
+
+test('a list comes a page at a time, cards with their opening line; the home reads no text', async () => {
+  const call = app();
+  const first = (await call('GET', '/cm/research?by=person&person=me&limit=1', HASIB)).data;
+  assert.equal(first.items.length, 1); assert.equal(first.nextOffset, 1); assert.equal(first.total, 2);
+  assert.ok(first.items.every((i: any) => typeof i.lede === 'string'));
+  const second = (await call('GET', '/cm/research?by=person&person=me&limit=1&offset=1', HASIB)).data;
+  assert.equal(second.items.length, 1); assert.equal(second.nextOffset, null);
+  assert.deepEqual([...first.items, ...second.items].map((i: any) => i.id).sort(), ['N:h-private', 'N:h-shared']);
+});
+
+test('scoped to one subject (Worldview): only its entries, never another subject\'s', async () => {
+  const call = app();
+  const wv = (await call('GET', '/cm/research?scope=worldview', HASIB)).data;
+  assert.equal(wv.level.home, true);
+  assert.deepEqual((wv.cards as any[]).map((c) => [c.title, c.count]), [['Bible', 1], ['General', 2]]);
+  assert.deepEqual((wv.facets.domains as any[]).map((d) => d.key), ['worldview']);
+  const sadaf = (await call('GET', '/cm/research?scope=worldview', SADAF)).data;   // her notes are all Qurʾān
+  assert.deepEqual(sadaf.cards, []); assert.deepEqual(sadaf.items, []); assert.equal(sadaf.total, 0);
+  const list = (await call('GET', '/cm/research?scope=worldview&group=_none&kind=note', HASIB)).data;
+  assert.equal(list.level.title, 'General · Notes');
+  assert.deepEqual(allIds(list), ['N:h-private']);
+  assert.equal(list.defaults.domain, 'worldview');
+  assert.deepEqual(allIds((await call('GET', '/cm/research?scope=worldview&domain=quran&q=a', SADAF)).data), []);   // the scope wins
 });
 
 test('quick log: a podcast, filed and shared — Ali reads it, Sadaf does not', async () => {
@@ -110,8 +188,8 @@ test('quick log: a podcast, filed and shared — Ali reads it, Sadaf does not', 
   assert.equal(made.data.groupTitle, 'Creation');
   assert.equal(made.data.seriesTitle, 'Revelation and Human Reason');
   assert.equal(made.data.source.title, 'The Bible Project');
-  assert.ok(allIds((await call('GET', '/cm/research', ALI)).data).includes(made.data.id));
-  assert.ok(!allIds((await call('GET', '/cm/research', SADAF)).data).includes(made.data.id));
+  assert.ok((await reach(call, ALI)).includes(made.data.id));
+  assert.ok(!(await reach(call, SADAF)).includes(made.data.id));
   const page = await call('GET', `/cm/research/note/${made.data.id}`, ALI);
   assert.equal(page.status, 200);
   assert.match(page.data.body, /\[The Bible Project\]\(https:\/\/bibleproject\.com\) · Tim Mackie/);

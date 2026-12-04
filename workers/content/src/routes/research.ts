@@ -45,6 +45,8 @@ export interface ResearchItem {
   series: string | null; seriesTitle: string | null; episode: string | null; episodeTitle: string | null;
   source: { id: string; type: string; title: string; by: string | null; url: string | null } | null;
   tags: string[]; children: number; accent: string | null; updatedAt: string;
+  /** What it belongs to, in one line: its episode or series, and its source. */
+  line: string | null;
 }
 
 const parse = (s: string | null): Record<string, unknown> => { try { const v = JSON.parse(s ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
@@ -89,9 +91,11 @@ async function vocabulary(env: ContentEnv, user: string, circles: Circle[]) {
 }
 type Vocab = Awaited<ReturnType<typeof vocabulary>>;
 
-const SELECT = `SELECT n.note_id AS id, n.core_user_ref, n.title, n.body_text AS body, n.domain, n.meta_json, n.tags_json,
-                       n.visibility, n.workspace_ref, n.parent_ref, n.created_at, n.updated_at,
-                       (SELECT COUNT(*) FROM cm_notes c WHERE c.parent_ref = n.note_id AND c.deleted_at IS NULL) AS children
+/** A note's columns. `body`: 'none' for the light rows the hub counts and filters with (no text is read), 'head' for a
+ *  card (enough of the text to find its opening line), 'full' is read apart, by the page that shows it. */
+const select = (body: 'none' | 'head') => `SELECT n.note_id AS id, n.core_user_ref, n.title, ${body === 'none' ? `''` : `substr(n.body_text, 1, 4000)`} AS body,
+                       n.domain, n.meta_json, n.tags_json, n.visibility, n.workspace_ref, n.parent_ref, n.created_at, n.updated_at,
+                       ${body === 'none' ? '0' : `(SELECT COUNT(*) FROM cm_notes c WHERE c.parent_ref = n.note_id AND c.deleted_at IS NULL)`} AS children
                   FROM cm_notes n`;
 
 /** A note as a hub card, named from the vocabulary. */
@@ -111,7 +115,7 @@ function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow
   let tags: string[] = [];
   try { const a = JSON.parse(n.tags_json ?? '[]'); if (Array.isArray(a)) tags = a.map(String); } catch { /* none */ }
   return {
-    id: n.id, kind: kindKey, kindTitle: kind?.title ?? 'Note', kindIcon: kind?.icon ?? null,
+    id: n.id, kind: kindKey, kindTitle: kind?.title ?? kindKey.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), kindIcon: kind?.icon ?? null,
     title: n.title?.trim() || ledeOf(n.body) || 'Untitled', lede: n.title?.trim() ? ledeOf(n.body) : null,
     domain: n.domain, domainTitle: dom?.title ?? null, group: groupKey, groupTitle: grp?.title ?? null,
     authorId: n.core_user_ref, authorName: n.core_user_ref === user ? 'Me' : people.get(n.core_user_ref) ?? 'Someone',
@@ -121,22 +125,34 @@ function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow
     episode, episodeTitle: episode ? v.eps.find((e) => e.ref === episode)?.title ?? null : null,
     source: src ? { id: src.source_id, type: src.source_type, title: src.title, by: src.subtitle, url: strOf(sm.url) } : null,
     tags: tags.slice(0, 6), children: n.children, accent: grp?.accent ?? kind?.accent ?? dom?.accent ?? null, updatedAt: n.updated_at,
+    line: [episode ? v.eps.find((e) => e.ref === episode)?.title : series ? v.series.find((x) => x.id === series)?.title : null,
+      src ? [src.title, src.subtitle].filter(Boolean).join(' · ') : null].filter(Boolean).join('  ·  ') || null,
   };
 }
 
-/** The visible notes (top level, or the threads of one note) with their links and sources, as cards. */
-async function itemsFor(env: ContentEnv, user: string, circles: Circle[], v: Vocab, where: { parent?: string; id?: string } = {}) {
+/** The visible notes as cards. Which ones: the top level (`light`: without their text, links to sources or thread
+ *  counts — what the hub counts, groups and filters with; `q` narrows them in SQL), the threads of one note (`parent`),
+ *  one note (`id`), or one page of a list (`ids`, returned in that order). Nobody's text is read unless it is shown. */
+async function itemsFor(env: ContentEnv, user: string, circles: Circle[], v: Vocab,
+  where: { parent?: string; id?: string; ids?: string[]; light?: boolean; q?: string | null } = {}) {
+  if (where.ids && !where.ids.length) return [];
   const vis = visibleTo(user, circles, 'n.');
   const cond = [`n.deleted_at IS NULL`, vis.sql];
   const params: unknown[] = [...vis.params];
   if (where.id) { cond.push(`n.note_id = ?`); params.push(where.id); }
+  else if (where.ids) { cond.push(`n.note_id IN (${where.ids.map(() => '?').join(', ')})`); params.push(...where.ids); }
   else if (where.parent) { cond.push(`n.parent_ref = ?`); params.push(where.parent); }
   else cond.push(`n.parent_ref IS NULL`);
-  const notes = await query<NoteRow>(env.DB_CM, `${SELECT} WHERE ${cond.join(' AND ')} ORDER BY n.updated_at DESC LIMIT 500`, params);
+  if (where.q) {
+    const like = `%${where.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    cond.push(`(n.title LIKE ? ESCAPE '\\' OR n.body_text LIKE ? ESCAPE '\\' OR n.tags_json LIKE ? ESCAPE '\\')`);
+    params.push(like, like, like);
+  }
+  const notes = await query<NoteRow>(env.DB_CM, `${select(where.light ? 'none' : 'head')} WHERE ${cond.join(' AND ')} ORDER BY n.updated_at DESC, n.note_id LIMIT 2000`, params);
   if (!notes.length) return [];
   const targets = await query<TargetRow>(env.DB_CM,
     `SELECT t.note_id, t.target_ref, t.relation_type FROM cm_note_targets t JOIN cm_notes n ON n.note_id = t.note_id
-      WHERE ${cond.join(' AND ')} AND t.relation_type IN ('series', 'episode', 'source')`, params);
+      WHERE ${cond.join(' AND ')} AND t.relation_type IN (${where.light ? `'series', 'episode'` : `'series', 'episode', 'source'`})`, params);
   const srcIds = [...new Set(targets.filter((t) => t.relation_type === 'source').map((t) => t.target_ref))];
   const sources = new Map<string, SourceRow>();
   for (let i = 0; i < srcIds.length; i += 80) {
@@ -145,44 +161,77 @@ async function itemsFor(env: ContentEnv, user: string, circles: Circle[], v: Voc
       `SELECT source_id, source_type, title, subtitle, meta_json FROM cm_sources WHERE source_id IN (${chunk.map(() => '?').join(', ')})`, chunk)) sources.set(s.source_id, s);
   }
   const people = peopleOf(user, circles);
-  return notes.map((n) => itemOf(n, targets, sources, v, user, people, circles));
-}
-
-interface Section { key: string; title: string; subtitle: string | null; icon: string | null; accent: string | null; empty: string | null; items: ResearchItem[] }
-
-/** The cards in bands, by the way the reader asked: subject, series, kind or person. */
-export function sectionsOf(items: ResearchItem[], by: string, v: Vocab): Section[] {
-  const out: Section[] = [];
-  const push = (key: string, title: string, list: ResearchItem[], extra: Partial<Section> = {}) => {
-    if (list.length || extra.empty) out.push({ key, title, subtitle: null, icon: null, accent: null, empty: null, ...extra, items: list });
-  };
-  if (by === 'kind') {
-    for (const k of v.kinds) push(`kind:${k.key}`, k.title, items.filter((i) => i.kind === k.key), { subtitle: k.hint, icon: k.icon, accent: k.accent, empty: k.empty_text });
-    push('kind:other', 'Other', items.filter((i) => !v.kinds.some((k) => k.key === i.kind)));
-  } else if (by === 'series') {
-    for (const s of v.series) {
-      const inSeries = items.filter((i) => i.series === s.id);
-      for (const e of v.eps.filter((x) => x.series === s.id)) push(`ep:${e.ref}`, `${s.title} · ${e.title}`, inSeries.filter((i) => i.episode === e.ref), { icon: 'film' });
-      push(`series:${s.id}`, s.title, inSeries.filter((i) => !i.episode), { icon: 'rectangle.stack' });
-    }
-    push('series:none', 'Not in a series', items.filter((i) => !i.series));
-  } else if (by === 'person') {
-    const names = [...new Set(items.map((i) => i.authorId))].sort((a, b) => Number(items.find((i) => i.authorId === b)?.mine) - Number(items.find((i) => i.authorId === a)?.mine));
-    for (const id of names) { const list = items.filter((i) => i.authorId === id); push(`person:${id}`, list[0].authorName, list, { icon: 'person.fill' }); }
-  } else {
-    for (const d of v.subjects) {
-      const inDomain = items.filter((i) => i.domain === d.key);
-      for (const g of v.groups.filter((x) => x.domain === d.key)) {
-        push(`group:${d.key}:${g.key}`, `${d.title} · ${g.title}`, inDomain.filter((i) => i.group === g.key), { icon: g.icon ?? d.icon, accent: g.accent ?? d.accent, subtitle: g.title_ar });
-      }
-      push(`domain:${d.key}`, d.title, inDomain.filter((i) => !i.group || !v.groups.some((g) => g.domain === d.key && g.key === i.group)), { icon: d.icon, accent: d.accent, subtitle: d.title_ar });
-    }
-    push('domain:none', 'Unsorted', items.filter((i) => !v.subjects.some((d) => d.key === i.domain)), { icon: 'tray' });
-  }
-  return out;
+  const items = notes.map((n) => itemOf(n, targets, sources, v, user, people, circles));
+  return where.ids ? where.ids.map((id) => items.find((i) => i.id === id)).filter((i): i is ResearchItem => !!i) : items;
 }
 
 const count = <T>(xs: T[], f: (x: T) => boolean) => xs.filter(f).length;
+
+/** "The rest": what is filed under a subject but no sub-domain, or a series but no episode. */
+export const NONE = '_none';
+const GENERAL = 'General';
+
+/** Where a card leads: the filter of the screen it opens. */
+interface Target { by: string; domain?: string; group?: string; kind?: string; series?: string; episode?: string; person?: string }
+interface Card { key: string; title: string; titleAr: string | null; subtitle: string | null; icon: string | null; accent: string | null; count: number; target: Target; rows: never[] }
+type Dim = 'domain' | 'group' | 'kind' | 'series' | 'episode' | 'person';
+
+const groupOf = (i: ResearchItem, v: Vocab) => (i.group && v.groups.some((g) => g.domain === i.domain && g.key === i.group) ? i.group : NONE);
+const domainOf = (i: ResearchItem, v: Vocab) => (v.subjects.some((d) => d.key === i.domain) ? i.domain! : NONE);
+const plural = (t: string) => (/s$/i.test(t) ? t : `${t}s`);
+
+/** The steps the reader drills through, for each way of grouping: every step is a screen of cards, the last is the entries. */
+export const stepsOf = (by: string): Dim[] => (by === 'series' ? ['series', 'episode'] : by === 'kind' ? ['kind'] : by === 'person' ? ['person'] : ['domain', 'group', 'kind']);
+
+const valueOf = (i: ResearchItem, dim: Dim, v: Vocab): string =>
+  dim === 'domain' ? domainOf(i, v) : dim === 'group' ? groupOf(i, v) : dim === 'kind' ? i.kind
+    : dim === 'series' ? i.series ?? NONE : dim === 'episode' ? i.episode ?? NONE : i.mine ? 'me' : i.authorId;
+
+/** The values of one step among these entries, in the vocabulary's order ("the rest" last). */
+function valuesOf(items: ResearchItem[], dim: Dim, v: Vocab): string[] {
+  const seen = [...new Set(items.map((i) => valueOf(i, dim, v)))];
+  const order: string[] = dim === 'domain' ? v.subjects.map((d) => d.key) : dim === 'group' ? v.groups.map((g) => g.key)
+    : dim === 'kind' ? v.kinds.map((k) => k.key) : dim === 'series' ? v.series.map((x) => x.id) : dim === 'episode' ? v.eps.map((e) => e.ref) : ['me'];
+  const rank = (x: string) => (x === NONE ? 1e9 : order.includes(x) ? order.indexOf(x) : 1e6);
+  return seen.sort((a, b) => rank(a) - rank(b));
+}
+
+/** What one value of a step is called and looks like. */
+function nameOf(dim: Dim, value: string, list: ResearchItem[], v: Vocab): Pick<Card, 'title' | 'titleAr' | 'icon' | 'accent'> & { hint: string | null } {
+  const none = { titleAr: null, icon: 'tray', accent: null, hint: null };
+  if (dim === 'domain') { const d = v.subjects.find((x) => x.key === value); return d ? { title: d.title, titleAr: d.title_ar, icon: d.icon, accent: d.accent, hint: null } : { title: 'Unsorted', ...none }; }
+  if (dim === 'group') { const g = v.groups.find((x) => x.key === value && x.domain === list[0]?.domain); return g ? { title: g.title, titleAr: g.title_ar, icon: g.icon, accent: g.accent, hint: null } : { title: GENERAL, ...none }; }
+  if (dim === 'kind') { const k = v.kinds.find((x) => x.key === value); return { title: plural(k?.title ?? list[0]?.kindTitle ?? value), titleAr: k?.title_ar ?? null, icon: k?.icon ?? 'doc.text', accent: k?.accent ?? null, hint: k?.hint ?? null }; }
+  if (dim === 'series') { const x = v.series.find((y) => y.id === value); return x ? { title: x.title, titleAr: x.title_ar, icon: 'rectangle.stack', accent: null, hint: null } : { title: 'Not in a series', ...none }; }
+  if (dim === 'episode') { const e = v.eps.find((y) => y.ref === value); return e ? { title: e.title, titleAr: null, icon: 'film', accent: null, hint: null } : { title: GENERAL, ...none }; }
+  return { title: list[0]?.authorName ?? 'Someone', titleAr: null, icon: 'person.fill', accent: null, hint: null };
+}
+
+/** The next step that still splits these entries (a step with one value is passed over), or null: show the entries. */
+export function nextStep(items: ResearchItem[], steps: Dim[], picked: Partial<Record<Dim, string | null>>, v: Vocab): Dim | null {
+  for (const d of steps) if (!picked[d] && valuesOf(items, d, v).length > 1) return d;
+  return null;
+}
+
+/** One screen of cards: a card per value of the step, each saying what is inside it (the step after). */
+export function cardsOf(items: ResearchItem[], step: Dim, steps: Dim[], picked: Partial<Record<Dim, string | null>>, by: string, v: Vocab): Card[] {
+  const base: Target = { by };
+  for (const d of ['domain', 'group', 'kind', 'series', 'episode', 'person'] as Dim[]) if (picked[d]) base[d] = picked[d]!;
+  return valuesOf(items, step, v).map((value) => {
+    const list = items.filter((i) => valueOf(i, step, v) === value);
+    const name = nameOf(step, value, list, v);
+    const after = nextStep(list, steps, { ...picked, [step]: value }, v);
+    const inside = after ? valuesOf(list, after, v).map((x) => {
+      const sub = list.filter((i) => valueOf(i, after, v) === x);
+      return `${nameOf(after, x, sub, v).title} ${sub.length}`;
+    }) : [];
+    return {
+      key: `${step}:${value}`, title: name.title, titleAr: name.titleAr, icon: name.icon, accent: name.accent,
+      subtitle: inside.length ? `${inside.slice(0, 4).join(' · ')}${inside.length > 4 ? ' …' : ''}` : name.hint,
+      count: list.length, target: { ...base, [step]: value }, rows: [],
+    };
+  });
+}
 
 export function researchRoutes(router: Router<ContentEnv>) {
 
@@ -193,7 +242,9 @@ export function researchRoutes(router: Router<ContentEnv>) {
     return h ? ok({ title: h.title, titleAr: h.title_ar, subtitle: h.subtitle, accent: h.accent, icon: h.icon }) : notFound('research hub');
   });
 
-  // the hub: its words, the reader's circles, the chips to filter by, and the cards in bands
+  // the hub, one screen at a time. Each step is a screen of cards (subject → sub-domain → kind; series → episode; kind;
+  // person); a step that would hold one card is passed over; after the last step (or on a search) the screen is the
+  // entries themselves, a page at a time, with chips to narrow them.
   router.get('/cm/research', async (req, env) => {
     const user = req.headers.get('X-KM-User-Id');
     if (!user) return unauthorized('Sign in required');
@@ -201,26 +252,98 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const p = (k: string) => strOf(url.searchParams.get(k));
     const circles = await circlesOf(req, env);
     const v = await vocabulary(env, user, circles);
-    const all = await itemsFor(env, user, circles, v);
-    const q = p('q')?.toLowerCase();
-    const person = p('person');
-    const items = all.filter((i) =>
-      (!p('domain') || i.domain === p('domain')) && (!p('group') || i.group === p('group')) && (!p('kind') || i.kind === p('kind'))
-      && (!p('series') || i.series === p('series')) && (!p('episode') || i.episode === p('episode'))
-      && (!person || (person === 'me' ? i.mine : person === 'shared' ? !!i.sharedWith : i.authorId === person))
-      && (!q || `${i.title} ${i.lede ?? ''} ${i.tags.join(' ')} ${i.source?.title ?? ''}`.toLowerCase().includes(q)));
+    // a hub opened from inside one subject (Worldview's Research) shows that subject only
+    const scope = v.subjects.find((d) => d.key === p('scope')) ?? null;
+    const everything = await itemsFor(env, user, circles, v, { light: true, q: p('q') });
+    const all = scope ? everything.filter((i) => i.domain === scope.key) : everything;
     const by = ['domain', 'series', 'kind', 'person'].includes(p('by') ?? '') ? p('by')! : 'domain';
+    const f = { domain: scope?.key ?? p('domain'), group: p('group'), kind: p('kind'), series: p('series'), episode: p('episode'), person: p('person'), q: p('q') };
+    const home = !Object.entries(f).some(([k, x]) => x && !(scope && k === 'domain'));
+    // everything but the kind and person chips: the list those chips count over
+    const steps = stepsOf(by);
+    const isPerson = (i: ResearchItem, who: string) => (who === 'me' ? i.mine : who === 'shared' ? !!i.sharedWith : i.authorId === who);
+    const inPlace = (i: ResearchItem) =>
+      (!f.domain || domainOf(i, v) === f.domain) && (!f.group || groupOf(i, v) === f.group)
+      && (!f.series || (i.series ?? NONE) === f.series) && (!f.episode || (i.episode ?? NONE) === f.episode);
+    const items = all.filter((i) => inPlace(i) && (!f.kind || i.kind === f.kind) && (!f.person || isPerson(i, f.person)));
+    // what the chips count over: this screen's entries before the chips themselves narrow them (a kind or a person
+    // that is one of the steps is not a chip, so it stays applied)
+    const placed = all.filter((i) => inPlace(i) && (!steps.includes('kind') || !f.kind || i.kind === f.kind) && (!steps.includes('person') || !f.person || isPerson(i, f.person)));
+    const step = f.q ? null : nextStep(items, steps, f, v);
+    // the entries come a page at a time: only the ones on this page are read in full
+    const limit = Math.min(Math.max(Number(p('limit')) || 30, 1), 100);
+    const offset = Math.max(Number(p('offset')) || 0, 0);
+    const page = step ? [] : await itemsFor(env, user, circles, v, { ids: items.slice(offset, offset + limit).map((i) => i.id) });
     const people = peopleOf(user, circles);
+
+    // a step passed over because these entries share one value still says where the reader is (Worldview, when all
+    // of it is Worldview): it names the screen and files a quick log, though it was never picked
+    const at = { ...f };
+    for (const d of steps) {
+      if (at[d]) continue;
+      const vals = valuesOf(items, d, v);
+      if (vals.length !== 1) break;
+      if (vals[0] !== NONE) at[d] = vals[0];
+    }
+    const dom = v.subjects.find((d) => d.key === at.domain);
+    const grp = v.groups.find((g) => g.domain === at.domain && g.key === at.group);
+    const ser = v.series.find((s) => s.id === at.series);
+    const kindRow = v.kinds.find((k) => k.key === at.kind);
+    const names = [
+      scope ? null : dom?.title ?? (at.domain === NONE ? 'Unsorted' : null), grp?.title ?? (at.group === NONE ? GENERAL : null),
+      ser?.title ?? (at.series === NONE ? 'Not in a series' : null),
+      at.episode ? v.eps.find((e) => e.ref === at.episode)?.title ?? (at.episode === NONE ? GENERAL : null) : null,
+      steps.includes('person') && at.person ? (at.person === 'me' ? 'Me' : people.get(at.person) ?? null) : null,
+      at.kind && steps.includes('kind') ? plural(kindRow?.title ?? placed.find((i) => i.kind === at.kind)?.kindTitle ?? at.kind) : null,
+      f.q ? `“${f.q}”` : null,
+    ].filter(Boolean) as string[];
+
+    // chips narrow a list by what is in it; none when there is only one of a thing, or when that is what was picked
+    const chips: { param: string; value: string; title: string; icon: string | null; count: number }[] = [];
+    if (!step) {
+      const kindsIn = [...new Set(placed.map((i) => i.kind))];
+      if (!steps.includes('kind') && kindsIn.length > 1) {
+        for (const k of kindsIn) {
+          const row = v.kinds.find((x) => x.key === k);
+          const first = placed.find((i) => i.kind === k)!;
+          chips.push({ param: 'kind', value: k, title: row?.title ?? first.kindTitle, icon: row?.icon ?? null, count: count(placed, (i) => i.kind === k) });
+        }
+      }
+      const authors = [...new Set(placed.map((i) => i.authorId))];
+      if (!steps.includes('person') && authors.length > 1) {
+        for (const a of authors) {
+          const first = placed.find((i) => i.authorId === a)!;
+          chips.push({ param: 'person', value: first.mine ? 'me' : a, title: first.authorName, icon: 'person.fill', count: count(placed, (i) => i.authorId === a) });
+        }
+      }
+    }
+
     return ok({
       hub: v.hub ? { title: v.hub.title, titleAr: v.hub.title_ar, subtitle: v.hub.subtitle, accent: v.hub.accent, icon: v.hub.icon } : null,
       groupings: [
         { key: 'domain', title: 'Subject' }, { key: 'series', title: 'Series' }, { key: 'kind', title: 'Kind' }, { key: 'person', title: 'Person' },
       ],
       by,
+      scope: scope?.key ?? null,
+      // where the reader is: the home, or one list and what it is called
+      level: {
+        home,
+        title: home ? v.hub?.title ?? 'Research' : names.join(' · ') || 'Research',
+        titleAr: home ? v.hub?.title_ar ?? null : (grp ? null : dom?.title_ar ?? null),
+        subtitle: home ? v.hub?.subtitle ?? null : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
+        icon: grp?.icon ?? dom?.icon ?? kindRow?.icon ?? null,
+        accent: grp?.accent ?? dom?.accent ?? kindRow?.accent ?? v.hub?.accent ?? null,
+      },
+      // how a quick log opens from here: filed where the reader is
+      defaults: {
+        kind: at.kind && v.kinds.some((k) => k.key === at.kind) ? at.kind : null,
+        domain: dom?.key ?? null, group: grp?.key ?? null, series: ser?.id ?? null,
+        episode: at.episode && at.episode !== NONE && v.eps.some((e) => e.ref === at.episode) ? at.episode : null,
+      },
       circles: circles.map((c) => ({ id: c.id, title: c.title, members: c.members })),
       facets: {
-        domains: v.subjects.map((d) => ({ key: d.key, title: d.title, titleAr: d.title_ar, icon: d.icon, accent: d.accent, count: count(all, (i) => i.domain === d.key) })),
-        groups: v.groups.filter((g) => v.subjects.some((d) => d.key === g.domain))
+        domains: v.subjects.filter((d) => !scope || d.key === scope.key).map((d) => ({ key: d.key, title: d.title, titleAr: d.title_ar, icon: d.icon, accent: d.accent, count: count(all, (i) => i.domain === d.key) })),
+        groups: v.groups.filter((g) => (scope ? g.domain === scope.key : v.subjects.some((d) => d.key === g.domain)))
           .map((g) => ({ domain: g.domain, key: g.key, title: g.title, icon: g.icon, accent: g.accent, count: count(all, (i) => i.domain === g.domain && i.group === g.key) })),
         kinds: v.kinds.map((k) => ({ key: k.key, title: k.title, icon: k.icon, accent: k.accent, hint: k.hint, takesSource: k.key === SOURCE_KIND, count: count(all, (i) => i.kind === k.key) })),
         sourceTypes: SOURCE_TYPES,
@@ -230,7 +353,10 @@ export function researchRoutes(router: Router<ContentEnv>) {
           ...[...people].filter(([id]) => id !== user).map(([id, name]) => ({ id, name, count: count(all, (i) => i.authorId === id) }))],
       },
       total: items.length,
-      sections: sectionsOf(items, by, v),
+      cards: step ? cardsOf(items, step, steps, f, by, v) : [],
+      chips,
+      items: page,
+      nextOffset: !step && offset + limit < items.length ? offset + limit : null,
     });
   });
 
@@ -290,7 +416,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
     let parent: NoteRow | null = null;
     if (strOf(b.parent)) {
       const vis = visibleTo(user, circles, 'n.');
-      parent = await queryOne<NoteRow>(env.DB_CM, `${SELECT} WHERE n.note_id = ? AND n.deleted_at IS NULL AND ${vis.sql}`, [strOf(b.parent), ...vis.params]);
+      parent = await queryOne<NoteRow>(env.DB_CM, `${select('head')} WHERE n.note_id = ? AND n.deleted_at IS NULL AND ${vis.sql}`, [strOf(b.parent), ...vis.params]);
       if (!parent) return badRequest('parent is not a note you can see');
     }
     const domain = strOf(b.domain) ?? parent?.domain ?? null;
