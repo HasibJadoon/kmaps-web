@@ -324,6 +324,18 @@ test('a home cut down to the owner\'s picks: an episode, and the Question bank r
   assert.equal(one.chips.length, 2);
   // nobody outside the workspace sees a row of it
   assert.deepEqual((await call('GET', '/cm/research?scope=worldview&domain=worldview&kind=question&view=table', SADAF)).data.items, []);
+
+  // the episode is one screen: no cards, its questions as the table, its other notes under it; a question with nothing
+  // under it opens straight in the reader
+  await call('POST', '/cm/research', HASIB, { kind: 'note', title: 'The docs', domain: 'worldview', episode: 'EP:dz-wv:001', series: 'CM:COL:series:zawiya-bible', workspace: 'WS:DOZAWIYA' });
+  const ep = (await call('GET', `/cm/research?${new URLSearchParams(home.cards[0].target as Record<string, string>)}&scope=worldview`, HASIB)).data;
+  assert.equal(ep.minimal, true); assert.deepEqual(ep.cards, []); assert.equal(ep.layout, 'table');
+  assert.equal(ep.level.title, 'Episode 1 · Six days'); assert.equal(ep.level.subtitle, '2 questions · 1 note');
+  assert.deepEqual((ep.items as any[]).map((i) => [i.title, i.drill]), [['What does "refreshed" mean?', false], ['Is a day a day?', false]]);
+  assert.deepEqual((ep.notes as any[]).map((i) => i.title), ['The docs']);
+  // a link to the episode's Question bank opens the table too
+  const link = (await call('GET', '/cm/research?scope=worldview&episode=EP:dz-wv:001&kind=question', HASIB)).data;
+  assert.equal(link.layout, 'table'); assert.equal(link.level.title, 'Question bank · Episode 1 · Six days'); assert.deepEqual(link.notes, []);
 });
 
 test('every series comes as a card by itself, and every episode inside it, before anything is logged there', async () => {
