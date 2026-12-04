@@ -74,7 +74,7 @@ interface TargetRow { note_id: string; target_ref: string; relation_type: string
 interface KindRow { key: string; title: string; title_ar: string | null; hint: string | null; empty_text: string | null; accent: string | null; icon: string | null }
 interface DomainRow { key: string; title: string; title_ar: string | null; subtitle: string | null; accent: string; icon: string | null; status: string }
 interface GroupRow { domain: string; key: string; title: string; title_ar: string | null; icon: string | null; accent: string | null }
-interface SeriesRow { id: string; title: string; title_ar: string | null }
+interface SeriesRow { id: string; title: string; title_ar: string | null; meta_json: string | null }
 interface EpisodeRow { collection_id: string; seq_order: number; item_note: string | null; meta_json: string | null }
 interface SourceRow { source_id: string; source_type: string; title: string; subtitle: string | null; meta_json: string | null }
 
@@ -122,7 +122,7 @@ async function vocabulary(env: ContentEnv, user: string, circles: Circle[]) {
     query<DomainRow>(env.DB_CM, `SELECT domain_key AS key, title, title_ar, subtitle, accent, icon, status FROM cm_note_domain ORDER BY sort_order`),
     query<GroupRow>(env.DB_CM, `SELECT domain_key AS domain, group_key AS key, title, title_ar, icon, accent FROM cm_note_group ORDER BY domain_key, sort_order, title`),
     query<SeriesRow>(env.DB_CM,
-      `SELECT collection_id AS id, title, title_ar FROM cm_collections WHERE collection_type = 'series'
+      `SELECT collection_id AS id, title, title_ar, meta_json FROM cm_collections WHERE collection_type = 'series'
          AND (core_user_ref = ?${ws.length ? ` OR workspace_ref IN (${ws.map(() => '?').join(', ')})` : ''}) ORDER BY title`, [user, ...ws]),
     query<EpisodeRow>(env.DB_CM,
       `SELECT i.collection_id, i.seq_order, i.item_note, i.meta_json FROM cm_collection_items i
@@ -135,7 +135,9 @@ async function vocabulary(env: ContentEnv, user: string, circles: Circle[]) {
     const m = parse(e.meta_json);
     return { series: e.collection_id, ref: strOf(m.studio_ref) ?? `${e.collection_id}:${e.seq_order}`, no: e.seq_order, title: e.item_note ?? `Episode ${e.seq_order}` };
   });
-  return { kinds, shelves, hub, subjects, groups, series, eps };
+  // a series says which subject and sub-domain it belongs to (meta.domain, meta.category): where its card shows
+  const named = series.map((x) => { const m = parse(x.meta_json); return { id: x.id, title: x.title, title_ar: x.title_ar, domain: strOf(m.domain), category: strOf(m.category) }; });
+  return { kinds, shelves, hub, subjects, groups, series: named, eps };
 }
 type Vocab = Awaited<ReturnType<typeof vocabulary>>;
 
@@ -367,7 +369,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
       && (!f.series || (i.series ?? NONE) === f.series) && (!f.episode || (i.episode ?? NONE) === f.episode);
     // by subject, a kind with a card of its own on the home (Brainstorming, the Question bank) is kept out of the
     // sub-domains: it is reached through its card (or a search), and drills by sub-domain from there
-    const shelves = by === 'domain' ? v.shelves : [];
+    const shelves = by === 'domain' || by === 'series' ? v.shelves : [];
     const shelf = shelves.find((x) => x.key === f.kind) ?? null;
     const shelved = (i: ResearchItem) => !f.kind && !f.q && shelves.some((x) => x.key === i.kind);
     const items = all.filter((i) => inPlace(i) && !shelved(i) && (!f.kind || i.kind === f.kind) && (!f.person || isPerson(i, f.person)));
@@ -375,7 +377,15 @@ export function researchRoutes(router: Router<ContentEnv>) {
     // that is one of the steps is not a chip, so it stays applied)
     const placed = all.filter((i) => inPlace(i) && !shelved(i) && (!steps.includes('kind') || !f.kind || i.kind === f.kind) && (!steps.includes('person') || !f.person || isPerson(i, f.person)));
     const nodeId = p('parent');
-    const step = f.q || nodeId ? null : nextStep(items, steps, f, v);
+    // a place: the home, a subject, a series or an episode, before a sub-domain, kind, person or search is picked
+    const place = !nodeId && !f.group && !f.kind && !f.person && !f.q;
+    // every series comes as a card by itself, and every episode inside it, whether or not anything is logged there yet:
+    // a series belongs to the subject its row names (a series that names none shows only where every subject does)
+    const seriesHere = v.series.filter((x) => (!f.domain || x.domain === f.domain));
+    const auto: 'series' | 'episode' | null = by !== 'series' || !place ? null
+      : !f.series ? (seriesHere.length ? 'series' : null)
+        : !f.episode && v.eps.some((e) => e.series === f.series) ? 'episode' : null;
+    const step = f.q || nodeId ? null : auto ?? nextStep(items, steps, f, v);
     // the entries come a page at a time: only the ones on this page are read in full
     const limit = Math.min(Math.max(Number(p('limit')) || 30, 1), 100);
     const offset = Math.max(Number(p('offset')) || 0, 0);
@@ -415,8 +425,27 @@ export function researchRoutes(router: Router<ContentEnv>) {
     }
     // a kind with a card of its own shows that card at every place (the home, a subject, a series, an episode) until
     // a sub-domain, kind, person or search is picked: an episode's screen opens with its own Question bank
-    const place = !nodeId && !f.group && !f.kind && !f.person && !f.q;
     const leaves = place && shelves.length ? await leavesOf(env, user, circles, shelves.map((x) => x.key)) : () => 1;
+    // a series' or an episode's card, from the series themselves: it counts everything filed there (a bank by its questions)
+    const held = all.filter(inPlace);
+    const autoCards = (dim: 'series' | 'episode', values: string[], to: string): Card[] => {
+      const extra = valuesOf(held, dim, v).filter((x) => !values.includes(x) && (x === NONE || dim === 'episode'));
+      const base: Target = { by: to };
+      for (const d of ['domain', 'series'] as const) if (f[d]) base[d] = f[d]!;
+      return [...values, ...extra].map((value) => {
+        const list = held.filter((i) => valueOf(i, dim, v) === value);
+        const name = nameOf(dim, value, list, v);
+        const eps = dim === 'series' ? v.eps.filter((e) => e.series === value).length : 0;
+        const sub = dim === 'series' ? v.series.find((x) => x.id === value) : null;
+        return {
+          key: `${dim}:${value}`, title: name.title, titleAr: name.titleAr, icon: name.icon,
+          accent: name.accent ?? v.subjects.find((d) => d.key === sub?.domain)?.accent ?? null,
+          subtitle: eps ? `${eps} ${eps === 1 ? 'episode' : 'episodes'}` : null,
+          count: list.reduce((a, i) => a + (shelves.some((x) => x.key === i.kind) ? leaves(i.id) : 1), 0),
+          target: { ...base, [dim]: value }, rows: [],
+        };
+      }).filter((c) => !c.key.endsWith(`:${NONE}`) || c.count > 0);
+    };
     const dom = v.subjects.find((d) => d.key === at.domain);
     const grp = v.groups.find((g) => g.domain === at.domain && g.key === at.group);
     const ser = v.series.find((s) => s.id === at.series);
@@ -479,7 +508,9 @@ export function researchRoutes(router: Router<ContentEnv>) {
         domain: null, group: null, series: null, episode: null,
       } : {
         kind: at.kind && v.kinds.some((k) => k.key === at.kind) ? at.kind : null,
-        domain: dom?.key ?? null, group: grp?.key ?? null, series: ser?.id ?? null,
+        domain: dom?.key ?? (ser?.domain && v.subjects.some((d) => d.key === ser.domain) ? ser.domain : null),
+        group: grp?.key ?? (ser?.category && (!dom || dom.key === ser.domain) && !at.group && v.groups.some((g) => g.domain === ser.domain && g.key === ser.category) ? ser.category : null),
+        series: ser?.id ?? null,
         episode: at.episode && at.episode !== NONE && v.eps.some((e) => e.ref === at.episode) ? at.episode : null,
       },
       circles: circles.map((c) => ({ id: c.id, title: c.title, members: c.members })),
@@ -502,7 +533,10 @@ export function researchRoutes(router: Router<ContentEnv>) {
             subtitle: insideOf(held, steps, { ...f, kind: x.key }, v) ?? x.hint, count: held.reduce((a, i) => a + leaves(i.id), 0),
             target: { by, kind: x.key, ...(f.domain ? { domain: f.domain } : {}), ...(f.series ? { series: f.series } : {}), ...(f.episode ? { episode: f.episode } : {}) }, rows: [] };
         }).filter((c) => c.count > 0) : []),
-        ...(step ? cardsOf(items, step, steps, f, by, v) : []),
+        // by subject, a place opens with its series as cards (after Brainstorming and the Question bank)
+        ...(place && by === 'domain' && !f.series && !f.episode ? autoCards('series', seriesHere.map((x) => x.id), 'series').filter((c) => !c.key.endsWith(`:${NONE}`)) : []),
+        ...(auto ? autoCards(auto, auto === 'series' ? seriesHere.map((x) => x.id) : v.eps.filter((e) => e.series === f.series).map((e) => e.ref), by)
+          : step ? cardsOf(items, step, steps, f, by, v) : []),
       ],
       chips: nodeId ? [] : chips,
       items: page,

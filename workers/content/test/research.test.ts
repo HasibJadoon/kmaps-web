@@ -24,7 +24,7 @@ function env(shelves = false): ContentEnv {
     db.exec(`CREATE TABLE cm_note_stage (domain_key TEXT, stage_key TEXT, title TEXT, title_ar TEXT, hint TEXT, empty_text TEXT, accent TEXT, icon TEXT, sort_order INT DEFAULT 0)`);
     db.exec(`CREATE TABLE cm_note_domain (domain_key TEXT PRIMARY KEY, title TEXT, title_ar TEXT, subtitle TEXT, accent TEXT, icon TEXT, sort_order INT DEFAULT 0, status TEXT DEFAULT 'live')`);
     db.exec(`CREATE TABLE cm_note_group (domain_key TEXT, group_key TEXT, title TEXT, title_ar TEXT, icon TEXT, accent TEXT, sort_order INT DEFAULT 0, PRIMARY KEY (domain_key, group_key))`);
-    db.exec(`CREATE TABLE cm_collections (collection_id TEXT PRIMARY KEY, core_user_ref TEXT, collection_type TEXT, title TEXT, title_ar TEXT, workspace_ref TEXT)`);
+    db.exec(`CREATE TABLE cm_collections (collection_id TEXT PRIMARY KEY, core_user_ref TEXT, collection_type TEXT, title TEXT, title_ar TEXT, workspace_ref TEXT, meta_json TEXT DEFAULT '{}')`);
     db.exec(`CREATE TABLE cm_collection_items (item_id TEXT PRIMARY KEY, collection_id TEXT, target_ref TEXT, seq_order INT, item_note TEXT, meta_json TEXT DEFAULT '{}')`);
     db.exec(`CREATE TABLE cm_sources (source_id TEXT PRIMARY KEY, core_user_ref TEXT, source_type TEXT, title TEXT, subtitle TEXT, language TEXT,
                workspace_ref TEXT, meta_json TEXT DEFAULT '{}')`);
@@ -38,7 +38,9 @@ function env(shelves = false): ContentEnv {
     db.exec(`INSERT INTO cm_note_domain (domain_key, title, accent, sort_order, status) VALUES ('worldview','Worldview','#4BA8A4',1,'live'),
                ('quran','Qurʾān','#F2B233',2,'live'), ('research','Research','#D8B657',9,'hub')`);
     db.exec(`INSERT INTO cm_note_group (domain_key, group_key, title) VALUES ('worldview','bible','Bible')`);
-    db.exec(`INSERT INTO cm_collections VALUES ('CM:COL:series:zawiya-bible','${HASIB}','series','Revelation and Human Reason',NULL,'WS:DOZAWIYA')`);
+    db.exec(`INSERT INTO cm_collections VALUES ('CM:COL:series:zawiya-bible','${HASIB}','series','Revelation and Human Reason',NULL,'WS:DOZAWIYA','{"domain":"worldview","category":"bible"}'),
+               ('CM:COL:series:ghafir','${HASIB}','series','Ghāfir',NULL,'WS:DOZAWIYA','{"domain":"quran"}')`);
+    db.exec(`INSERT INTO cm_collection_items VALUES ('CI:2','CM:COL:series:zawiya-bible','D:2',2,'Episode 2 · Two creation stories','{"studio_ref":"EP:dz-wv:002"}')`);
     db.exec(`INSERT INTO cm_collection_items VALUES ('CI:1','CM:COL:series:zawiya-bible','D:1',1,'Episode 1 · Six days','{"studio_ref":"EP:dz-wv:001"}')`);
     db.exec(`INSERT INTO cm_notes (note_id, core_user_ref, title, body_text, domain, meta_json, visibility, workspace_ref) VALUES
                ('N:h-private','${HASIB}','Hasib alone','only mine','worldview','{"kind":"note"}','private',NULL),
@@ -113,12 +115,13 @@ test('filters: by person, kind and subject', async () => {
 
 test('every step is a screen of cards; a step with one card is passed over; the last screen is the entries', async () => {
   const call = app();
-  // Hasib has Worldview only, so the subject step is passed over: the home is Worldview's sub-domains
+  // Hasib has Worldview only, so the subject step is passed over: the home is the series, then Worldview's sub-domains
   const home = (await call('GET', '/cm/research', HASIB)).data;
   assert.equal(home.level.home, true);
   assert.deepEqual(home.items, []);
-  assert.deepEqual((home.cards as any[]).map((c) => [c.title, c.count, c.target.group, c.subtitle]),
-    [['Bible', 1, 'bible', null], ['General', 2, '_none', 'Brainstorms 1 · Notes 1']]);
+  assert.deepEqual((home.cards as any[]).map((c) => [c.title, c.count, c.target.group ?? c.target.series, c.subtitle]),
+    [['Ghāfir', 0, 'CM:COL:series:ghafir', null], ['Revelation and Human Reason', 1, 'CM:COL:series:zawiya-bible', '2 episodes'],
+      ['Bible', 1, 'bible', null], ['General', 2, '_none', 'Brainstorms 1 · Notes 1']]);
   // inside General: a card per kind
   const general = (await call('GET', '/cm/research?group=_none', HASIB)).data;
   assert.deepEqual(general.items, []);
@@ -133,7 +136,7 @@ test('every step is a screen of cards; a step with one card is passed over; the 
   assert.equal(bible.defaults.group, 'bible');
 
   const series = (await call('GET', '/cm/research?by=series', HASIB)).data;
-  assert.deepEqual((series.cards as any[]).map((c) => [c.title, c.count]), [['Revelation and Human Reason', 1], ['Not in a series', 2]]);
+  assert.deepEqual((series.cards as any[]).map((c) => [c.title, c.count]), [['Ghāfir', 0], ['Revelation and Human Reason', 1], ['Not in a series', 2]]);
   const kinds = (await call('GET', '/cm/research?by=kind', HASIB)).data;
   assert.deepEqual((kinds.cards as any[]).map((c) => c.title), ['Brainstorms', 'Questions', 'Notes']);
   const people = (await call('GET', '/cm/research?by=person', HASIB)).data;
@@ -158,7 +161,7 @@ test('Brainstorming and the Question bank have their own cards on the home, outs
   const home = (await call('GET', '/cm/research?scope=worldview', HASIB)).data;
   // the two shelves, then what is left: one note, so no more cards — it is listed
   assert.deepEqual((home.cards as any[]).map((c) => [c.title, c.count, c.target.kind, c.subtitle]),
-    [['Brainstorming', 1, 'brainstorm', 'Thinking aloud.'], ['Question bank', 1, 'question', null]]);
+    [['Brainstorming', 1, 'brainstorm', 'Thinking aloud.'], ['Question bank', 1, 'question', null], ['Revelation and Human Reason', 1, undefined, '2 episodes']]);
   assert.deepEqual(allIds(home), ['N:h-private']);
   const qb = (await call('GET', '/cm/research?scope=worldview&kind=question', HASIB)).data;
   assert.equal(qb.level.title, 'Question bank · Bible'); assert.equal(qb.level.icon, 'questionmark.bubble.fill');
@@ -188,10 +191,10 @@ test('scoped to one subject (Worldview): only its entries, never another subject
   const call = app();
   const wv = (await call('GET', '/cm/research?scope=worldview', HASIB)).data;
   assert.equal(wv.level.home, true);
-  assert.deepEqual((wv.cards as any[]).map((c) => [c.title, c.count]), [['Bible', 1], ['General', 2]]);
+  assert.deepEqual((wv.cards as any[]).map((c) => [c.title, c.count]), [['Revelation and Human Reason', 1], ['Bible', 1], ['General', 2]]);
   assert.deepEqual((wv.facets.domains as any[]).map((d) => d.key), ['worldview']);
   const sadaf = (await call('GET', '/cm/research?scope=worldview', SADAF)).data;   // her notes are all Qurʾān
-  assert.deepEqual(sadaf.cards, []); assert.deepEqual(sadaf.items, []); assert.equal(sadaf.total, 0);
+  assert.deepEqual(sadaf.cards, []); assert.deepEqual(sadaf.items, []); assert.equal(sadaf.total, 0);   // nor a series that is not hers
   const list = (await call('GET', '/cm/research?scope=worldview&group=_none&kind=note', HASIB)).data;
   assert.equal(list.level.title, 'General · Notes');
   assert.deepEqual(allIds(list), ['N:h-private']);
@@ -288,6 +291,32 @@ test('the Question bank is a tree: a bank holds sections, a section holds questi
   assert.match(page.body, /## References\n\n- \*\*Passage\*\* · \[Exodus 31:17\]\(https:\/\/www\.sefaria\.org\/Exodus\.31\.17\) · and on the seventh day he rested\n- \*\*Book\*\* · City of God · Book 11/);
   assert.ok(page.body.includes(`## Questions\n\n- [What does "refreshed" mean?](com.kmaps.app://reader/cm/research/note/${encodeURIComponent(sub.id)})`));
   assert.match(page.body, /## The Hebrew verb\n\n_Note · Me · /);
+});
+
+test('every series comes as a card by itself, and every episode inside it, before anything is logged there', async () => {
+  const call = app({ shelves: true });
+  // Worldview's home: its own series only (Ghāfir is the Qurʾān's), as a card that opens the series
+  const home = (await call('GET', '/cm/research?scope=worldview', ALI)).data;
+  const card = (home.cards as any[]).find((c) => c.key === 'series:CM:COL:series:zawiya-bible');
+  assert.deepEqual([card.title, card.subtitle, card.icon, card.accent, card.target], ['Revelation and Human Reason', '2 episodes', 'rectangle.stack', '#4BA8A4',
+    { by: 'series', domain: 'worldview', series: 'CM:COL:series:zawiya-bible' }]);
+  assert.ok(!(home.cards as any[]).some((c) => c.title === 'Ghāfir'));
+  // the series: the Question bank across it, then both episodes — the second has nothing yet and still shows
+  const ser = (await call('GET', '/cm/research?scope=worldview&by=series&series=CM:COL:series:zawiya-bible', ALI)).data;
+  assert.equal(ser.level.title, 'Revelation and Human Reason');
+  assert.deepEqual((ser.cards as any[]).map((c) => [c.title, c.count, c.target.kind ?? c.target.episode]),
+    [['Question bank', 1, 'question'], ['Episode 1 · Six days', 1, 'EP:dz-wv:001'], ['Episode 2 · Two creation stories', 0, 'EP:dz-wv:002']]);
+  // an empty episode: nothing listed, and a quick log opens filed there, in the series' own subject and sub-domain
+  const ep2 = (await call('GET', '/cm/research?scope=worldview&by=series&series=CM:COL:series:zawiya-bible&episode=EP:dz-wv:002', ALI)).data;
+  assert.deepEqual(ep2.cards, []); assert.deepEqual(ep2.items, []);
+  assert.equal(ep2.level.title, 'Revelation and Human Reason · Episode 2 · Two creation stories');
+  assert.deepEqual(ep2.defaults, { kind: null, domain: 'worldview', group: 'bible', series: 'CM:COL:series:zawiya-bible', episode: 'EP:dz-wv:002' });
+  // the Series tab, everywhere: every series the reader can see
+  const tab = (await call('GET', '/cm/research?by=series', ALI)).data;
+  assert.deepEqual((tab.cards as any[]).filter((c) => c.key.startsWith('series:')).map((c) => [c.title, c.count]),
+    [['Ghāfir', 0], ['Revelation and Human Reason', 1], ['Not in a series', 1]]);
+  const hers = (await call('GET', '/cm/research?by=series', SADAF)).data;   // no series is hers: her notes are simply listed
+  assert.deepEqual(hers.cards, []); assert.deepEqual(allIds(hers), ['N:s-other-ws', 'N:s-own']);
 });
 
 test('the doc space shares the same way: a workspace note opens for its members only', async () => {
