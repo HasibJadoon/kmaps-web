@@ -204,6 +204,7 @@ const CACHEABLE: Array<[RegExp, Family]> = [
   [/^\/timeline\/[^/]+$/, 'store'],
   [/^\/debates$/, 'store'],
   [/^\/big-questions(\/[^/]+)?$/, 'store'],
+  [/^\/reader\/big-question\/[^/]+$/, 'store'],
   [/^\/tradition-shelf$/, 'store'],
   [/^\/rhetoric\/(cards|terms|devices|facets)$/, 'store'],
   [/^\/rhetoric\/terms\/[^/]+(\/cards)?$/, 'store'],

@@ -225,7 +225,9 @@ async function buildAtlas(env: WorldviewEnv): Promise<Built> {
     const rooms = rows.filter((r) => r.kind === 'room').map((room) => {
       const shelves = kids(room.id).map((s) => {
         const its = meta(s).view ? ageView(s) : items(s.id);
-        return { id: s.id, title: s.title, title_ar: s.title_ar, tagline: s.tagline, layout: s.layout ?? null, ...shelfSpan(s, its), items: its };
+        // a shelf with a way is that one screen (Faiths ▸ Big questions): it opens straight onto it, with no timeline
+        return { id: s.id, title: s.title, title_ar: s.title_ar, tagline: s.tagline, layout: s.layout ?? null, way: s.way ?? null,
+                 ...shelfSpan(s, its), items: its };
       });
       const all = flat(shelves.flatMap((s) => s.items));
       return {
@@ -427,7 +429,7 @@ const fold = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\
 
 export function atlasRoutes(router: Router<WorldviewEnv>) {
   // The whole tree — for older app builds and the Global Terms fields.
-  dual(router, 'get', '/atlas', async (_req, env) => ok(await cached(env, 'atlas:v4', () => buildAtlas(env))));
+  dual(router, 'get', '/atlas', async (_req, env) => ok(await cached(env, 'atlas:v5', () => buildAtlas(env))));
 
   // The home: the rooms, with their counts; no shelves.
   // Each slice is kept on its own too, so a fresh isolate reads a few KB,
@@ -476,7 +478,7 @@ export function atlasRoutes(router: Router<WorldviewEnv>) {
   dual(router, 'get', '/atlas/search', async (req, env) => {
     const q = fold(new URL(req.url).searchParams.get('q')).trim();
     if (!q) return ok({ rooms: [], shelves: [], items: [] });
-    const { rooms } = (await cached(env, 'atlas:v4', () => buildAtlas(env))) as { rooms: Room[] };
+    const { rooms } = (await cached(env, 'atlas:v5', () => buildAtlas(env))) as { rooms: Room[] };
     const hit = (...xs: unknown[]) => xs.some((x) => fold(x).includes(q));
     const where = (r: Room) => ({ id: r.id, title: r.title, color: r.color });
     const seen = new Set<string>();
