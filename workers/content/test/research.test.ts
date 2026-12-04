@@ -13,7 +13,7 @@ import type { ContentEnv } from '../src/env';
 const HASIB = 'CORE:H', ALI = 'CORE:A', SADAF = 'CORE:S';
 const DZ = { id: 'WS:DOZAWIYA', title: 'Do Zāwiya', members: [{ id: HASIB, name: 'Hasib' }, { id: ALI, name: 'Ali' }] };
 
-function env(): ContentEnv {
+function env(shelves = false): ContentEnv {
   const DB_CM = fakeD1((db) => {
     db.exec(`CREATE TABLE cm_notes (note_id TEXT PRIMARY KEY, core_user_ref TEXT NOT NULL, note_type TEXT DEFAULT 'note', title TEXT,
                body_text TEXT DEFAULT '', is_pinned INT DEFAULT 0, tags_json TEXT DEFAULT '[]', workspace_ref TEXT, meta_json TEXT DEFAULT '{}',
@@ -33,6 +33,8 @@ function env(): ContentEnv {
                ('research','log','Source log','books.vertical','Nothing logged yet.',1), ('research','brainstorm','Brainstorm','lightbulb',NULL,2),
                ('research','question','Question','questionmark.bubble',NULL,3), ('research','note','Note','note.text',NULL,4),
                ('worldview','brainstorm','Brainstorm',NULL,NULL,1)`);
+    if (shelves) db.exec(`INSERT INTO cm_note_stage (domain_key, stage_key, title, icon, hint, sort_order) VALUES
+               ('research.home','brainstorm','Brainstorming','lightbulb.fill','Thinking aloud.',1), ('research.home','question','Question bank','questionmark.bubble.fill',NULL,2)`);
     db.exec(`INSERT INTO cm_note_domain (domain_key, title, accent, sort_order, status) VALUES ('worldview','Worldview','#4BA8A4',1,'live'),
                ('quran','Qurʾān','#F2B233',2,'live'), ('research','Research','#D8B657',9,'hub')`);
     db.exec(`INSERT INTO cm_note_group (domain_key, group_key, title) VALUES ('worldview','bible','Bible')`);
@@ -56,10 +58,10 @@ function env(): ContentEnv {
   return { DB_CM, CORE } as unknown as ContentEnv;
 }
 
-function app() {
+function app(opts: { shelves?: boolean } = {}) {
   const r = new Router<ContentEnv>();
   researchRoutes(r); docSpaceRoutes(r);
-  const e = env();
+  const e = env(opts.shelves);
   return async (method: string, path: string, user: string, body?: unknown) => {
     const res = await r.handle(new Request(`http://internal.k-maps.local${path}`, {
       method, body: body === undefined ? undefined : JSON.stringify(body),
@@ -74,9 +76,8 @@ const allIds = (data: any) => (data.items as any[]).map((i) => i.id).sort();
 async function reach(call: ReturnType<typeof app>, user: string, params: Record<string, string> = {}): Promise<string[]> {
   const qs = new URLSearchParams(params).toString();
   const { data } = await call('GET', `/cm/research${qs ? `?${qs}` : ''}`, user);
-  if (!data.cards.length) return allIds(data);
   const below = await Promise.all((data.cards as any[]).map((c) => reach(call, user, Object.fromEntries(Object.entries(c.target).filter(([, x]) => x)) as Record<string, string>)));
-  return below.flat().sort();
+  return [...new Set([...allIds(data), ...below.flat()])].sort();
 }
 
 test('each reader sees their own notes and the ones shared into their workspaces, nothing else', async () => {
@@ -150,6 +151,27 @@ test('entries offer chips for what the steps do not cover, and a quick log opens
   const none = (await call('GET', '/cm/research?by=series&series=_none', HASIB)).data;
   assert.deepEqual((none.chips as any[]).map((c) => [c.param, c.title, c.count]), [['kind', 'Brainstorm', 1], ['kind', 'Note', 1], ['person', 'Ali', 1], ['person', 'Me', 1]]);
   assert.deepEqual(allIds((await call('GET', '/cm/research?by=series&series=_none&kind=note', HASIB)).data), ['N:h-private']);
+});
+
+test('Brainstorming and the Question bank have their own cards on the home, outside the sub-domains', async () => {
+  const call = app({ shelves: true });
+  const home = (await call('GET', '/cm/research?scope=worldview', HASIB)).data;
+  // the two shelves, then what is left: one note, so no more cards — it is listed
+  assert.deepEqual((home.cards as any[]).map((c) => [c.title, c.count, c.target.kind, c.subtitle]),
+    [['Brainstorming', 1, 'brainstorm', 'Thinking aloud.'], ['Question bank', 1, 'question', null]]);
+  assert.deepEqual(allIds(home), ['N:h-private']);
+  const qb = (await call('GET', '/cm/research?scope=worldview&kind=question', HASIB)).data;
+  assert.equal(qb.level.title, 'Question bank · Bible'); assert.equal(qb.level.icon, 'questionmark.bubble.fill');
+  assert.deepEqual(allIds(qb), ['N:h-shared']);
+  assert.equal(qb.defaults.kind, 'question'); assert.equal(qb.defaults.group, 'bible');
+  // the Bible sub-domain no longer holds the question: it is on its shelf
+  assert.deepEqual(await reach(call, HASIB, { scope: 'worldview', group: 'bible' }), []);
+  // nothing is lost: every entry is still reached from the home, and a search finds a shelved one
+  assert.deepEqual(await reach(call, HASIB, { scope: 'worldview' }), ['N:a-shared', 'N:h-private', 'N:h-shared']);
+  assert.deepEqual(allIds((await call('GET', '/cm/research?scope=worldview&q=scripture', HASIB)).data), ['N:h-shared']);
+  // the other ways of grouping are unchanged
+  const kinds = (await call('GET', '/cm/research?by=kind', HASIB)).data;
+  assert.deepEqual((kinds.cards as any[]).map((c) => c.title), ['Brainstorms', 'Questions', 'Notes']);
 });
 
 test('a list comes a page at a time, cards with their opening line; the home reads no text', async () => {

@@ -17,6 +17,9 @@ import { circlesOf, visibleTo, peopleOf, type Circle } from '../circles';
 import { minutesOf, type ReaderDocument } from '../reader';
 
 const HUB = 'research';
+/** Kinds with a card of their own on the hub's home, outside the sub-domains (Brainstorming, the Question bank): their
+ *  words are cm_note_stage rows under this key, one per kind. */
+const SHELVES = 'research.home';
 /** A source log names what was read or heard; these are the kinds of thing it can be. */
 const SOURCE_KIND = 'log';
 const SOURCE_TYPES = [
@@ -69,8 +72,9 @@ export function ledeOf(body: string): string | null {
 /** Everything the hub needs to name things, read once. */
 async function vocabulary(env: ContentEnv, user: string, circles: Circle[]) {
   const ws = circles.map((c) => c.id);
-  const [kinds, domains, groups, series, episodes] = await Promise.all([
+  const [kinds, shelves, domains, groups, series, episodes] = await Promise.all([
     query<KindRow>(env.DB_CM, `SELECT stage_key AS key, title, title_ar, hint, empty_text, accent, icon FROM cm_note_stage WHERE domain_key = ? ORDER BY sort_order`, [HUB]),
+    query<KindRow>(env.DB_CM, `SELECT stage_key AS key, title, title_ar, hint, empty_text, accent, icon FROM cm_note_stage WHERE domain_key = ? ORDER BY sort_order`, [SHELVES]),
     query<DomainRow>(env.DB_CM, `SELECT domain_key AS key, title, title_ar, subtitle, accent, icon, status FROM cm_note_domain ORDER BY sort_order`),
     query<GroupRow>(env.DB_CM, `SELECT domain_key AS domain, group_key AS key, title, title_ar, icon, accent FROM cm_note_group ORDER BY domain_key, sort_order, title`),
     query<SeriesRow>(env.DB_CM,
@@ -87,7 +91,7 @@ async function vocabulary(env: ContentEnv, user: string, circles: Circle[]) {
     const m = parse(e.meta_json);
     return { series: e.collection_id, ref: strOf(m.studio_ref) ?? `${e.collection_id}:${e.seq_order}`, no: e.seq_order, title: e.item_note ?? `Episode ${e.seq_order}` };
   });
-  return { kinds, hub, subjects, groups, series, eps };
+  return { kinds, shelves, hub, subjects, groups, series, eps };
 }
 type Vocab = Awaited<ReturnType<typeof vocabulary>>;
 
@@ -213,6 +217,17 @@ export function nextStep(items: ResearchItem[], steps: Dim[], picked: Partial<Re
   return null;
 }
 
+/** What a card holds, in one line: the values of the step after it, with their counts. */
+function insideOf(list: ResearchItem[], steps: Dim[], picked: Partial<Record<Dim, string | null>>, v: Vocab): string | null {
+  const after = nextStep(list, steps, picked, v);
+  if (!after) return null;
+  const parts = valuesOf(list, after, v).map((x) => {
+    const sub = list.filter((i) => valueOf(i, after, v) === x);
+    return `${nameOf(after, x, sub, v).title} ${sub.length}`;
+  });
+  return `${parts.slice(0, 4).join(' · ')}${parts.length > 4 ? ' …' : ''}`;
+}
+
 /** One screen of cards: a card per value of the step, each saying what is inside it (the step after). */
 export function cardsOf(items: ResearchItem[], step: Dim, steps: Dim[], picked: Partial<Record<Dim, string | null>>, by: string, v: Vocab): Card[] {
   const base: Target = { by };
@@ -220,14 +235,9 @@ export function cardsOf(items: ResearchItem[], step: Dim, steps: Dim[], picked: 
   return valuesOf(items, step, v).map((value) => {
     const list = items.filter((i) => valueOf(i, step, v) === value);
     const name = nameOf(step, value, list, v);
-    const after = nextStep(list, steps, { ...picked, [step]: value }, v);
-    const inside = after ? valuesOf(list, after, v).map((x) => {
-      const sub = list.filter((i) => valueOf(i, after, v) === x);
-      return `${nameOf(after, x, sub, v).title} ${sub.length}`;
-    }) : [];
     return {
       key: `${step}:${value}`, title: name.title, titleAr: name.titleAr, icon: name.icon, accent: name.accent,
-      subtitle: inside.length ? `${inside.slice(0, 4).join(' · ')}${inside.length > 4 ? ' …' : ''}` : name.hint,
+      subtitle: insideOf(list, steps, { ...picked, [step]: value }, v) ?? name.hint,
       count: list.length, target: { ...base, [step]: value }, rows: [],
     };
   });
@@ -265,10 +275,15 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const inPlace = (i: ResearchItem) =>
       (!f.domain || domainOf(i, v) === f.domain) && (!f.group || groupOf(i, v) === f.group)
       && (!f.series || (i.series ?? NONE) === f.series) && (!f.episode || (i.episode ?? NONE) === f.episode);
-    const items = all.filter((i) => inPlace(i) && (!f.kind || i.kind === f.kind) && (!f.person || isPerson(i, f.person)));
+    // by subject, a kind with a card of its own on the home (Brainstorming, the Question bank) is kept out of the
+    // sub-domains: it is reached through its card (or a search), and drills by sub-domain from there
+    const shelves = by === 'domain' ? v.shelves : [];
+    const shelf = shelves.find((x) => x.key === f.kind) ?? null;
+    const shelved = (i: ResearchItem) => !f.kind && !f.q && shelves.some((x) => x.key === i.kind);
+    const items = all.filter((i) => inPlace(i) && !shelved(i) && (!f.kind || i.kind === f.kind) && (!f.person || isPerson(i, f.person)));
     // what the chips count over: this screen's entries before the chips themselves narrow them (a kind or a person
     // that is one of the steps is not a chip, so it stays applied)
-    const placed = all.filter((i) => inPlace(i) && (!steps.includes('kind') || !f.kind || i.kind === f.kind) && (!steps.includes('person') || !f.person || isPerson(i, f.person)));
+    const placed = all.filter((i) => inPlace(i) && !shelved(i) && (!steps.includes('kind') || !f.kind || i.kind === f.kind) && (!steps.includes('person') || !f.person || isPerson(i, f.person)));
     const step = f.q ? null : nextStep(items, steps, f, v);
     // the entries come a page at a time: only the ones on this page are read in full
     const limit = Math.min(Math.max(Number(p('limit')) || 30, 1), 100);
@@ -294,9 +309,10 @@ export function researchRoutes(router: Router<ContentEnv>) {
       ser?.title ?? (at.series === NONE ? 'Not in a series' : null),
       at.episode ? v.eps.find((e) => e.ref === at.episode)?.title ?? (at.episode === NONE ? GENERAL : null) : null,
       steps.includes('person') && at.person ? (at.person === 'me' ? 'Me' : people.get(at.person) ?? null) : null,
-      at.kind && steps.includes('kind') ? plural(kindRow?.title ?? placed.find((i) => i.kind === at.kind)?.kindTitle ?? at.kind) : null,
+      shelf ? null : at.kind && steps.includes('kind') ? plural(kindRow?.title ?? placed.find((i) => i.kind === at.kind)?.kindTitle ?? at.kind) : null,
       f.q ? `“${f.q}”` : null,
     ].filter(Boolean) as string[];
+    if (shelf) names.unshift(shelf.title);
 
     // chips narrow a list by what is in it; none when there is only one of a thing, or when that is what was picked
     const chips: { param: string; value: string; title: string; icon: string | null; count: number }[] = [];
@@ -331,8 +347,8 @@ export function researchRoutes(router: Router<ContentEnv>) {
         title: home ? v.hub?.title ?? 'Research' : names.join(' · ') || 'Research',
         titleAr: home ? v.hub?.title_ar ?? null : (grp ? null : dom?.title_ar ?? null),
         subtitle: home ? v.hub?.subtitle ?? null : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
-        icon: grp?.icon ?? dom?.icon ?? kindRow?.icon ?? null,
-        accent: grp?.accent ?? dom?.accent ?? kindRow?.accent ?? v.hub?.accent ?? null,
+        icon: shelf?.icon ?? grp?.icon ?? dom?.icon ?? kindRow?.icon ?? null,
+        accent: shelf?.accent ?? grp?.accent ?? dom?.accent ?? kindRow?.accent ?? v.hub?.accent ?? null,
       },
       // how a quick log opens from here: filed where the reader is
       defaults: {
@@ -353,7 +369,15 @@ export function researchRoutes(router: Router<ContentEnv>) {
           ...[...people].filter(([id]) => id !== user).map(([id, name]) => ({ id, name, count: count(all, (i) => i.authorId === id) }))],
       },
       total: items.length,
-      cards: step ? cardsOf(items, step, steps, f, by, v) : [],
+      cards: [
+        ...(home ? shelves.map((x) => {
+          const list = all.filter((i) => i.kind === x.key);
+          return { key: `shelf:${x.key}`, title: x.title, titleAr: x.title_ar, icon: x.icon, accent: x.accent,
+            subtitle: insideOf(list, steps, { ...f, kind: x.key }, v) ?? x.hint, count: list.length,
+            target: { by, kind: x.key, ...(scope ? { domain: scope.key } : {}) }, rows: [] };
+        }).filter((c) => c.count > 0) : []),
+        ...(step ? cardsOf(items, step, steps, f, by, v) : []),
+      ],
       chips,
       items: page,
       nextOffset: !step && offset + limit < items.length ? offset + limit : null,
