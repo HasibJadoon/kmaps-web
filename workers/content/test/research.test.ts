@@ -236,6 +236,55 @@ test('a reply under a shared question stays shared and shows in its page', async
   assert.match(page.data.body, /## My answer\n\n_Note · Ali · /);
 });
 
+test('the Question bank is a tree: a bank holds sections, a section holds questions, a question holds its notes and references', async () => {
+  const call = app({ shelves: true });
+  // N:h-shared is the bank (episode 1); two questions under it, in the order written; one carries references
+  const refs = [{ type: 'passage', title: 'Exodus 31:17', where: 'and on the seventh day he rested', url: 'https://www.sefaria.org/Exodus.31.17' },
+    { type: 'book', title: 'City of God', where: 'Book 11' }, { type: 'tablet', title: 'Something else' }];
+  const q1 = (await call('POST', '/cm/research', HASIB, { kind: 'question', title: 'Did God rest?', parent: 'N:h-shared', refs })).data;
+  const q2 = (await call('POST', '/cm/research', ALI, { kind: 'question', title: 'Is a day a day?', parent: 'N:h-shared' })).data;
+  const sub = (await call('POST', '/cm/research', HASIB, { kind: 'question', title: 'What does "refreshed" mean?', parent: q1.id })).data;
+  const note = (await call('POST', '/cm/research', ALI, { kind: 'note', title: 'The Hebrew verb', body: 'It is a breath.', parent: q1.id })).data;
+  assert.equal(q1.sharedWith, 'Do Zāwiya'); assert.equal(q1.parent, 'N:h-shared');
+  assert.deepEqual(q1.refs.map((r: any) => [r.type, r.typeTitle, r.icon, r.title, r.where, r.url]), [
+    ['passage', 'Passage', 'text.quote', 'Exodus 31:17', 'and on the seventh day he rested', 'https://www.sefaria.org/Exodus.31.17'],
+    ['book', 'Book', 'book.closed', 'City of God', 'Book 11', null], ['tablet', 'Tablet', 'link', 'Something else', null, null]]);
+  assert.equal((await call('POST', '/cm/research', HASIB, { title: 'x', refs: [{ type: 'link' }] })).status, 400);
+  assert.equal((await call('POST', '/cm/research', HASIB, { title: 'x', refs: [{ title: 'bad', url: 'javascript:alert(1)' }] })).status, 400);
+
+  // the episode's own screen opens with its Question bank, which counts the questions in the tree, not the bank
+  const ep = (await call('GET', '/cm/research?episode=EP:dz-wv:001', HASIB)).data;
+  const bankCard = (ep.cards as any[]).find((c) => c.key === 'shelf:question');
+  assert.equal(bankCard.title, 'Question bank'); assert.equal(bankCard.count, 2);   // q2 and q1's sub-question are the leaves
+  assert.equal(bankCard.target.episode, 'EP:dz-wv:001'); assert.equal(bankCard.target.kind, 'question');
+  const bank = (await call('GET', '/cm/research?kind=question&episode=EP:dz-wv:001', HASIB)).data;
+  assert.equal(bank.level.title, 'Question bank · Worldview · Bible · Episode 1 · Six days');
+  assert.deepEqual((bank.items as any[]).map((i) => [i.id, i.drill, i.parts]), [['N:h-shared', true, '2 questions']]);
+
+  // the bank as a screen: its questions in order, each saying what hangs under it
+  const top = (await call('GET', '/cm/research?parent=N:h-shared', ALI)).data;
+  assert.equal(top.level.title, 'Why re-read scripture?'); assert.equal(top.level.subtitle, '2 questions');
+  assert.equal(top.node.id, 'N:h-shared'); assert.equal(top.node.body, 'The question.'); assert.deepEqual(top.trail, []);
+  assert.deepEqual(top.cards, []); assert.equal(top.total, 2); assert.equal(top.defaults.kind, 'question');
+  assert.deepEqual((top.items as any[]).map((i) => [i.title, i.drill, i.parts]),
+    [['Did God rest?', true, '1 question · 1 note · 3 references'], ['Is a day a day?', true, null]]);
+  // one question: its sub-question and its note; the way back up; a note on it is the next thing to write
+  const one = (await call('GET', `/cm/research?parent=${q1.id}`, HASIB)).data;
+  assert.deepEqual(one.trail, [{ id: 'N:h-shared', title: 'Why re-read scripture?' }]);
+  assert.equal(one.node.refs.length, 3);
+  assert.deepEqual((one.items as any[]).map((i) => [i.id, i.kind, i.drill]), [[sub.id, 'question', true], [note.id, 'note', false]]);
+  const leaf = (await call('GET', `/cm/research?parent=${q2.id}`, HASIB)).data;
+  assert.deepEqual(leaf.items, []); assert.equal(leaf.defaults.kind, 'note'); assert.equal(leaf.level.subtitle, 'Question');
+  // nobody outside the workspace opens it
+  assert.equal((await call('GET', `/cm/research?parent=${q1.id}`, SADAF)).status, 404);
+
+  // read as a page: the references, the sub-question as a link to its own page, the note in full
+  const page = (await call('GET', `/cm/research/note/${q1.id}`, ALI)).data;
+  assert.match(page.body, /## References\n\n- \*\*Passage\*\* · \[Exodus 31:17\]\(https:\/\/www\.sefaria\.org\/Exodus\.31\.17\) · and on the seventh day he rested\n- \*\*Book\*\* · City of God · Book 11/);
+  assert.ok(page.body.includes(`## Questions\n\n- [What does "refreshed" mean?](com.kmaps.app://reader/cm/research/note/${encodeURIComponent(sub.id)})`));
+  assert.match(page.body, /## The Hebrew verb\n\n_Note · Me · /);
+});
+
 test('the doc space shares the same way: a workspace note opens for its members only', async () => {
   const call = app();
   assert.equal((await call('GET', '/cm/docspace/N:a-shared', HASIB)).status, 200);

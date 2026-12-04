@@ -28,11 +28,48 @@ const SOURCE_TYPES = [
   { key: 'article', title: 'Article or page', icon: 'doc.richtext' }, { key: 'course', title: 'Course', icon: 'graduationcap' },
 ];
 
+/** What a note can point to — a book, a passage of scripture or of a book, a page, one of our own docs, anything. */
+const REF_TYPES = [...SOURCE_TYPES, { key: 'passage', title: 'Passage', icon: 'text.quote' }, { key: 'doc', title: 'Our doc', icon: 'doc.text' },
+  { key: 'link', title: 'Link', icon: 'link' }];
+export interface Ref { type: string; typeTitle: string; icon: string; title: string; where: string | null; url: string | null }
+
+/** The references kept on a note (meta.refs): each a type, a title, where in it (a verse, a page), and a link. */
+function refsOf(meta: Record<string, unknown>): Ref[] {
+  const raw = Array.isArray(meta.refs) ? meta.refs : [];
+  return raw.flatMap((r): Ref[] => {
+    if (!r || typeof r !== 'object') return [];
+    const o = r as Record<string, unknown>;
+    const title = strOf(o.title);
+    if (!title) return [];
+    const type = strOf(o.type) ?? 'link';
+    const known = REF_TYPES.find((t) => t.key === type);
+    return [{ type, typeTitle: known?.title ?? type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), icon: known?.icon ?? 'link', title, where: strOf(o.where), url: strOf(o.url) }];
+  });
+}
+
+/** References as a quick log sends them, cleaned for meta.refs; null when one is malformed. */
+function refsIn(raw: unknown): Array<Record<string, string>> | null {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > 40) return null;
+  const out: Array<Record<string, string>> = [];
+  for (const r of raw) {
+    if (!r || typeof r !== 'object') return null;
+    const o = r as Record<string, unknown>;
+    const title = strOf(o.title);
+    if (!title) return null;
+    const url = strOf(o.url);
+    if (url && !/^(https?:\/\/|com\.kmaps\.app:\/\/)/.test(url)) return null;
+    out.push({ type: slug(strOf(o.type) ?? 'link') || 'link', title, ...(strOf(o.where) ? { where: strOf(o.where)! } : {}), ...(url ? { url } : {}) });
+  }
+  return out;
+}
+
 interface NoteRow {
   id: string; core_user_ref: string; title: string | null; body: string; domain: string | null;
   meta_json: string | null; tags_json: string | null; visibility: string; workspace_ref: string | null;
   parent_ref: string | null; created_at: string; updated_at: string; children: number;
 }
+interface ChildCount { parent: string; kind: string | null; n: number }
 interface TargetRow { note_id: string; target_ref: string; relation_type: string }
 interface KindRow { key: string; title: string; title_ar: string | null; hint: string | null; empty_text: string | null; accent: string | null; icon: string | null }
 interface DomainRow { key: string; title: string; title_ar: string | null; subtitle: string | null; accent: string; icon: string | null; status: string }
@@ -50,10 +87,15 @@ export interface ResearchItem {
   tags: string[]; children: number; accent: string | null; updatedAt: string;
   /** What it belongs to, in one line: its episode or series, and its source. */
   line: string | null;
+  /** What it points to: books, passages, links (meta.refs). */
+  refs: Ref[];
+  /** What hangs under it, in one line ("3 questions · 2 notes · 1 reference"), and whether it opens as a screen of its own. */
+  parts: string | null; drill: boolean; parent: string | null;
 }
 
 const parse = (s: string | null): Record<string, unknown> => { try { const v = JSON.parse(s ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 const strOf = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const plural = (t: string) => (/s$/i.test(t) ? t : `${t}s`);
 const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
 /** The line a card opens with: the first line of prose, links as their words, no heading, list, panel or block. */
@@ -98,12 +140,11 @@ type Vocab = Awaited<ReturnType<typeof vocabulary>>;
 /** A note's columns. `body`: 'none' for the light rows the hub counts and filters with (no text is read), 'head' for a
  *  card (enough of the text to find its opening line), 'full' is read apart, by the page that shows it. */
 const select = (body: 'none' | 'head') => `SELECT n.note_id AS id, n.core_user_ref, n.title, ${body === 'none' ? `''` : `substr(n.body_text, 1, 4000)`} AS body,
-                       n.domain, n.meta_json, n.tags_json, n.visibility, n.workspace_ref, n.parent_ref, n.created_at, n.updated_at,
-                       ${body === 'none' ? '0' : `(SELECT COUNT(*) FROM cm_notes c WHERE c.parent_ref = n.note_id AND c.deleted_at IS NULL)`} AS children
+                       n.domain, n.meta_json, n.tags_json, n.visibility, n.workspace_ref, n.parent_ref, n.created_at, n.updated_at, 0 AS children
                   FROM cm_notes n`;
 
 /** A note as a hub card, named from the vocabulary. */
-function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow>, v: Vocab, user: string, people: Map<string, string>, circles: Circle[]): ResearchItem {
+function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow>, v: Vocab, user: string, people: Map<string, string>, circles: Circle[], under: ChildCount[] = []): ResearchItem {
   const meta = parse(n.meta_json);
   const kindKey = strOf(meta.kind) ?? 'note';
   const kind = v.kinds.find((k) => k.key === kindKey);
@@ -118,6 +159,16 @@ function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow
   const sm = src ? parse(src.meta_json) : {};
   let tags: string[] = [];
   try { const a = JSON.parse(n.tags_json ?? '[]'); if (Array.isArray(a)) tags = a.map(String); } catch { /* none */ }
+  const refs = refsOf(meta);
+  // what hangs under it, by kind, in the kinds' own order
+  const mine = under.filter((c) => c.parent === n.id);
+  const kindName = (k: string) => (v.kinds.find((x) => x.key === k)?.title ?? k.replace(/_/g, ' ')).toLowerCase();
+  const byKind = new Map<string, number>();
+  for (const c of mine) { const k = c.kind ?? 'note'; byKind.set(k, (byKind.get(k) ?? 0) + c.n); }
+  const order = (k: string) => { const i = v.kinds.findIndex((x) => x.key === k); return k === 'question' ? -1 : i < 0 ? 99 : i; };
+  const hanging = [...byKind].sort((a, b) => order(a[0]) - order(b[0])).map(([k, c]) => `${c} ${c === 1 ? kindName(k) : plural(kindName(k))}`);
+  if (refs.length) hanging.push(`${refs.length} ${refs.length === 1 ? 'reference' : 'references'}`);
+  const below = mine.reduce((a, c) => a + c.n, 0);
   return {
     id: n.id, kind: kindKey, kindTitle: kind?.title ?? kindKey.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), kindIcon: kind?.icon ?? null,
     title: n.title?.trim() || ledeOf(n.body) || 'Untitled', lede: n.title?.trim() ? ledeOf(n.body) : null,
@@ -128,7 +179,8 @@ function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow
     series, seriesTitle: series ? v.series.find((s) => s.id === series)?.title ?? null : null,
     episode, episodeTitle: episode ? v.eps.find((e) => e.ref === episode)?.title ?? null : null,
     source: src ? { id: src.source_id, type: src.source_type, title: src.title, by: src.subtitle, url: strOf(sm.url) } : null,
-    tags: tags.slice(0, 6), children: n.children, accent: grp?.accent ?? kind?.accent ?? dom?.accent ?? null, updatedAt: n.updated_at,
+    refs, parts: hanging.join(' · ') || null, drill: below > 0 || kindKey === 'question', parent: n.parent_ref,
+    tags: tags.slice(0, 6), children: below, accent: grp?.accent ?? kind?.accent ?? dom?.accent ?? null, updatedAt: n.updated_at,
     line: [episode ? v.eps.find((e) => e.ref === episode)?.title : series ? v.series.find((x) => x.id === series)?.title : null,
       src ? [src.title, src.subtitle].filter(Boolean).join(' · ') : null].filter(Boolean).join('  ·  ') || null,
   };
@@ -152,8 +204,21 @@ async function itemsFor(env: ContentEnv, user: string, circles: Circle[], v: Voc
     cond.push(`(n.title LIKE ? ESCAPE '\\' OR n.body_text LIKE ? ESCAPE '\\' OR n.tags_json LIKE ? ESCAPE '\\')`);
     params.push(like, like, like);
   }
-  const notes = await query<NoteRow>(env.DB_CM, `${select(where.light ? 'none' : 'head')} WHERE ${cond.join(' AND ')} ORDER BY n.updated_at DESC, n.note_id LIMIT 2000`, params);
+  // under a parent the order is the hierarchy's own (meta.seq, then as written); elsewhere, the latest first
+  const order = where.parent ? `COALESCE(json_extract(n.meta_json, '$.seq'), 1000000), n.created_at, n.note_id` : `n.updated_at DESC, n.note_id`;
+  const notes = await query<NoteRow>(env.DB_CM, `${select(where.light ? 'none' : 'head')} WHERE ${cond.join(' AND ')} ORDER BY ${order} LIMIT 2000`, params);
   if (!notes.length) return [];
+  // what hangs under each (sub-questions, notes), by kind — only for the cards that are shown
+  const under: ChildCount[] = [];
+  if (!where.light) {
+    const ids = notes.map((n) => n.id);
+    for (let i = 0; i < ids.length; i += 80) {
+      const chunk = ids.slice(i, i + 80);
+      under.push(...await query<ChildCount>(env.DB_CM,
+        `SELECT parent_ref AS parent, json_extract(meta_json, '$.kind') AS kind, COUNT(*) AS n FROM cm_notes
+          WHERE parent_ref IN (${chunk.map(() => '?').join(', ')}) AND deleted_at IS NULL GROUP BY parent_ref, json_extract(meta_json, '$.kind')`, chunk));
+    }
+  }
   const targets = await query<TargetRow>(env.DB_CM,
     `SELECT t.note_id, t.target_ref, t.relation_type FROM cm_note_targets t JOIN cm_notes n ON n.note_id = t.note_id
       WHERE ${cond.join(' AND ')} AND t.relation_type IN (${where.light ? `'series', 'episode'` : `'series', 'episode', 'source'`})`, params);
@@ -165,11 +230,29 @@ async function itemsFor(env: ContentEnv, user: string, circles: Circle[], v: Voc
       `SELECT source_id, source_type, title, subtitle, meta_json FROM cm_sources WHERE source_id IN (${chunk.map(() => '?').join(', ')})`, chunk)) sources.set(s.source_id, s);
   }
   const people = peopleOf(user, circles);
-  const items = notes.map((n) => itemOf(n, targets, sources, v, user, people, circles));
+  const items = notes.map((n) => itemOf(n, targets, sources, v, user, people, circles, under));
   return where.ids ? where.ids.map((id) => items.find((i) => i.id === id)).filter((i): i is ResearchItem => !!i) : items;
 }
 
 const count = <T>(xs: T[], f: (x: T) => boolean) => xs.filter(f).length;
+
+/** How many entries a top-level note of a shelf kind really holds: a question bank is a tree (bank → sections →
+ *  questions), so it counts its leaves, not itself. One small read of the tree's links; no text. */
+async function leavesOf(env: ContentEnv, user: string, circles: Circle[], kinds: string[]): Promise<(id: string) => number> {
+  if (!kinds.length) return () => 1;
+  const vis = visibleTo(user, circles, 'n.');
+  const rows = await query<{ id: string; parent: string }>(env.DB_CM,
+    `SELECT n.note_id AS id, n.parent_ref AS parent FROM cm_notes n
+      WHERE n.parent_ref IS NOT NULL AND n.deleted_at IS NULL AND ${vis.sql}
+        AND json_extract(n.meta_json, '$.kind') IN (${kinds.map(() => '?').join(', ')}) LIMIT 5000`, [...vis.params, ...kinds]);
+  const kids = new Map<string, string[]>();
+  for (const r of rows) kids.set(r.parent, [...(kids.get(r.parent) ?? []), r.id]);
+  const leaves = (id: string, depth = 0): number => {
+    const below = kids.get(id);
+    return !below || depth > 12 ? 1 : below.reduce((a, k) => a + leaves(k, depth + 1), 0);
+  };
+  return (id) => leaves(id);
+}
 
 /** "The rest": what is filed under a subject but no sub-domain, or a series but no episode. */
 export const NONE = '_none';
@@ -182,7 +265,6 @@ type Dim = 'domain' | 'group' | 'kind' | 'series' | 'episode' | 'person';
 
 const groupOf = (i: ResearchItem, v: Vocab) => (i.group && v.groups.some((g) => g.domain === i.domain && g.key === i.group) ? i.group : NONE);
 const domainOf = (i: ResearchItem, v: Vocab) => (v.subjects.some((d) => d.key === i.domain) ? i.domain! : NONE);
-const plural = (t: string) => (/s$/i.test(t) ? t : `${t}s`);
 
 /** The steps the reader drills through, for each way of grouping: every step is a screen of cards, the last is the entries. */
 export const stepsOf = (by: string): Dim[] => (by === 'series' ? ['series', 'episode'] : by === 'kind' ? ['kind'] : by === 'person' ? ['person'] : ['domain', 'group', 'kind']);
@@ -284,12 +366,35 @@ export function researchRoutes(router: Router<ContentEnv>) {
     // what the chips count over: this screen's entries before the chips themselves narrow them (a kind or a person
     // that is one of the steps is not a chip, so it stays applied)
     const placed = all.filter((i) => inPlace(i) && !shelved(i) && (!steps.includes('kind') || !f.kind || i.kind === f.kind) && (!steps.includes('person') || !f.person || isPerson(i, f.person)));
-    const step = f.q ? null : nextStep(items, steps, f, v);
+    const nodeId = p('parent');
+    const step = f.q || nodeId ? null : nextStep(items, steps, f, v);
     // the entries come a page at a time: only the ones on this page are read in full
     const limit = Math.min(Math.max(Number(p('limit')) || 30, 1), 100);
     const offset = Math.max(Number(p('offset')) || 0, 0);
-    const page = step ? [] : await itemsFor(env, user, circles, v, { ids: items.slice(offset, offset + limit).map((i) => i.id) });
     const people = peopleOf(user, circles);
+
+    // one entry as a screen of its own: what hangs under it (sub-questions, attached notes), in the hierarchy's order
+    let node: (ResearchItem & { body: string }) | null = null;
+    let under: ResearchItem[] = [];
+    const trail: { id: string; title: string }[] = [];
+    if (nodeId) {
+      const [n] = await itemsFor(env, user, circles, v, { id: nodeId });
+      if (!n) return notFound(`note ${nodeId}`);
+      const text = await queryOne<{ body: string }>(env.DB_CM, `SELECT substr(body_text, 1, 8000) AS body FROM cm_notes WHERE note_id = ?`, [nodeId]);
+      node = { ...n, body: (text?.body ?? '').trim() };
+      under = await itemsFor(env, user, circles, v, { parent: nodeId, light: true });
+      // the way back up: its parents, the top one first
+      const vis = visibleTo(user, circles, 'n.');
+      for (let up = n.parent, hops = 0; up && hops < 8; hops++) {
+        const a = await queryOne<{ id: string; title: string | null; parent: string | null }>(env.DB_CM,
+          `SELECT n.note_id AS id, n.title, n.parent_ref AS parent FROM cm_notes n WHERE n.note_id = ? AND n.deleted_at IS NULL AND ${vis.sql}`, [up, ...vis.params]);
+        if (!a) break;
+        trail.unshift({ id: a.id, title: a.title ?? 'Untitled' });
+        up = a.parent;
+      }
+    }
+    const list = nodeId ? under : items;
+    const page = step ? [] : await itemsFor(env, user, circles, v, { ids: list.slice(offset, offset + limit).map((i) => i.id) });
 
     // a step passed over because these entries share one value still says where the reader is (Worldview, when all
     // of it is Worldview): it names the screen and files a quick log, though it was never picked
@@ -300,6 +405,10 @@ export function researchRoutes(router: Router<ContentEnv>) {
       if (vals.length !== 1) break;
       if (vals[0] !== NONE) at[d] = vals[0];
     }
+    // a kind with a card of its own shows that card at every place (the home, a subject, a series, an episode) until
+    // a sub-domain, kind, person or search is picked: an episode's screen opens with its own Question bank
+    const place = !nodeId && !f.group && !f.kind && !f.person && !f.q;
+    const leaves = place && shelves.length ? await leavesOf(env, user, circles, shelves.map((x) => x.key)) : () => 1;
     const dom = v.subjects.find((d) => d.key === at.domain);
     const grp = v.groups.find((g) => g.domain === at.domain && g.key === at.group);
     const ser = v.series.find((s) => s.id === at.series);
@@ -342,7 +451,10 @@ export function researchRoutes(router: Router<ContentEnv>) {
       by,
       scope: scope?.key ?? null,
       // where the reader is: the home, or one list and what it is called
-      level: {
+      level: node ? {
+        home: false, title: node.title, titleAr: null, subtitle: node.parts ?? node.kindTitle,
+        icon: v.kinds.find((k) => k.key === node!.kind)?.icon ?? null, accent: node.accent,
+      } : {
         home,
         title: home ? v.hub?.title ?? 'Research' : names.join(' · ') || 'Research',
         titleAr: home ? v.hub?.title_ar ?? null : (grp ? null : dom?.title_ar ?? null),
@@ -350,8 +462,14 @@ export function researchRoutes(router: Router<ContentEnv>) {
         icon: shelf?.icon ?? grp?.icon ?? dom?.icon ?? kindRow?.icon ?? null,
         accent: shelf?.accent ?? grp?.accent ?? dom?.accent ?? kindRow?.accent ?? v.hub?.accent ?? null,
       },
+      // the entry this screen is, with its text and references, and the way back up to the top of its tree
+      node, trail,
       // how a quick log opens from here: filed where the reader is
-      defaults: {
+      defaults: node ? {
+        // under a question that already holds questions, the next thing is another question; otherwise a note on it
+        kind: node.kind === 'question' && under.some((i) => i.kind === 'question') ? 'question' : v.kinds.some((k) => k.key === 'note') ? 'note' : null,
+        domain: null, group: null, series: null, episode: null,
+      } : {
         kind: at.kind && v.kinds.some((k) => k.key === at.kind) ? at.kind : null,
         domain: dom?.key ?? null, group: grp?.key ?? null, series: ser?.id ?? null,
         episode: at.episode && at.episode !== NONE && v.eps.some((e) => e.ref === at.episode) ? at.episode : null,
@@ -362,25 +480,25 @@ export function researchRoutes(router: Router<ContentEnv>) {
         groups: v.groups.filter((g) => (scope ? g.domain === scope.key : v.subjects.some((d) => d.key === g.domain)))
           .map((g) => ({ domain: g.domain, key: g.key, title: g.title, icon: g.icon, accent: g.accent, count: count(all, (i) => i.domain === g.domain && i.group === g.key) })),
         kinds: v.kinds.map((k) => ({ key: k.key, title: k.title, icon: k.icon, accent: k.accent, hint: k.hint, takesSource: k.key === SOURCE_KIND, count: count(all, (i) => i.kind === k.key) })),
-        sourceTypes: SOURCE_TYPES,
+        sourceTypes: SOURCE_TYPES, refTypes: REF_TYPES,
         series: v.series.map((s) => ({ id: s.id, title: s.title, count: count(all, (i) => i.series === s.id),
           episodes: v.eps.filter((e) => e.series === s.id).map((e) => ({ ref: e.ref, no: e.no, title: e.title, count: count(all, (i) => i.episode === e.ref) })) })),
         people: [{ id: 'me', name: 'Me', count: count(all, (i) => i.mine) },
           ...[...people].filter(([id]) => id !== user).map(([id, name]) => ({ id, name, count: count(all, (i) => i.authorId === id) }))],
       },
-      total: items.length,
+      total: list.length,
       cards: [
-        ...(home ? shelves.map((x) => {
-          const list = all.filter((i) => i.kind === x.key);
+        ...(place ? shelves.map((x) => {
+          const held = all.filter((i) => inPlace(i) && i.kind === x.key);
           return { key: `shelf:${x.key}`, title: x.title, titleAr: x.title_ar, icon: x.icon, accent: x.accent,
-            subtitle: insideOf(list, steps, { ...f, kind: x.key }, v) ?? x.hint, count: list.length,
-            target: { by, kind: x.key, ...(scope ? { domain: scope.key } : {}) }, rows: [] };
+            subtitle: insideOf(held, steps, { ...f, kind: x.key }, v) ?? x.hint, count: held.reduce((a, i) => a + leaves(i.id), 0),
+            target: { by, kind: x.key, ...(f.domain ? { domain: f.domain } : {}), ...(f.series ? { series: f.series } : {}), ...(f.episode ? { episode: f.episode } : {}) }, rows: [] };
         }).filter((c) => c.count > 0) : []),
         ...(step ? cardsOf(items, step, steps, f, by, v) : []),
       ],
-      chips,
+      chips: nodeId ? [] : chips,
       items: page,
-      nextOffset: !step && offset + limit < items.length ? offset + limit : null,
+      nextOffset: !step && offset + limit < list.length ? offset + limit : null,
     });
   });
 
@@ -404,7 +522,16 @@ export function researchRoutes(router: Router<ContentEnv>) {
       parts.push(`> **${s.type.replace(/_/g, ' ')}** · ${s.url ? `[${s.title}](${s.url})` : s.title}${s.by ? ` · ${s.by}` : ''}`);
     }
     parts.push((row?.body ?? '').trim());
-    for (const t of [...threads].reverse()) {
+    if (item.refs.length) {
+      parts.push(`## References\n\n${item.refs.map((r) => `- **${r.typeTitle}** · ${r.url ? `[${r.title}](${r.url})` : r.title}${r.where ? ` · ${r.where}` : ''}`).join('\n')}`);
+    }
+    // what hangs under it: an entry that holds others is a link to its own page; a plain note is read here
+    const holds = threads.filter((t) => t.drill);
+    if (holds.length) {
+      parts.push(`## ${holds.every((t) => t.kind === 'question') ? 'Questions' : 'Inside'}\n\n${holds.map((t) =>
+        `- [${t.title}](com.kmaps.app://reader/cm/research/note/${encodeURIComponent(t.id)})${t.parts ? ` · ${t.parts}` : ''}`).join('\n')}`);
+    }
+    for (const t of threads.filter((x) => !x.drill)) {
       const b = threadBodies.find((x) => x.id === t.id)?.body.trim() ?? '';
       parts.push(`## ${t.title}\n\n_${t.kindTitle} · ${t.authorName} · ${t.updatedAt.slice(0, 10)}_\n\n${b}`);
     }
@@ -469,6 +596,9 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const share = b.share === undefined ? (parent?.visibility === 'workspace' ? parent.workspace_ref : null) : strOf(b.share);
     if (share && !circles.some((c) => c.id === share)) return badRequest('not one of your workspaces');
 
+    const refs = refsIn(b.refs);
+    if (!refs) return badRequest('references need a title each, and a link that is a web or app link');
+
     const id = typedId('CM');
     // a book, podcast, talk or page — a new source, or one already logged
     let sourceRef = strOf(b.source_id);
@@ -493,7 +623,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
             VALUES (?, ?, 'note', ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now'))`,
       params: [id, user, title, text,
         JSON.stringify(Array.isArray(b.tags) ? (b.tags as unknown[]).map(String).map((t) => t.trim()).filter(Boolean).slice(0, 8) : []),
-        JSON.stringify({ kind, ...(group ? { category: group } : {}), logged_from: 'research' }),
+        JSON.stringify({ kind, ...(group ? { category: group } : {}), ...(refs.length ? { refs } : {}), logged_from: 'research' }),
         share ? 'workspace' : 'private', share, domain, stage, parent ? parent.id : null],
     });
     let seq = 0;
