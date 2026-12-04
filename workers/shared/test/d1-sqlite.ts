@@ -8,12 +8,19 @@ export interface FakeD1 {
       run(): Promise<{ success: boolean; meta: { changes: number } }>;
     };
   };
+  /** D1's batch: every statement in one transaction, all or none. */
+  batch(stmts: Array<{ run(): Promise<{ success: boolean; meta: { changes: number } }> }>): Promise<unknown[]>;
 }
 
 export function fakeD1(setup: (db: Database.Database) => void): FakeD1 {
   const db = new Database(':memory:');
   setup(db);
   return {
+    async batch(stmts) {
+      db.exec('BEGIN');
+      try { const out = []; for (const s of stmts) out.push(await s.run()); db.exec('COMMIT'); return out; }
+      catch (e) { db.exec('ROLLBACK'); throw e; }
+    },
     prepare(sql: string) {
       const stmt = db.prepare(sql);
       return {

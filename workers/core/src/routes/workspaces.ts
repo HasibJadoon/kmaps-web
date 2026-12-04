@@ -45,6 +45,13 @@ export function workspaceRoutes(router: Router<CoreEnv>) {
     );
   });
 
+  // the caller's workspaces with their people, for a worker that shares notes inside them (content's Research)
+  router.get('/core/workspaces/mine/people', async (req, env) => {
+    const ctx = await requireAuth(req, env.JWT_SECRET);
+    if (ctx instanceof Response) return ctx;
+    return ok(await new WorkspaceRepo(env.DB_CORE).circlesOf(ctx.userId));
+  });
+
   router.get('/core/workspaces', async (req, env) => {
     const ctx = await requireAdmin(req, env.JWT_SECRET);
     if (ctx instanceof Response) return ctx;

@@ -131,6 +131,30 @@ export class WorkspaceRepo {
     return this.findById(id);
   }
 
+  /** The active workspaces a user belongs to, each with its active people (id and name only) — what the content
+   *  worker needs to show a shared note's author and to know who may see it. */
+  async circlesOf(userId: string): Promise<Array<{ id: string; title: string; members: Array<{ id: string; name: string }> }>> {
+    const rows = await query<{ id: string; title: string; user_id: string; display_name: string | null }>(
+      this.db,
+      `SELECT w.id, w.title, m2.user_id, u.display_name
+         FROM core_workspaces w
+         JOIN core_workspace_members m2 ON m2.workspace_id = w.id AND m2.status = 'active'
+         LEFT JOIN core_users u ON u.id = m2.user_id
+        WHERE w.status = 'active'
+          AND (w.owner_id = ? OR EXISTS (SELECT 1 FROM core_workspace_members m
+                                          WHERE m.workspace_id = w.id AND m.user_id = ? AND m.status = 'active'))
+        ORDER BY w.title, m2.joined_at`,
+      [userId, userId],
+    );
+    const out = new Map<string, { id: string; title: string; members: Array<{ id: string; name: string }> }>();
+    for (const r of rows) {
+      const c = out.get(r.id) ?? { id: r.id, title: r.title, members: [] };
+      c.members.push({ id: r.user_id, name: r.display_name ?? 'Someone' });
+      out.set(r.id, c);
+    }
+    return [...out.values()];
+  }
+
   members(workspaceId: string): Promise<WorkspaceMemberRow[]> {
     return query<WorkspaceMemberRow>(
       this.db,

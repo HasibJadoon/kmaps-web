@@ -3,6 +3,7 @@ import { ok, created, notFound, badRequest, unauthorized, noContent } from '../.
 import { query, queryOne, execute, executeBatch } from '../../../shared/src/db';
 import { typedId } from '../../../shared/src/ulid';
 import type { ContentEnv } from '../env';
+import { circlesOf, visibleTo } from '../circles';
 
 interface DocNote {
   id: string;
@@ -258,7 +259,14 @@ export function docSpaceRoutes(router: Router<ContentEnv>) {
     if (scope === 'public') {
       where.push(`visibility = 'public'`);
     } else if (scope === 'workspace') {
-      where.push(`visibility = 'workspace'`);
+      // shared into a workspace the reader belongs to — never every workspace's notes
+      const ws = (await circlesOf(req, env)).map((c) => c.id);
+      where.push(ws.length ? `visibility = 'workspace' AND workspace_ref IN (${ws.map(() => '?').join(', ')})` : `0`);
+      params.push(...ws);
+    } else if (url.searchParams.get('parent')) {
+      // a note's threads: the reader's own and those shared with them (Ali's reply under Hasib's note)
+      const vis = visibleTo(owner, await circlesOf(req, env));
+      where.push(vis.sql); params.push(...vis.params);
     } else {
       where.push(`core_user_ref = ?`);
       params.push(owner);
@@ -309,7 +317,11 @@ export function docSpaceRoutes(router: Router<ContentEnv>) {
       `${SELECT} WHERE note_id = ? AND (core_user_ref = ? OR visibility = 'public')`,
       [id, owner],
     );
-    return row ? ok(row) : notFound(`note ${id}`);
+    if (row) return ok(row);
+    // shared into one of the reader's workspaces
+    const vis = visibleTo(owner, await circlesOf(req, env));
+    const shared = await queryOne<DocNote>(env.DB_CM, `${SELECT} WHERE note_id = ? AND ${vis.sql}`, [id, ...vis.params]);
+    return shared ? ok(shared) : notFound(`note ${id}`);
   });
 
   router.post('/cm/docspace', async (req, env) => {
