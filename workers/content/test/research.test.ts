@@ -13,7 +13,7 @@ import type { ContentEnv } from '../src/env';
 const HASIB = 'CORE:H', ALI = 'CORE:A', SADAF = 'CORE:S';
 const DZ = { id: 'WS:DOZAWIYA', title: 'Do Zāwiya', members: [{ id: HASIB, name: 'Hasib' }, { id: ALI, name: 'Ali' }] };
 
-function env(shelves = false): ContentEnv {
+function env(shelves = false, pins = false): ContentEnv {
   const DB_CM = fakeD1((db) => {
     db.exec(`CREATE TABLE cm_notes (note_id TEXT PRIMARY KEY, core_user_ref TEXT NOT NULL, note_type TEXT DEFAULT 'note', title TEXT,
                body_text TEXT DEFAULT '', is_pinned INT DEFAULT 0, tags_json TEXT DEFAULT '[]', workspace_ref TEXT, meta_json TEXT DEFAULT '{}',
@@ -35,6 +35,8 @@ function env(shelves = false): ContentEnv {
                ('worldview','brainstorm','Brainstorm',NULL,NULL,1)`);
     if (shelves) db.exec(`INSERT INTO cm_note_stage (domain_key, stage_key, title, icon, hint, sort_order) VALUES
                ('research.home','brainstorm','Brainstorming','lightbulb.fill','Thinking aloud.',1), ('research.home','question','Question bank','questionmark.bubble.fill',NULL,2)`);
+    if (pins) db.exec(`INSERT INTO cm_note_stage (domain_key, stage_key, title, icon, hint, sort_order) VALUES
+               ('research.pin.worldview','episode:EP:dz-wv:001','Ep1 – Human Reason',NULL,NULL,1), ('research.pin.worldview','shelf:question','Question bank',NULL,NULL,2)`);
     db.exec(`INSERT INTO cm_note_domain (domain_key, title, accent, sort_order, status) VALUES ('worldview','Worldview','#4BA8A4',1,'live'),
                ('quran','Qurʾān','#F2B233',2,'live'), ('research','Research','#D8B657',9,'hub')`);
     db.exec(`INSERT INTO cm_note_group (domain_key, group_key, title) VALUES ('worldview','bible','Bible')`);
@@ -60,10 +62,10 @@ function env(shelves = false): ContentEnv {
   return { DB_CM, CORE } as unknown as ContentEnv;
 }
 
-function app(opts: { shelves?: boolean } = {}) {
+function app(opts: { shelves?: boolean; pins?: boolean } = {}) {
   const r = new Router<ContentEnv>();
   researchRoutes(r); docSpaceRoutes(r);
-  const e = env(opts.shelves);
+  const e = env(opts.shelves, opts.pins);
   return async (method: string, path: string, user: string, body?: unknown) => {
     const res = await r.handle(new Request(`http://internal.k-maps.local${path}`, {
       method, body: body === undefined ? undefined : JSON.stringify(body),
@@ -291,6 +293,37 @@ test('the Question bank is a tree: a bank holds sections, a section holds questi
   assert.match(page.body, /## References\n\n- \*\*Passage\*\* · \[Exodus 31:17\]\(https:\/\/www\.sefaria\.org\/Exodus\.31\.17\) · and on the seventh day he rested\n- \*\*Book\*\* · City of God · Book 11/);
   assert.ok(page.body.includes(`## Questions\n\n- [What does "refreshed" mean?](com.kmaps.app://reader/cm/research/note/${encodeURIComponent(sub.id)})`));
   assert.match(page.body, /## The Hebrew verb\n\n_Note · Me · /);
+});
+
+test('a home cut down to the owner\'s picks: an episode, and the Question bank read as a table with a bank filter on top', async () => {
+  const call = app({ shelves: true, pins: true });
+  // two banks: the episode's (N:h-shared: a question that holds a sub-question, and another), and the channel's
+  const q1 = (await call('POST', '/cm/research', HASIB, { kind: 'question', title: 'Did God rest?', parent: 'N:h-shared' })).data;
+  await call('POST', '/cm/research', HASIB, { kind: 'question', title: 'What does "refreshed" mean?', parent: q1.id });
+  await call('POST', '/cm/research', ALI, { kind: 'question', title: 'Is a day a day?', parent: 'N:h-shared' });
+  const ch = (await call('POST', '/cm/research', HASIB, { kind: 'question', title: 'The channel\'s questions', domain: 'worldview', workspace: 'WS:DOZAWIYA' })).data;
+  await call('POST', '/cm/research', HASIB, { kind: 'question', title: 'How does a paradigm become a lens?', parent: ch.id });
+
+  // Worldview's home: only the picks, in their order; the full hub everywhere else
+  const home = (await call('GET', '/cm/research?scope=worldview', HASIB)).data;
+  assert.deepEqual((home.cards as any[]).map((c) => [c.title, c.subtitle, c.count]),
+    [['Ep1 – Human Reason', 'Episode 1 · Six days', 2], ['Question bank', null, 3]]);
+  assert.deepEqual(home.cards[0].target, { by: 'series', domain: 'worldview', series: 'CM:COL:series:zawiya-bible', episode: 'EP:dz-wv:001' });
+  assert.ok((await call('GET', '/cm/research', HASIB)).data.cards.length > 2);
+
+  // the table: every question that holds no other, in the order written, each saying its bank; a chip per bank
+  const t = (await call('GET', '/cm/research?scope=worldview&domain=worldview&kind=question&view=table', HASIB)).data;
+  assert.equal(t.layout, 'table'); assert.deepEqual(t.cards, []); assert.equal(t.level.subtitle, '3 questions');
+  assert.deepEqual((t.items as any[]).map((i) => [i.title, i.line]), [
+    ['What does "refreshed" mean?', 'Why re-read scripture?'], ['Is a day a day?', 'Why re-read scripture?'],
+    ['How does a paradigm become a lens?', 'The channel\'s questions']]);
+  assert.deepEqual((t.chips as any[]).map((c) => [c.param, c.value, c.title, c.count]),
+    [['bank', 'N:h-shared', 'Why re-read scripture?', 2], ['bank', ch.id, 'The channel\'s questions', 1]]);
+  const one = (await call('GET', `/cm/research?scope=worldview&domain=worldview&kind=question&view=table&bank=${encodeURIComponent(ch.id)}`, HASIB)).data;
+  assert.deepEqual((one.items as any[]).map((i) => i.title), ['How does a paradigm become a lens?']);
+  assert.equal(one.chips.length, 2);
+  // nobody outside the workspace sees a row of it
+  assert.deepEqual((await call('GET', '/cm/research?scope=worldview&domain=worldview&kind=question&view=table', SADAF)).data.items, []);
 });
 
 test('every series comes as a card by itself, and every episode inside it, before anything is logged there', async () => {

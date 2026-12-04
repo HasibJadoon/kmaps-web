@@ -20,6 +20,10 @@ const HUB = 'research';
 /** Kinds with a card of their own on the hub's home, outside the sub-domains (Brainstorming, the Question bank): their
  *  words are cm_note_stage rows under this key, one per kind. */
 const SHELVES = 'research.home';
+/** The cards a subject's Research home is cut down to, when the owner picks them (owner 2026-12-05: "for now make this:
+ *  Ep1 – Human Reason; the Question bank as a table, filter on top; remove all others"): cm_note_stage rows under
+ *  `research.pin.<subject>`, stage_key `episode:<ref>` or `shelf:<kind>`, in sort_order. No rows: the full home. */
+const PINS = 'research.pin.';
 /** A source log names what was read or heard; these are the kinds of thing it can be. */
 const SOURCE_KIND = 'log';
 const SOURCE_TYPES = [
@@ -272,12 +276,63 @@ async function leavesOf(env: ContentEnv, user: string, circles: Circle[], kinds:
   return (id) => leaves(id);
 }
 
+/** Every question in these banks' trees, in their order: the leaves (a question that holds no other question), each
+ *  with the bank it is from. A bank with nothing under it is a question by itself. */
+async function leafRows(env: ContentEnv, user: string, circles: Circle[], v: Vocab, roots: ResearchItem[]) {
+  const banks = new Map(roots.map((r) => [r.id, { title: r.title }]));
+  if (!roots.length) return { rows: [] as { item: ResearchItem; bank: string }[], banks };
+  const vis = visibleTo(user, circles, 'n.');
+  const found = await query<{ id: string; bank: string }>(env.DB_CM,
+    `WITH RECURSIVE t(id, bank, depth, path) AS (
+       SELECT note_id, note_id, 0, '' FROM cm_notes WHERE note_id IN (${roots.map(() => '?').join(', ')})
+       UNION ALL
+       SELECT c.note_id, t.bank, t.depth + 1, t.path || printf('%06d', ifnull(json_extract(c.meta_json, '$.seq'), 999999)) || c.note_id || '/'
+         FROM cm_notes c JOIN t ON c.parent_ref = t.id WHERE c.deleted_at IS NULL AND t.depth < 8)
+     SELECT t.id, t.bank FROM t JOIN cm_notes n ON n.note_id = t.id
+      WHERE t.depth > 0 AND n.deleted_at IS NULL AND ${vis.sql} AND json_extract(n.meta_json, '$.kind') = 'question'
+        AND NOT EXISTS (SELECT 1 FROM cm_notes k WHERE k.parent_ref = n.note_id AND k.deleted_at IS NULL AND json_extract(k.meta_json, '$.kind') = 'question')
+      ORDER BY t.bank, t.path LIMIT 2000`, [...roots.map((r) => r.id), ...vis.params]);
+  const light = new Map((await itemsFor(env, user, circles, v, { ids: found.map((r) => r.id), light: true })).map((i) => [i.id, i]));
+  // the banks in the order they were made, so a new question never moves a bank
+  const made = await query<{ id: string }>(env.DB_CM,
+    `SELECT note_id AS id FROM cm_notes WHERE note_id IN (${roots.map(() => '?').join(', ')}) ORDER BY created_at, note_id`, roots.map((r) => r.id));
+  const order = new Map(made.map((r, i) => [r.id, i]));
+  const rows = [...roots.filter((r) => !found.some((x) => x.bank === r.id)).map((r) => ({ item: r, bank: r.id })),
+    ...found.map((r) => ({ item: light.get(r.id)!, bank: r.bank })).filter((r) => r.item)]
+    .sort((a, b) => (order.get(a.bank) ?? 0) - (order.get(b.bank) ?? 0));
+  return { rows, banks: new Map(made.filter((r) => banks.has(r.id)).map((r): [string, { title: string }] => [r.id, banks.get(r.id)!])) };
+}
+
+/** The home cut down to the owner's picks: an episode (everything filed to it), or a shelf read as a table. */
+function pinCards(pins: KindRow[], all: ResearchItem[], shelves: KindRow[], leaves: (id: string) => number, v: Vocab, scope: string): Card[] {
+  return pins.flatMap((pin): Card[] => {
+    if (pin.key.startsWith('episode:')) {
+      const ref = pin.key.slice('episode:'.length);
+      const ep = v.eps.find((e) => e.ref === ref);
+      if (!ep) return [];
+      const held = all.filter((i) => i.episode === ref);
+      return [{ key: pin.key, title: pin.title, titleAr: pin.title_ar, icon: pin.icon ?? 'film', accent: pin.accent,
+        subtitle: pin.hint ?? ep.title, count: held.reduce((a, i) => a + (shelves.some((x) => x.key === i.kind) ? leaves(i.id) : 1), 0),
+        target: { by: 'series', domain: scope, series: ep.series, episode: ref }, rows: [] }];
+    }
+    if (pin.key.startsWith('shelf:')) {
+      const kind = pin.key.slice('shelf:'.length);
+      const shelf = shelves.find((x) => x.key === kind);
+      const held = all.filter((i) => i.kind === kind);
+      return [{ key: pin.key, title: pin.title || shelf?.title || kind, titleAr: pin.title_ar ?? shelf?.title_ar ?? null,
+        icon: pin.icon ?? shelf?.icon ?? null, accent: pin.accent ?? shelf?.accent ?? null, subtitle: pin.hint ?? null,
+        count: held.reduce((a, i) => a + leaves(i.id), 0), target: { by: 'domain', domain: scope, kind, view: 'table' }, rows: [] }];
+    }
+    return [];
+  });
+}
+
 /** "The rest": what is filed under a subject but no sub-domain, or a series but no episode. */
 export const NONE = '_none';
 const GENERAL = 'General';
 
 /** Where a card leads: the filter of the screen it opens. */
-interface Target { by: string; domain?: string; group?: string; kind?: string; series?: string; episode?: string; person?: string }
+interface Target { by: string; domain?: string; group?: string; kind?: string; series?: string; episode?: string; person?: string; view?: string }
 interface Card { key: string; title: string; titleAr: string | null; subtitle: string | null; icon: string | null; accent: string | null; count: number; target: Target; rows: never[] }
 type Dim = 'domain' | 'group' | 'kind' | 'series' | 'episode' | 'person';
 
@@ -385,6 +440,10 @@ export function researchRoutes(router: Router<ContentEnv>) {
     // that is one of the steps is not a chip, so it stays applied)
     const placed = all.filter((i) => inPlace(i) && !shelved(i) && (!steps.includes('kind') || !f.kind || i.kind === f.kind) && (!steps.includes('person') || !f.person || isPerson(i, f.person)));
     const nodeId = p('parent');
+    // a shelf read as a table (the Question bank): every question in its trees, one row each — the leaves, not the
+    // banks and sections that hold them — with a chip per bank on top
+    const table = p('view') === 'table' && f.kind && !nodeId ? await leafRows(env, user, circles, v, items) : null;
+    const bank = p('bank');
     // a place: the home, a subject, a series or an episode, before a sub-domain, kind, person or search is picked
     const place = !nodeId && !f.group && !f.kind && !f.person && !f.q;
     // every series comes as a card by itself, and every episode inside it, whether or not anything is logged there yet:
@@ -393,7 +452,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const auto: 'series' | 'episode' | null = by !== 'series' || !place ? null
       : !f.series ? (seriesHere.length ? 'series' : null)
         : !f.episode && v.eps.some((e) => e.series === f.series) ? 'episode' : null;
-    const step = f.q || nodeId ? null : auto ?? nextStep(items, steps, f, v);
+    const step = f.q || nodeId || table ? null : auto ?? nextStep(items, steps, f, v);
     // the entries come a page at a time: only the ones on this page are read in full
     const limit = Math.min(Math.max(Number(p('limit')) || 30, 1), 100);
     const offset = Math.max(Number(p('offset')) || 0, 0);
@@ -419,8 +478,12 @@ export function researchRoutes(router: Router<ContentEnv>) {
         up = a.parent;
       }
     }
-    const list = nodeId ? under : items;
-    const page = step ? [] : await itemsFor(env, user, circles, v, { ids: list.slice(offset, offset + limit).map((i) => i.id) });
+    const list = nodeId ? under : table ? table.rows.filter((r) => !bank || r.bank === bank).map((r) => r.item) : items;
+    const shown = step ? [] : list.slice(offset, offset + limit).map((i) => i.id);
+    const read = new Map((await itemsFor(env, user, circles, v, { ids: shown })).map((i) => [i.id, i]));
+    // in the list's own order; a table row says which bank it is from
+    const page = shown.map((id) => read.get(id)).filter((i): i is ResearchItem => !!i)
+      .map((i) => (table ? { ...i, line: table.banks.get(table.rows.find((r) => r.item.id === i.id)!.bank)?.title ?? i.line } : i));
 
     // a step passed over because these entries share one value still says where the reader is (Worldview, when all
     // of it is Worldview): it names the screen and files a quick log, though it was never picked
@@ -434,6 +497,9 @@ export function researchRoutes(router: Router<ContentEnv>) {
     // a kind with a card of its own shows that card at every place (the home, a subject, a series, an episode) until
     // a sub-domain, kind, person or search is picked: an episode's screen opens with its own Question bank
     const leaves = place && shelves.length ? await leavesOf(env, user, circles, shelves.map((x) => x.key)) : () => 1;
+    const pins = home && place && scope && by === 'domain'
+      ? await query<KindRow>(env.DB_CM, `SELECT stage_key AS key, title, title_ar, hint, empty_text, accent, icon FROM cm_note_stage WHERE domain_key = ? ORDER BY sort_order`, [PINS + scope.key])
+      : [];
     // a series' or an episode's card, from the series themselves: it counts everything filed there (a bank by its questions)
     const held = all.filter(inPlace);
     const autoCards = (dim: 'series' | 'episode', values: string[], to: string): Card[] => {
@@ -470,7 +536,11 @@ export function researchRoutes(router: Router<ContentEnv>) {
 
     // chips narrow a list by what is in it; none when there is only one of a thing, or when that is what was picked
     const chips: { param: string; value: string; title: string; icon: string | null; count: number }[] = [];
-    if (!step) {
+    if (table) {
+      if (table.banks.size > 1) {
+        for (const [id, b] of table.banks) chips.push({ param: 'bank', value: id, title: b.title, icon: null, count: count(table.rows, (r) => r.bank === id) });
+      }
+    } else if (!step) {
       const kindsIn = [...new Set(placed.map((i) => i.kind))];
       if (!steps.includes('kind') && kindsIn.length > 1) {
         for (const k of kindsIn) {
@@ -503,7 +573,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
         home,
         title: home ? v.hub?.title ?? 'Research' : names.join(' · ') || 'Research',
         titleAr: home ? v.hub?.title_ar ?? null : (grp ? null : dom?.title_ar ?? null),
-        subtitle: home ? v.hub?.subtitle ?? null : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
+        subtitle: home ? v.hub?.subtitle ?? null : table ? `${list.length} ${list.length === 1 ? 'question' : 'questions'}` : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
         icon: shelf?.icon ?? grp?.icon ?? dom?.icon ?? kindRow?.icon ?? null,
         accent: shelf?.accent ?? grp?.accent ?? dom?.accent ?? kindRow?.accent ?? v.hub?.accent ?? null,
       },
@@ -534,7 +604,8 @@ export function researchRoutes(router: Router<ContentEnv>) {
           ...[...people].filter(([id]) => id !== user).map(([id, name]) => ({ id, name, count: count(all, (i) => i.authorId === id) }))],
       },
       total: list.length,
-      cards: [
+      layout: table ? 'table' : null,
+      cards: pins.length ? pinCards(pins, all, shelves, leaves, v, scope!.key) : [
         ...(place ? shelves.map((x) => {
           const held = all.filter((i) => inPlace(i) && i.kind === x.key);
           return { key: `shelf:${x.key}`, title: x.title, titleAr: x.title_ar, icon: x.icon, accent: x.accent,
