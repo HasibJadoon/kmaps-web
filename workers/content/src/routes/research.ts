@@ -87,6 +87,8 @@ export interface ResearchItem {
   tags: string[]; children: number; accent: string | null; updatedAt: string;
   /** What it belongs to, in one line: its episode or series, and its source. */
   line: string | null;
+  /** Whose it is and where it sits, as a card shows it: who it belongs to, its workspace, its domain. */
+  facts: { key: string; label: string; value: string; icon: string }[];
   /** What it points to: books, passages, links (meta.refs). */
   refs: Ref[];
   /** What hangs under it, in one line ("3 questions · 2 notes · 1 reference"), and whether it opens as a screen of its own. */
@@ -169,13 +171,19 @@ function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow
   const hanging = [...byKind].sort((a, b) => order(a[0]) - order(b[0])).map(([k, c]) => `${c} ${c === 1 ? kindName(k) : plural(kindName(k))}`);
   if (refs.length) hanging.push(`${refs.length} ${refs.length === 1 ? 'reference' : 'references'}`);
   const below = mine.reduce((a, c) => a + c.n, 0);
+  const shared = n.visibility === 'workspace' ? circles.find((c) => c.id === n.workspace_ref)?.title ?? null : null;
+  const facts = [
+    { key: 'owner', label: 'Belongs to', value: people.get(n.core_user_ref) ?? (n.core_user_ref === user ? 'Me' : 'Someone'), icon: 'person.fill' },
+    { key: 'workspace', label: 'Workspace', value: shared ?? 'Private', icon: shared ? 'person.2.fill' : 'lock.fill' },
+    { key: 'domain', label: 'Domain', value: [dom?.title, grp?.title].filter(Boolean).join(' · ') || 'Unsorted', icon: grp?.icon ?? dom?.icon ?? 'square.grid.2x2' },
+  ];
   return {
     id: n.id, kind: kindKey, kindTitle: kind?.title ?? kindKey.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), kindIcon: kind?.icon ?? null,
     title: n.title?.trim() || ledeOf(n.body) || 'Untitled', lede: n.title?.trim() ? ledeOf(n.body) : null,
     domain: n.domain, domainTitle: dom?.title ?? null, group: groupKey, groupTitle: grp?.title ?? null,
     authorId: n.core_user_ref, authorName: n.core_user_ref === user ? 'Me' : people.get(n.core_user_ref) ?? 'Someone',
     mine: n.core_user_ref === user,
-    sharedWith: n.visibility === 'workspace' ? circles.find((c) => c.id === n.workspace_ref)?.title ?? null : null,
+    sharedWith: shared, facts,
     series, seriesTitle: series ? v.series.find((s) => s.id === series)?.title ?? null : null,
     episode, episodeTitle: episode ? v.eps.find((e) => e.ref === episode)?.title ?? null : null,
     source: src ? { id: src.source_id, type: src.source_type, title: src.title, by: src.subtitle, url: strOf(sm.url) } : null,

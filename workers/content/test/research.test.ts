@@ -246,6 +246,11 @@ test('the Question bank is a tree: a bank holds sections, a section holds questi
   const sub = (await call('POST', '/cm/research', HASIB, { kind: 'question', title: 'What does "refreshed" mean?', parent: q1.id })).data;
   const note = (await call('POST', '/cm/research', ALI, { kind: 'note', title: 'The Hebrew verb', body: 'It is a breath.', parent: q1.id })).data;
   assert.equal(q1.sharedWith, 'Do Zāwiya'); assert.equal(q1.parent, 'N:h-shared');
+  // every card says who it belongs to, its workspace and its domain; a question under a bank takes the bank's
+  assert.deepEqual(q1.facts.map((x: any) => [x.label, x.value]), [['Belongs to', 'Hasib'], ['Workspace', 'Do Zāwiya'], ['Domain', 'Worldview · Bible']]);
+  assert.deepEqual(q2.facts.map((x: any) => x.value), ['Ali', 'Do Zāwiya', 'Worldview · Bible']);
+  const own = (await call('GET', '/cm/research?group=_none&kind=note', HASIB)).data.items[0];
+  assert.deepEqual(own.facts.map((x: any) => [x.value, x.icon]), [['Hasib', 'person.fill'], ['Private', 'lock.fill'], ['Worldview', 'square.grid.2x2']]);
   assert.deepEqual(q1.refs.map((r: any) => [r.type, r.typeTitle, r.icon, r.title, r.where, r.url]), [
     ['passage', 'Passage', 'text.quote', 'Exodus 31:17', 'and on the seventh day he rested', 'https://www.sefaria.org/Exodus.31.17'],
     ['book', 'Book', 'book.closed', 'City of God', 'Book 11', null], ['tablet', 'Tablet', 'link', 'Something else', null, null]]);
