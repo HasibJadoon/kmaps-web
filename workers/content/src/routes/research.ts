@@ -497,9 +497,11 @@ export function researchRoutes(router: Router<ContentEnv>) {
     // a kind with a card of its own shows that card at every place (the home, a subject, a series, an episode) until
     // a sub-domain, kind, person or search is picked: an episode's screen opens with its own Question bank
     const leaves = place && shelves.length ? await leavesOf(env, user, circles, shelves.map((x) => x.key)) : () => 1;
-    const pins = home && place && scope && by === 'domain'
+    // a subject with picks is read the minimal way on every screen: no sorting tabs, no search, banks as tables
+    const picked = scope
       ? await query<KindRow>(env.DB_CM, `SELECT stage_key AS key, title, title_ar, hint, empty_text, accent, icon FROM cm_note_stage WHERE domain_key = ? ORDER BY sort_order`, [PINS + scope.key])
       : [];
+    const pins = home && place && by === 'domain' ? picked : [];
     // a series' or an episode's card, from the series themselves: it counts everything filed there (a bank by its questions)
     const held = all.filter(inPlace);
     const autoCards = (dim: 'series' | 'episode', values: string[], to: string): Card[] => {
@@ -605,12 +607,13 @@ export function researchRoutes(router: Router<ContentEnv>) {
       },
       total: list.length,
       layout: table ? 'table' : null,
+      minimal: picked.length > 0,
       cards: pins.length ? pinCards(pins, all, shelves, leaves, v, scope!.key) : [
         ...(place ? shelves.map((x) => {
           const held = all.filter((i) => inPlace(i) && i.kind === x.key);
           return { key: `shelf:${x.key}`, title: x.title, titleAr: x.title_ar, icon: x.icon, accent: x.accent,
             subtitle: insideOf(held, steps, { ...f, kind: x.key }, v) ?? x.hint, count: held.reduce((a, i) => a + leaves(i.id), 0),
-            target: { by, kind: x.key, ...(f.domain ? { domain: f.domain } : {}), ...(f.series ? { series: f.series } : {}), ...(f.episode ? { episode: f.episode } : {}) }, rows: [] };
+            target: { by, kind: x.key, ...(x.key === 'question' ? { view: 'table' } : {}), ...(f.domain ? { domain: f.domain } : {}), ...(f.series ? { series: f.series } : {}), ...(f.episode ? { episode: f.episode } : {}) }, rows: [] };
         }).filter((c) => c.count > 0) : []),
         // by subject, a place opens with its series as cards (after Brainstorming and the Question bank)
         ...(place && by === 'domain' && !f.series && !f.episode ? autoCards('series', seriesHere.map((x) => x.id), 'series').filter((c) => !c.key.endsWith(`:${NONE}`)) : []),
