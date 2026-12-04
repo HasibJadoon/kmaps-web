@@ -40,8 +40,8 @@ async function loadAtlas(env: WorldviewEnv) {
         `SELECT source_id, count(*) AS units FROM wv_source_units
           WHERE source_id IN (SELECT source_id FROM wv_atlas WHERE source_id IS NOT NULL) GROUP BY source_id`),
     ]);
-    const repo = new SourceRepo(env.DB_WV);
-    const sourceList = (await Promise.all(sourceRows.map((r) => repo.findById(r.id)))).filter((x) => x != null);
+    // every source on the tree in one query (one query per source cost seconds on a cold build)
+    const sourceList = sourceRows.length ? await new SourceRepo(env.DB_WV).findByIds(sourceRows.map((r) => r.id)) : [];
     const units = new Map(unitCounts.map((u) => [u.source_id, u.units]));
     const source = new Map(sourceList.map((x) => [x.id, { ...x, units: units.get(x.id) ?? 0 }]));
     const card = new Map(cards.map((c) => [c.id, c]));

@@ -158,6 +158,12 @@ export class SourceRepo {
     );
   }
 
+  findByIds(ids: string[]): Promise<WvSource[]> {
+    return query<WvSource>(
+      this.db, `SELECT ${SRC_COLS} FROM wv_sources WHERE id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)],
+    );
+  }
+
   findBySlug(slug: string): Promise<WvSource | null> {
     return queryOne<WvSource>(
       this.db, `SELECT ${SRC_COLS} FROM wv_sources WHERE slug = ?`, [slug],
