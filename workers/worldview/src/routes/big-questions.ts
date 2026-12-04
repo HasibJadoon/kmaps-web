@@ -65,10 +65,21 @@ export function bigQuestionRoutes(router: Router<WorldviewEnv>) {
     const rest = questions.filter((q) => q !== main);
     const parts: string[] = [];
     if (main) parts.push(`> **Main question**\n>\n> ${main.question_text.trim()}`);
-    if (t.description_md?.trim()) parts.push(t.description_md.trim());
+    // the write-up names other topics as [[id]]: each becomes a link that opens in the same reader
+    const named = [...new Set([...(t.description_md ?? '').matchAll(/\[\[([^\]|]+)\]\]/g)].map((m) => m[1]!.trim()))];
+    const titles = new Map(children.map((c) => [c.id, c.title]));
+    const missing = named.filter((n) => !titles.has(n));
+    if (missing.length) {
+      for (const r of await query<{ id: string; title: string }>(env.DB_WV,
+        `SELECT id, title FROM wv_topics WHERE id IN (${missing.map(() => '?').join(', ')})`, missing)) titles.set(r.id, r.title);
+    }
+    const text = (t.description_md ?? '').replace(/\[\[([^\]|]+)\]\]/g, (_m, ref: string) =>
+      titles.has(ref.trim()) ? `[${titles.get(ref.trim())}](${readerLink(ref.trim())})` : ref);
+    if (text.trim()) parts.push(text.trim());
     if (rest.length) parts.push(`## ${rest.length === 1 ? 'Another question' : 'More questions'}\n\n${rest.map((q) => `- ${q.question_text.trim()}`).join('\n')}`);
-    if (children.length) {
-      parts.push(`## Related topics\n\n${children.map((c) => `- [${c.title}](${readerLink(c.id)})${c.main ? ` · ${c.main}` : ''}`).join('\n')}`);
+    const unnamed = children.filter((c) => !named.includes(c.id));
+    if (unnamed.length) {
+      parts.push(`## Related topics\n\n${unnamed.map((c) => `- [${c.title}](${readerLink(c.id)})${c.main ? ` · ${c.main}` : ''}`).join('\n')}`);
     }
     const body = parts.join('\n\n');
     const doc: ReaderDocument = {

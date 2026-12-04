@@ -32,6 +32,7 @@ import { landingAtlasRoutes } from './routes/landing-atlas';
 import { intakeRoutes }      from './routes/intake';
 import { debateRoutes }      from './routes/debates';
 import { bigQuestionRoutes } from './routes/big-questions';
+import { uiRoutes }          from './routes/ui';
 import { intakePipelineRoutes } from '../../shared/src/intake-pipeline';
 
 const router = new Router<WorldviewEnv>();
@@ -74,6 +75,7 @@ landingAtlasRoutes(router);
 intakeRoutes(router);
 debateRoutes(router);
 bigQuestionRoutes(router);
+uiRoutes(router);
 
 illustrationRoutes(router);
 

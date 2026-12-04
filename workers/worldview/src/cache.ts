@@ -29,7 +29,7 @@ import type { WorldviewEnv } from './env';
 // Only answers that are the same for every reader are kept whole. A reader's
 // own marks ("mine") are laid on after, per request.
 
-export type Family = 'atlas' | 'landing' | 'corpus' | 'store';
+export type Family = 'atlas' | 'landing' | 'corpus' | 'store' | 'ui';
 
 const VERSION_SQL: Record<Family, string> = {
   atlas: `SELECT (SELECT count(*) || ':' || ifnull(max(updated_at), '') FROM wv_atlas) || '|' ||
@@ -37,6 +37,9 @@ const VERSION_SQL: Record<Family, string> = {
                  (SELECT count(*) FROM wv_term) AS v`,
   // its own family, so the Atlas's version never depends on this table (migration 013)
   landing: `SELECT count(*) || ':' || ifnull(max(updated_at), '') AS v FROM wv_landing_atlas_item`,
+  // the screens' own words and settings (GET /ui, wv_renderer_presets renderer_type 'screen')
+  ui: `SELECT count(*) || ':' || ifnull(sum(length(config_json)), 0) || ':' || ifnull(max(created_at), '') AS v
+         FROM wv_renderer_presets WHERE renderer_type = 'screen'`,
   corpus: `SELECT (SELECT ifnull(max(rowid), 0) FROM wv_corpus_block) || '|' ||
                   (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_term_links) || '|' ||
                   (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_insight_suggestions) || '|' ||
@@ -107,7 +110,7 @@ function edgePut(env: WorldviewEnv, k: string, e: Entry): void {
 
 // When a family was last written through this worker, in this data centre.
 async function epoch(family: Family): Promise<number> {
-  if (family === 'atlas' || family === 'landing') return 0;     // written by script/migration, straight to D1
+  if (family === 'atlas' || family === 'landing' || family === 'ui') return 0;     // written by script/migration, straight to D1
   const c = edge(); if (!c) return 0;
   try {
     const r = await c.match(edgeUrl(`epoch:${family}`));
@@ -157,6 +160,20 @@ function refresh(env: WorldviewEnv, family: Family, k: string, kept: Entry | nul
   return p;
 }
 
+const COLD_MAX_MS = 7 * 24 * 3_600_000;   // a kept build older than this is rebuilt before it is served
+
+/** The last build of a key, whatever version it was built from; counted as just past fresh, so it is checked behind. */
+async function lastBuilt(env: WorldviewEnv, k: string): Promise<Entry | null> {
+  try {
+    const row = await queryOne<{ version: string; body: string; built_at: string }>(env.DB_WV,
+      `SELECT version, body, built_at FROM wv_atlas_cache WHERE key = ?`, [k]);
+    if (!row) return null;
+    const built = Date.parse(row.built_at.replace(' ', 'T') + 'Z');
+    if (!Number.isFinite(built) || Date.now() - built > COLD_MAX_MS) return null;
+    return { version: row.version, body: row.body, checked: Math.max(built, Date.now() - FRESH_MS) };
+  } catch { return null; }
+}
+
 /** Which layer answered the last memoText call on this request's env. */
 export type Layer = 'mem' | 'edge' | 'stale' | 'd1' | 'built';
 
@@ -171,11 +188,15 @@ export async function memoText(env: WorldviewEnv, family: Family, key: string, b
     const e = await edgeGet(k);
     if (e && (!kept || e.checked > kept.checked)) { kept = e; fromEdge = true; }
   }
+  // A data centre with nothing kept (a cold isolate, an edge miss): the copy last built anywhere is in D1 — served
+  // at once and checked behind, so a reader far from ENAM waits one D1 read, never the whole build.
+  let fromD1 = false;
+  if (!kept && env.CTX) { kept = await lastBuilt(env, k); fromD1 = !!kept; }
   if (kept && kept.checked <= wrote) kept = null;             // from before a write: not to be served
   if (kept) {
-    if (fromEdge) remember(k, kept);
+    if (fromEdge || fromD1) remember(k, kept);
     const age = Date.now() - kept.checked;
-    if (age < FRESH_MS) { if (seen) seen.layer = fromEdge ? 'edge' : 'mem'; return kept.body; }
+    if (age < FRESH_MS) { if (seen) seen.layer = fromD1 ? 'd1' : fromEdge ? 'edge' : 'mem'; return kept.body; }
     if (age < STALE_MS && env.CTX) {
       env.CTX.waitUntil(refresh(env, family, k, kept, build).catch(() => { /* next reader retries */ }));
       if (seen) seen.layer = 'stale';
@@ -225,6 +246,9 @@ const CACHEABLE: Array<[RegExp, Family]> = [
   [/^\/traditions$/, 'store'],
   [/^\/traditions\/[^/]+$/, 'store'],
   [/^\/authors(\/[^/]+)?$/, 'store'],
+  [/^\/comparisons(\/[^/]+)?$/, 'store'],
+  [/^\/atlas\/sources$/, 'corpus'],
+  [/^\/ui$/, 'ui'],
 ];
 
 function route(url: URL): { family: Family; key: string } | null {
