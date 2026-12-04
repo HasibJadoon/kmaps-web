@@ -46,7 +46,8 @@ const VERSION_SQL: Record<Family, string> = {
                  (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_term) || '|' ||
                  (SELECT ifnull(max(rowid), 0) FROM wv_rhetoric_terms) || '|' ||
                  (SELECT ifnull(max(rowid), 0) FROM wv_rhetoric_usages) || '|' ||
-                 (SELECT ifnull(max(rowid), 0) FROM wv_topics) || '|' ||
+                 (SELECT count(*) || ':' || ifnull(max(rowid), 0) || ':' || ifnull(max(updated_at), '') FROM wv_topics) || '|' ||
+                 (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_questions) || '|' ||
                  (SELECT ifnull(max(updated_at), '') FROM wv_sources) || '|' ||
                  (SELECT ifnull(max(rowid), 0) FROM wv_people) || '|' ||
                  (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_nodes) || '|' ||
@@ -202,6 +203,7 @@ const CACHEABLE: Array<[RegExp, Family]> = [
   [/^\/timeline(\/views|\/centuries)?$/, 'store'],
   [/^\/timeline\/[^/]+$/, 'store'],
   [/^\/debates$/, 'store'],
+  [/^\/big-questions(\/[^/]+)?$/, 'store'],
   [/^\/tradition-shelf$/, 'store'],
   [/^\/rhetoric\/(cards|terms|devices|facets)$/, 'store'],
   [/^\/rhetoric\/terms\/[^/]+(\/cards)?$/, 'store'],
