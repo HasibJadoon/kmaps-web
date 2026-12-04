@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Router } from '../../shared/src/router';
 import { fakeD1 } from '../../shared/test/d1-sqlite';
-import { researchRoutes, ledeOf } from '../src/routes/research';
+import { researchRoutes, ledeOf, shortName } from '../src/routes/research';
 import { docSpaceRoutes } from '../src/routes/docspace';
 import type { ContentEnv } from '../src/env';
 
@@ -336,4 +336,11 @@ test('the hub\'s own words, for the card that leads to it', async () => {
 
 test('a card opens with its first line of prose', () => {
   assert.equal(ledeOf('# Head\n\n- list\n```graphic\n{}\n```\nSee [the research](x://y) now.'), 'See the research now.');
+});
+
+test('a workspace named in two scripts shows its Latin name in the narrow cell; any other name stays whole', () => {
+  assert.equal(shortName('دو زاویہ — Do Zāwiya (Two Angles)'), 'Do Zāwiya');
+  assert.equal(shortName('Do Zāwiya (Two Angles) — دو زاویہ'), 'Do Zāwiya');
+  assert.equal(shortName('Cybernetics — Hasib & Arham'), 'Cybernetics — Hasib & Arham');
+  assert.equal(shortName('دو زاویہ'), 'دو زاویہ');
 });

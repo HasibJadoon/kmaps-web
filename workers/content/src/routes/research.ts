@@ -148,6 +148,14 @@ const select = (body: 'none' | 'head') => `SELECT n.note_id AS id, n.core_user_r
                   FROM cm_notes n`;
 
 /** A note as a hub card, named from the vocabulary. */
+/** A workspace's name for a narrow cell. One written in two scripts ("دو زاویہ — Do Zāwiya (Two Angles)") is cut and
+ *  reordered when a line truncates it, so the cell takes its Latin name alone ("Do Zāwiya"); any other name stays whole. */
+export function shortName(title: string): string {
+  if (!/[\u0600-\u06FF]/.test(title)) return title;
+  const latin = title.split(/\s+[—–-]\s+/).find((part) => /[A-Za-z]/.test(part) && !/[\u0600-\u06FF]/.test(part));
+  return latin?.replace(/\s*\([^)]*\)\s*$/, '').trim() || title;
+}
+
 function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow>, v: Vocab, user: string, people: Map<string, string>, circles: Circle[], under: ChildCount[] = []): ResearchItem {
   const meta = parse(n.meta_json);
   const kindKey = strOf(meta.kind) ?? 'note';
@@ -176,7 +184,7 @@ function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow
   const shared = n.visibility === 'workspace' ? circles.find((c) => c.id === n.workspace_ref)?.title ?? null : null;
   const facts = [
     { key: 'owner', label: 'Belongs to', value: people.get(n.core_user_ref) ?? (n.core_user_ref === user ? 'Me' : 'Someone'), icon: 'person.fill' },
-    { key: 'workspace', label: 'Workspace', value: shared ?? 'Private', icon: shared ? 'person.2.fill' : 'lock.fill' },
+    { key: 'workspace', label: 'Workspace', value: shared ? shortName(shared) : 'Private', icon: shared ? 'person.2.fill' : 'lock.fill' },
     { key: 'domain', label: 'Domain', value: [dom?.title, grp?.title].filter(Boolean).join(' · ') || 'Unsorted', icon: grp?.icon ?? dom?.icon ?? 'square.grid.2x2' },
   ];
   return {
