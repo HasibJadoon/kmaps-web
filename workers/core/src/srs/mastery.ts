@@ -62,7 +62,8 @@ export function place(c: MasteryCard): Placement | null {
   if (ks) return { shelf: 'satellites', key: ks[1], label: firstLine(c.front_text).split(' — ')[0] || undefined };
   const kt = /^QR:keyterm:kt_[a-z]+:.*\|([^:|]+):\d+:\d+$/.exec(ref);
   if (kt) return { shelf: 'satellites', key: kt[1].normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[ʿʾ'-]/g, '').toLowerCase(),
-                   label: /^[\u0600-\u06FF]/.test(firstLine(c.front_text)) ? firstLine(c.front_text).split(' (')[0] : undefined };
+                   // the term's own name, only where the card opens with it ("حِزْب (ḥizb) — ?"); a word drill opens with its āyah
+                   label: /^([\u0600-\u06FF]\S*) \(/.exec(firstLine(c.front_text))?.[1] };
 
   // roots and their words
   for (const re of ROOT_REFS) {
@@ -137,8 +138,23 @@ export function streakOf(days: string[], today = new Date().toISOString().slice(
   return n;
 }
 
-/** The shelves, filled from the practised drills and the days each was answered on. */
-export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: string }[], now = new Date()) {
+const TASHKIL = /[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
+/** Whether a drill belongs to one of these roots: on the roots shelf by its key; an expression or key term when its
+ *  own words (stripped of vowels) carry the root's letters in a row (لِيُدْحِضُوا → ليدحضوا ⊃ دحض); a verse when its text does. */
+export function ofRoots(c: MasteryCard, p: Placement, roots: string[]): boolean {
+  if (p.shelf === 'roots') return roots.includes(p.key);
+  // an expression or a key term by its own words (the card's first line), not the āyah around it; a verse by all of it
+  const own = p.shelf === 'verses' ? `${c.front_text ?? ''} ${c.extra_json ?? ''}`
+    : p.shelf === 'satellites' ? (p.label ?? '') : firstLine(c.front_text);
+  const text = own.replace(TASHKIL, '').replace(/[ٱأإآ]/g, 'ا');
+  return roots.some((r) => text.includes(r));
+}
+
+/** The shelves, filled from the practised drills and the days each was answered on. `only` keeps just the drills
+ *  of these roots (the Drill screen's Master section: the roots being mastered now); `except` leaves them out
+ *  (what was practised before). */
+export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: string }[], now = new Date(),
+                          pick: { only?: string[]; except?: string[] } = {}) {
   const daysOf = new Map<string, Set<string>>();
   for (const r of dayRows) (daysOf.get(r.card_id) ?? daysOf.set(r.card_id, new Set()).get(r.card_id)!).add(r.d);
   const nowIso = now.toISOString();
@@ -148,6 +164,8 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
   for (const c of cards) {
     const p = place(c);
     if (!p) continue;
+    if (pick.only?.length && !ofRoots(c, p, pick.only)) continue;
+    if (pick.except?.length && ofRoots(c, p, pick.except)) continue;
     onShelves.push(c);
     const shelf = acc.get(p.shelf)!;
     const a: Acc = shelf.get(p.key) ?? { key: p.key, cards: [], words: new Map() };

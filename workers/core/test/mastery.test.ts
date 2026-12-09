@@ -77,3 +77,22 @@ test('masteryOf fills the shelves with levels and practice days', async () => {
   assert.equal(streakOf(['2026-12-01', '2026-12-02'], '2026-12-03'), 2);
   assert.equal(streakOf(['2026-12-01'], '2026-12-03'), 0);
 });
+
+test('only / except split the shelves by the roots being mastered now', async () => {
+  const { masteryOf } = await import('../src/srs/mastery');
+  const cards = [
+    card('QR:vocab:root:دحض:يُدْحِضُ', 'vocab', { id: 'a' }),
+    card('QR:vocab:kin:دحض:دَاحِضَة', 'vocab', { id: 'b' }),
+    card('QR:vocab:root:اله:إِلَٰه', 'vocab', { id: 'c' }),
+    card('QR:idiom:VI:40:5:12', 'idiom', { id: 'd', front_text: 'لِيُدْحِضُوا بِهِ الْحَقَّ\n…' }),
+    card('QR:idiom:VI:40:6:96', 'idiom', { id: 'e', front_text: 'حَقَّ عَلَى\n…' }),
+  ];
+  const now = masteryOf(cards, [], new Date(), { only: ['دحض'] });
+  const shelf = (m: typeof now, id: string) => m.shelves.find((s) => s.id === id)!.items.map((i) => i.key);
+  assert.deepEqual(shelf(now, 'roots'), ['دحض']);
+  assert.deepEqual(now.shelves.find((s) => s.id === 'roots')!.items[0].words?.map((w) => w.word).sort(), ['دَاحِضَة', 'يُدْحِضُ']);
+  assert.deepEqual(shelf(now, 'expressions'), ['VI:40:5:12']);
+  const before = masteryOf(cards, [], new Date(), { except: ['دحض'] });
+  assert.deepEqual(shelf(before, 'roots'), ['اله']);
+  assert.deepEqual(shelf(before, 'expressions'), ['VI:40:6:96']);
+});

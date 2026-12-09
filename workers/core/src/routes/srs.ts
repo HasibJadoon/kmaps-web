@@ -994,10 +994,13 @@ export function srsRoutes(router: Router<CoreEnv>) {
   router.get('/core/srs/mastery', async (req, env) => {
     const ctx = await requireAuth(req, env.JWT_SECRET);
     if (ctx instanceof Response) return ctx;
-    const module = new URL(req.url).searchParams.get('module') ?? 'QR';
+    const url = new URL(req.url);
+    const module = url.searchParams.get('module') ?? 'QR';
+    // ?only=دحض,… → just these roots' drills (Master, now) · ?except=… → everything else (practised before)
+    const list = (k: string) => (url.searchParams.get(k) ?? '').split(',').map((x) => x.trim()).filter(Boolean);
     const repo = new SrsRepo(env.DB_CORE);
     const [cards, days] = await Promise.all([repo.practised(ctx.userId, module), repo.practiceDays(ctx.userId, module)]);
-    return ok(masteryOf(cards, days));
+    return ok(masteryOf(cards, days, new Date(), { only: list('only'), except: list('except') }));
   });
 
   router.get('/core/srs/review', async (req, env) => {
