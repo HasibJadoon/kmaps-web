@@ -70,7 +70,8 @@ export function atlasRoutes(router: Router<QuranEnv>) {
     ]);
     return ok({
       // each room with where it leads (qr_study_label extra_json.destination — atlas-intro.ts)
-      rooms: (L.room ?? []).map((r) => ({ ...card(r), destination: roomDestination(r, L.skill) })),
+      // a room homed elsewhere (extra.home — Tafsīr has its own Apps room) is not in the Qurʾān atlas
+      rooms: (L.room ?? []).filter((r) => !r.extra?.home).map((r) => ({ ...card(r), destination: roomDestination(r, L.skill) })),
       steps: (L.step ?? []).map(card),
       reach,
     });
