@@ -174,9 +174,9 @@ export function docSpaceRoutes(router: Router<ContentEnv>) {
     return ok({ groups });
   });
 
-  // A sūra's doc space as cards: the shelf's groups (cm_note_group) in order, each with the owner's notes and the
-  // documents the reader can see. A note joins the first group its meta category, meta kind or a tag names; a
-  // document joins by doc_type. What fits no group goes to "Other notes" / "Other writing". Empty groups are left out.
+  // A sūra's doc space as cards: the '<domain>_surah' shelf (cm_note_group) in order, each with the owner's notes and the
+  // documents the reader can see. A note joins the first card whose members_json names its meta kind, category or a tag; a
+  // document joins by doc_type. Every card is returned, empty or not; what fits none goes to "Other".
   router.get('/cm/docspace/surah-groups', async (req, env) => {
     const owner = ownerOf(req);
     if (!owner) return unauthorized('Sign in required');
@@ -184,8 +184,11 @@ export function docSpaceRoutes(router: Router<ContentEnv>) {
     const surah = Number(url.searchParams.get('surah'));
     const domain = url.searchParams.get('domain') ?? 'quran';
     if (!Number.isInteger(surah) || surah < 1) return badRequest('surah required');
-    const defs = await query<{ group_key: string; title: string; title_ar: string | null; icon: string | null; accent: string | null }>(
-      env.DB_CM, `SELECT group_key, title, title_ar, icon, accent FROM cm_note_group WHERE domain_key = ? ORDER BY sort_order`, [domain]);
+    const defs = await query<{ group_key: string; title: string; title_ar: string | null; icon: string | null;
+                               accent: string | null; members_json: string | null }>(
+      env.DB_CM,
+      `SELECT group_key, title, title_ar, icon, accent, members_json FROM cm_note_group WHERE domain_key = ? ORDER BY sort_order`,
+      [`${domain}_surah`]);
     const notes = await query<{ note_id: string; category: string | null; kind: string | null; tags_json: string | null }>(
       env.DB_CM,
       `SELECT note_id, json_extract(meta_json, '$.category') AS category, json_extract(meta_json, '$.kind') AS kind, tags_json
@@ -198,22 +201,29 @@ export function docSpaceRoutes(router: Router<ContentEnv>) {
         ORDER BY updated_at DESC`, [surah, owner]);
     type Group = { key: string; title: string; titleAr: string | null; icon: string | null; accent: string | null;
                    noteIds: string[]; docIds: string[] };
-    const groups: Group[] = defs.map((d) => ({ key: d.group_key, title: d.title, titleAr: d.title_ar, icon: d.icon,
-                                                accent: d.accent, noteIds: [], docIds: [] }));
-    const byKey = new Map(groups.map((g) => [g.key, g]));
-    const otherNotes: Group = { key: 'other_notes', title: 'Other notes', titleAr: 'ملاحظات أخرى', icon: 'doc.text',
-                                accent: '#9A9A9A', noteIds: [], docIds: [] };
-    const otherDocs: Group = { key: 'other_writing', title: 'Other writing', titleAr: 'كتابات أخرى', icon: 'doc.richtext',
-                               accent: '#9A9A9A', noteIds: [], docIds: [] };
+    const members = new Map<string, Set<string>>();
+    const groups: Group[] = defs.map((d) => {
+      let m: string[] = [];
+      try { m = JSON.parse(d.members_json ?? '[]'); } catch { /* bad members: the key alone */ }
+      members.set(d.group_key, new Set([d.group_key, ...m]));
+      return { key: d.group_key, title: d.title, titleAr: d.title_ar, icon: d.icon, accent: d.accent, noteIds: [], docIds: [] };
+    });
+    const cardOf = (names: string[]) => {
+      for (const name of names) {
+        const g = groups.find((x) => members.get(x.key)?.has(name));
+        if (g) return g;
+      }
+      return undefined;
+    };
+    const other: Group = { key: 'other', title: 'Other', titleAr: 'أخرى', icon: 'tray', accent: '#9A9A9A', noteIds: [], docIds: [] };
     for (const n of notes) {
       let tags: string[] = [];
       try { tags = JSON.parse(n.tags_json ?? '[]'); } catch { /* bad tags: no tag match */ }
-      const names = [n.category, n.kind, ...tags].filter((x): x is string => !!x);
-      const g = groups.find((x) => names.includes(x.key));
-      (g ?? otherNotes).noteIds.push(n.note_id);
+      (cardOf([n.kind, n.category, ...tags].filter((x): x is string => !!x)) ?? other).noteIds.push(n.note_id);
     }
-    for (const d of docs) (byKey.get(d.doc_type) ?? otherDocs).docIds.push(d.doc_id);
-    const out = [...groups, otherNotes, otherDocs].filter((g) => g.noteIds.length + g.docIds.length > 0);
+    for (const d of docs) (cardOf([d.doc_type]) ?? other).docIds.push(d.doc_id);
+    // every card shows, empty or not; 'other' only when something fell through
+    const out = other.noteIds.length + other.docIds.length > 0 ? [...groups, other] : groups;
     return ok({ groups: out });
   });
 
