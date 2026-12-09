@@ -124,7 +124,9 @@ export function practiceRoutes(router: Router<QuranEnv>) {
     }, { browser: 60, edge: 3600 });
   });
 
-  router.get('/qr/practice/home', async (_req, env) => {
+  router.get('/qr/practice/home', async (req, env) => {
+    // ?home=tafsir — the tafsīr page's own skills (Apps → Practice → Tafsīr), kept apart from the Qurʾān drill
+    const home = new URL(req.url).searchParams.get('home');
     const [L, irab, ayat, tr, counts] = await Promise.all([
       labels(env),
       query<{ n: number }>(env.DB_QR, `SELECT COUNT(*) AS n FROM qr_irab_drill_item`),
@@ -144,12 +146,14 @@ export function practiceRoutes(router: Router<QuranEnv>) {
       // matching skills carry extra.conceptual = false and are not offered here
       // and tafsīr apart (owner 2026-12-10: "Tafsir all separate, not in Qurʾān"): skills with extra.home = 'tafsir'
       // belong to the tafsīr path, not the Qurʾān drill
-      skills: (L.skill ?? []).filter((s) => s.extra?.conceptual !== false && s.extra?.home !== 'tafsir').map((s) => {
+      skills: (L.skill ?? []).filter((s) => s.extra?.conceptual !== false && (home ? s.extra?.home === home : s.extra?.home !== 'tafsir')).map((s) => {
         const src = String(s.extra?.source ?? s.key);
         const key = src === 'gram' ? (s.extra?.discipline === 'BL' ? 'balagha' : 'grammar') : src === 'gramterm' ? s.key : src;
         return { ...card(s), count: n[key] ?? 0 };
       }),
       levels: (L.level ?? []).map(card),
+      // the page's own heading when it is not the Qurʾān drill (qr_study_label scope 'practice_home')
+      ...(home ? { head: (L.practice_home ?? []).filter((h) => h.key === home).map(card)[0] ?? null } : {}),
     });
   });
 
