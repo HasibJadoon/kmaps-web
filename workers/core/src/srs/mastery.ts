@@ -194,6 +194,8 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
       reviews: cs.reduce((n, c) => n + (timesOf.get(c.id) ?? 0), 0),
       lastAt: last,
       lastDay: sorted.at(-1) ?? null,
+      // the sūras its drills come from, so the app can filter by sūra
+      surahs: [...new Set(cs.map((c) => c.intro_surah).filter((n): n is number => typeof n === 'number' && n > 0))].sort((x, y) => x - y),
       due: cs.filter((c) => !c.next_review_at || c.next_review_at <= nowIso).length,
       lapses: cs.reduce((n, c) => n + (c.lapses ?? 0), 0),
       difficulty: Math.round((cs.reduce((n, c) => n + (c.difficulty ?? 5), 0) / cs.length) * 10) / 10,

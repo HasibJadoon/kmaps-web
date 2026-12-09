@@ -106,3 +106,11 @@ test('each item counts the times it was reviewed and when last', async () => {
   assert.equal(item.lastAt, '2026-12-02T08:00:00Z');
   assert.equal(m.summary.reviews, 5);
 });
+
+test('each item lists the sūras its drills come from', async () => {
+  const { masteryOf } = await import('../src/srs/mastery');
+  const m = masteryOf([card('QR:vocab:root:دحض:يُدْحِضُ', 'vocab', { id: 'a', intro_surah: 40 }),
+                       card('QR:vocab:kin:دحض:دَاحِضَة', 'vocab', { id: 'b', intro_surah: 42 }),
+                       card('QR:sarf:root:دحض', 'sarf', { id: 'c', intro_surah: 40 })], []);
+  assert.deepEqual(m.shelves.find((s) => s.id === 'roots')!.items[0].surahs, [40, 42]);
+});

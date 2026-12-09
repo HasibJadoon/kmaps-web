@@ -36,8 +36,22 @@ export function masteryRoutes(router: Router<QuranEnv>) {
         ? await callService<{ data?: Presentation }>(env.CONTENT, `/cm/roots/${encodeURIComponent(uid)}/presentation`)
             .then((r) => r.data ?? null).catch(() => null)
         : null;
+      // where the root stands in the Qurʾān: each sūra with its āyāt and the word as written there
+      const occ = await env.DB_QR.prepare(
+        `SELECT o.surah AS surah, o.ayah AS ayah, o.word_text AS word, s.name_translit AS name, s.name_ar AS nameAr
+           FROM qr_word_occurrence o LEFT JOIN qr_surah s ON s.id = o.surah
+          WHERE o.root = ? ORDER BY o.surah, o.ayah, o.word_index`).bind(root)
+        .all<{ surah: number; ayah: number; word: string; name: string | null; nameAr: string | null }>()
+        .then((r) => r.results ?? []).catch(() => []);
+      const bySurah = new Map<number, { surah: number; name: string | null; nameAr: string | null; ayat: { ayah: number; word: string }[] }>();
+      for (const o of occ) {
+        const g = bySurah.get(o.surah) ?? { surah: o.surah, name: o.name, nameAr: o.nameAr, ayat: [] };
+        g.ayat.push({ ayah: o.ayah, word: o.word });
+        bySurah.set(o.surah, g);
+      }
       return {
         root, uid, note: p.detail ?? null, color: p.color ?? null,
+        surahs: [...bySurah.values()],
         asl: links?.asl ?? [],
         linked: links?.linked ?? [],
         synthesis: links?.synthesis ?? { headline: null, headlineAr: null, core: null, picture: null, arc: [], layers: 0 },
