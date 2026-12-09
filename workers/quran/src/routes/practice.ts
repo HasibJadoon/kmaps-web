@@ -142,18 +142,20 @@ export function practiceRoutes(router: Router<QuranEnv>) {
     const asked = await questionsCount(env).catch(softFail({ questions: 0, tafsirq: 0 }));
     const n: Record<string, number> = { irab: irab[0]?.n ?? 0, lines: ayat[0]?.n ?? 0, translation: tr[0]?.n ?? 0, tafsir, irabbooks, vocab, pairs: Math.floor(vocab / 5), ss, structure, ...asked, ...(counts ?? {}), ...gram, ...(await surahLexCounts(env).catch(softFail({}))), groups: await groupsCount(env, L).catch(() => 0) };
     return ok({
-      // only conceptual skills (owner 2026-12-10: "Remove that have not conceptual"): listening, recitation, ordering and
-      // matching skills carry extra.conceptual = false and are not offered here
-      // and tafsīr apart (owner 2026-12-10: "Tafsir all separate, not in Qurʾān"): skills with extra.home = 'tafsir'
+      // every skill belongs to a concept (listening and reading ones too, each with its mode); tafsīr apart (owner 2026-12-10: "Tafsir all separate, not in Qurʾān"): skills with extra.home = 'tafsir'
       // belong to the tafsīr path, not the Qurʾān drill
-      skills: (L.skill ?? []).filter((s) => s.extra?.conceptual !== false && (home ? s.extra?.home === home : s.extra?.home !== 'tafsir')).map((s) => {
+      skills: (L.skill ?? []).filter((s) => (home ? s.extra?.home === home : s.extra?.home !== 'tafsir')).map((s) => {
         const src = String(s.extra?.source ?? s.key);
         const key = src === 'gram' ? (s.extra?.discipline === 'BL' ? 'balagha' : 'grammar') : src === 'gramterm' ? s.key : src;
         // the drill kinds this skill files (QR:<kind>:…) — the app flags it TO MASTER when any is still to master
         const drills = Array.isArray(s.extra?.drills) ? s.extra.drills : [...new Set([s.key, src])];
-        return { ...card(s), count: n[key] ?? 0, drills };
+        // its TYPE (the concept it fills: root, word, grammar …) and MODE (listen or read) — the page groups by type
+        return { ...card(s), count: n[key] ?? 0, drills, concept: s.extra?.concept ?? null, mode: s.extra?.mode ?? null };
       }),
       levels: (L.level ?? []).map(card),
+      // the concept types in order, and the two modes (qr_study_label scopes concept_type · drill_mode)
+      types: (L.concept_type ?? []).map(card),
+      modes: (L.drill_mode ?? []).map(card),
       // the page's own heading when it is not the Qurʾān drill (qr_study_label scope 'practice_home')
       ...(home ? { head: (L.practice_home ?? []).filter((h) => h.key === home).map(card)[0] ?? null } : {}),
     });
