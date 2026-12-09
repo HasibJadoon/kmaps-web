@@ -149,7 +149,9 @@ export function practiceRoutes(router: Router<QuranEnv>) {
       skills: (L.skill ?? []).filter((s) => s.extra?.conceptual !== false && (home ? s.extra?.home === home : s.extra?.home !== 'tafsir')).map((s) => {
         const src = String(s.extra?.source ?? s.key);
         const key = src === 'gram' ? (s.extra?.discipline === 'BL' ? 'balagha' : 'grammar') : src === 'gramterm' ? s.key : src;
-        return { ...card(s), count: n[key] ?? 0 };
+        // the drill kinds this skill files (QR:<kind>:…) — the app flags it TO MASTER when any is still to master
+        const drills = Array.isArray(s.extra?.drills) ? s.extra.drills : [...new Set([s.key, src])];
+        return { ...card(s), count: n[key] ?? 0, drills };
       }),
       levels: (L.level ?? []).map(card),
       // the page's own heading when it is not the Qurʾān drill (qr_study_label scope 'practice_home')

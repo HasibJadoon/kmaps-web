@@ -19,7 +19,7 @@ import {
 } from '../srs/fsrs';
 import type { FSRSParameters } from 'ts-fsrs';
 import { storedOf } from '../srs/stored-params';
-import { place, masteryOf, ofRoots, levelOf, runsOf } from '../srs/mastery';
+import { place, masteryOf, ofRoots, levelOf, runsOf, toMasterKinds } from '../srs/mastery';
 import { answerCard } from '../srs/answer';
 import { parseJson as parseJsonOr } from '../../../shared/src/collections';
 import {
@@ -1002,6 +1002,18 @@ export function srsRoutes(router: Router<CoreEnv>) {
     const [cards, days] = await Promise.all([repo.practised(ctx.userId, module), repo.practiceDays(ctx.userId, module)]);
     // ?to_master=1 — only what is still to master (Master's doors): a drill ten days in a row all correct is gone
     return ok(masteryOf(cards, days, new Date(), { only: list('only'), except: list('except'), toMaster: url.searchParams.get('to_master') === '1' }));
+  });
+
+  // GET /core/srs/to-master?module=QR — how many drills of each kind are still to master, by the drill's own kind
+  // (QR:<kind>:… → <kind>). A drill is mastered after ten days in a row all correct; until then it is to master.
+  // The Drill page flags a skill TO MASTER when any of its kinds has some (owner 2026-12-10: "just one property, on top").
+  router.get('/core/srs/to-master', async (req, env) => {
+    const ctx = await requireAuth(req, env.JWT_SECRET);
+    if (ctx instanceof Response) return ctx;
+    const module = new URL(req.url).searchParams.get('module') ?? 'QR';
+    const repo = new SrsRepo(env.DB_CORE);
+    const [cards, days] = await Promise.all([repo.practised(ctx.userId, module), repo.practiceDays(ctx.userId, module)]);
+    return ok({ kinds: toMasterKinds(cards, runsOf(days), module) });
   });
 
   router.get('/core/srs/review', async (req, env) => {

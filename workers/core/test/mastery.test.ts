@@ -176,3 +176,10 @@ test('Master (only these roots) holds the root-tied groups alone — no grammar,
   assert.deepEqual(m.groups.map((g) => g.id), ['lexical', 'verse']);
   assert.deepEqual(m.shelves.map((s) => s.id), ['root', 'words', 'expressions', 'idioms', 'verses', 'satellites']);
 });
+
+test('to master, by kind: a drill ten days in a row all correct drops out', async () => {
+  const { toMasterKinds } = await import('../src/srs/mastery');
+  const c = (id: string, ref: string) => ({ id, card_kind: null, resource_type: 'passage', resource_ref: ref, root_norm: null, front_text: '', back_text: '', card_state: 'review' } as any);
+  const runs = new Map([['b', { best: 10 }]]);
+  assert.deepEqual(toMasterKinds([c('a', 'QR:vocab:1'), c('b', 'QR:vocab:2'), c('d', 'QR:sarf:x:y'), c('e', 'AL:root:1')], runs, 'QR'), { vocab: 1, sarf: 1 });
+});

@@ -363,3 +363,15 @@ export function masteryOf(cards: MasteryCard[], dayRows: DayRow[], now = new Dat
     shelves: pick.only?.length ? shelves.filter((s) => ROOT_GROUPS.has(s.group)) : shelves,
   };
 }
+
+/** Drills still to master, counted by their kind — the part after the module in the ref (QR:vocab:… → vocab). */
+export function toMasterKinds(cards: MasteryCard[], runs: Map<string, { best: number }>, module: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  const pre = `${module}:`;
+  for (const c of cards) {
+    if (!c.resource_ref?.startsWith(pre) || levelOf(c, runs.get(c.id)) === 'mastered') continue;
+    const kind = c.resource_ref.slice(pre.length).split(':')[0];
+    if (kind) out[kind] = (out[kind] ?? 0) + 1;
+  }
+  return out;
+}
