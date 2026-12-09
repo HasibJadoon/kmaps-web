@@ -1,4 +1,5 @@
-// Mastery shelves: each practised Qurʾān drill lands on one shelf (roots, expressions, verses, satellites), skill drills on none.
+// Mastery shelves: each practised Qurʾān drill lands on one shelf (root, stories, words, expressions, verses, grammar, balāgha,
+// satellites), skill drills on none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { place, levelOf, itemLevel, type MasteryCard } from '../src/srs/mastery';
@@ -8,15 +9,25 @@ const card = (resource_ref: string, card_kind: string, more: Partial<MasteryCard
   intro_surah: null, intro_ayah: null, card_state: 'review', stability: 1, difficulty: 5, lapses: 0, next_review_at: null, ...more,
 });
 
-test('roots and their words come from the drill refs', () => {
-  assert.deepEqual(place(card('QR:vocab:root:اله:إِلَٰه', 'vocab')), { shelf: 'roots', key: 'اله', word: 'إِلَٰه' });
-  assert.deepEqual(place(card('QR:vocab:form:شدد:شَدِيد', 'vocab')), { shelf: 'roots', key: 'شدد', word: 'شَدِيد' });
+test('the root, its story and its words come from the drill refs', () => {
+  assert.deepEqual(place(card('QR:vocab:root:اله:إِلَٰه', 'vocab')), { shelf: 'root', key: 'اله', word: 'إِلَٰه' });
+  assert.deepEqual(place(card('QR:vocab:form:شدد:شَدِيد', 'vocab')), { shelf: 'words', key: 'شَدِيد', root: 'شدد', word: 'شَدِيد' });
   assert.equal(place(card('QR:sarf:table:SV:نزل:II:2.0', 'sarf'))?.key, 'نزل');
   assert.equal(place(card('QR:sarf:root:نزل', 'sarf'))?.key, 'نزل');
   assert.equal(place(card('DRL:QR:DL:rg:core:عزز', 'lex_asl'))?.key, 'عزز');
-  assert.equal(place(card('QR:arc2:arc_core:طول', 'meaning_arc'))?.key, 'طول');
+  assert.deepEqual(place(card('QR:arc2:arc_core:طول', 'meaning_arc')), { shelf: 'stories', key: 'طول' });
   const range = place(card('DRL:QR:DL:rg:sense:اله:0:21:43', 'vocab_range', { extra_json: JSON.stringify({ drill: { prompt: 'آلِهَةٌ' } }) }));
-  assert.deepEqual(range, { shelf: 'roots', key: 'اله', word: 'آلِهَةٌ' });
+  assert.deepEqual(range, { shelf: 'words', key: 'آلِهَةٌ', root: 'اله', word: 'آلِهَةٌ' });
+});
+
+test('grammar and balāgha drills sit on what they ask about', async () => {
+  const { targetOf } = await import('../src/srs/mastery');
+  assert.equal(targetOf('كَذَّبَتْ قَبْلَهُمْ …\nقَبْلَهُمْ — ?'), 'قَبْلَهُمْ');
+  assert.equal(targetOf('وَجَادَلُوا بِالْبَاطِلِ لِيُدْحِضُوا بِهِ الْحَقَّ\n— place each part in its role'), 'وَجَادَلُوا بِالْبَاطِلِ لِيُدْحِضُوا بِهِ الْحَقَّ');
+  assert.equal(targetOf('وَجَادَلُوا بِالْبَاطِلِ لِيُدْحِضُوا بِهِ الْحَقَّ\n(40:5) — ?'), 'وَجَادَلُوا بِالْبَاطِلِ لِيُدْحِضُوا بِهِ الْحَقَّ');
+  const w = place(card('QR:wordclass:40:5:15', 'wordclass', { intro_surah: 40, intro_ayah: 5, front_text: 'وَجَادَلُوا …\nلِيُدْحِضُوا' }));
+  assert.deepEqual(w, { shelf: 'grammar', key: '40:5|لِيُدْحِضُوا', target: 'لِيُدْحِضُوا', kind: 'wordclass' });
+  assert.equal(place(card('QR:balagha:GTE:h:x', 'balagha', { intro_surah: 40, intro_ayah: 5, front_text: 'لِيُدْحِضُوا بِهِ الْحَقَّ\n(40:5) — ?' }))?.shelf, 'balagha');
 });
 
 test('expressions group by their id, whichever drill met them', () => {
@@ -66,7 +77,7 @@ test('masteryOf fills the shelves with levels and practice days', async () => {
   ];
   const m = masteryOf(cards, [{ card_id: 'a', d: '2026-12-01' }, { card_id: 'b', d: '2026-12-02' }, { card_id: 'c', d: '2026-12-03' }],
                       new Date('2026-12-02T10:00:00Z'));
-  const roots = m.shelves.find((s) => s.id === 'roots')!;
+  const roots = m.shelves.find((s) => s.id === 'root')!;
   assert.equal(roots.items.length, 1);
   assert.equal(roots.items[0].days, 2);
   assert.equal(roots.items[0].level, 'known');
@@ -89,11 +100,12 @@ test('only / except split the shelves by the roots being mastered now', async ()
   ];
   const now = masteryOf(cards, [], new Date(), { only: ['دحض'] });
   const shelf = (m: typeof now, id: string) => m.shelves.find((s) => s.id === id)!.items.map((i) => i.key);
-  assert.deepEqual(shelf(now, 'roots'), ['دحض']);
-  assert.deepEqual(now.shelves.find((s) => s.id === 'roots')!.items[0].words?.map((w) => w.word).sort(), ['دَاحِضَة', 'يُدْحِضُ']);
+  assert.deepEqual(shelf(now, 'root'), ['دحض']);
+  assert.deepEqual(shelf(now, 'words'), ['دَاحِضَة']);
   assert.deepEqual(shelf(now, 'expressions'), ['VI:40:5:12']);
   const before = masteryOf(cards, [], new Date(), { except: ['دحض'] });
-  assert.deepEqual(shelf(before, 'roots'), ['اله']);
+  assert.deepEqual(shelf(before, 'root'), ['اله']);
+  assert.deepEqual(shelf(before, 'words'), []);
   assert.deepEqual(shelf(before, 'expressions'), ['VI:40:6:96']);
 });
 
@@ -101,7 +113,7 @@ test('each item counts the times it was reviewed and when last', async () => {
   const { masteryOf } = await import('../src/srs/mastery');
   const m = masteryOf([card('QR:vocab:root:دحض:يُدْحِضُ', 'vocab', { id: 'a' }), card('QR:sarf:root:دحض', 'sarf', { id: 'b' })],
     [{ card_id: 'a', d: '2026-12-01', n: 3, last: '2026-12-01T09:00:00Z' }, { card_id: 'b', d: '2026-12-02', n: 2, last: '2026-12-02T08:00:00Z' }]);
-  const item = m.shelves.find((s) => s.id === 'roots')!.items[0];
+  const item = m.shelves.find((s) => s.id === 'root')!.items[0];
   assert.equal(item.reviews, 5);
   assert.equal(item.lastAt, '2026-12-02T08:00:00Z');
   assert.equal(m.summary.reviews, 5);
@@ -112,5 +124,6 @@ test('each item lists the sūras its drills come from', async () => {
   const m = masteryOf([card('QR:vocab:root:دحض:يُدْحِضُ', 'vocab', { id: 'a', intro_surah: 40 }),
                        card('QR:vocab:kin:دحض:دَاحِضَة', 'vocab', { id: 'b', intro_surah: 42 }),
                        card('QR:sarf:root:دحض', 'sarf', { id: 'c', intro_surah: 40 })], []);
-  assert.deepEqual(m.shelves.find((s) => s.id === 'roots')!.items[0].surahs, [40, 42]);
+  assert.deepEqual(m.shelves.find((s) => s.id === 'root')!.items[0].surahs, [40]);
+  assert.deepEqual(m.shelves.find((s) => s.id === 'words')!.items[0].surahs, [42]);
 });

@@ -1,9 +1,10 @@
-// Mastery (owner 2026-12-09/10): everything the learner has PRACTISED in the Qurʾān, sorted into four shelves —
-//   roots → their words · expressions · verses → translation (hardest first) · satellites (key terms: Allāh, al-Kitāb …)
+// Mastery (owner 2026-12-09/10): everything the learner has PRACTISED in the Qurʾān, sorted onto shelves — the owner's
+// seven drill doors "Root · Root stories · Words · Expression · Difficult translation · Grammar · Balāgha", plus
+// satellites (key terms: Allāh, al-Kitāb …) for what was practised before.
 // The old skill drills (listen & fill, mark, build, catch, shadow …) are not mastery items and are left out.
 // Only practised drills count (card_state <> 'new'): what sits in a bank was never studied.
 
-export type Shelf = 'roots' | 'expressions' | 'verses' | 'satellites';
+export type Shelf = 'root' | 'stories' | 'words' | 'expressions' | 'verses' | 'grammar' | 'balagha' | 'satellites';
 
 export interface MasteryCard {
   id: string;
@@ -28,19 +29,45 @@ export interface Placement {
   key: string;
   /** a root's word, when the drill names one */
   word?: string;
+  /** the root a word belongs to (words shelf) */
+  root?: string;
+  /** what a grammar / balāgha drill asks about: the word or the sentence */
+  target?: string;
+  /** the drill's kind, to name a grammar / balāgha item */
+  kind?: string;
   /** what to call the item, read off the drill itself */
   label?: string;
 }
 
 const ROOT = '[\\u0621-\\u064A]{2,4}';
+// the root itself: which root a word comes from, its ṣarf, its range of senses
 const ROOT_REFS: RegExp[] = [
-  new RegExp(`^QR:vocab:(?:root|form|kin):(${ROOT}):(.+)$`),          // QR:vocab:root:اله:إِلَٰه — root, then its word
+  new RegExp(`^QR:vocab:root:(${ROOT}):(.+)$`),                      // QR:vocab:root:اله:إِلَٰه — root, then its word
   new RegExp(`^QR:sarf:root:(${ROOT})$`),
   new RegExp(`^QR:sarf:[a-z_]+:SV:(${ROOT})(?::|$)`),               // QR:sarf:table:SV:نزل:II:2.0
   new RegExp(`^DRL:QR:DL:rg:[a-z_]+:(${ROOT})(?::|$)`),             // DRL:QR:DL:rg:sense:اله:0:21:43
+];
+// the root's story across the Qurʾān (its arc)
+const STORY_REFS: RegExp[] = [
   new RegExp(`^QR:arc:[a-z_]+:ARC:(${ROOT})(?::|$)`),
   new RegExp(`^QR:arc2:arc_core:(${ROOT})$`),
 ];
+// its words: a form met in the āyah, a kin word of the same root
+const WORD_REF = new RegExp(`^QR:vocab:(?:form|kin):(${ROOT}):(.+)$`);
+
+const GRAMMAR_KINDS = new Set(['irab', 'grammar', 'wordclass', 'sentpart', 'ss']);
+const BALAGHA_KINDS = new Set(['balagha']);
+const KIND_NAME: Record<string, string> = {
+  irab: 'Iʿrāb', grammar: 'Grammar', wordclass: 'Word class', sentpart: 'Sentence parts', ss: 'Structure', balagha: 'Balāgha',
+};
+
+/** What a grammar or balāgha drill asks about: its second line when that is Arabic ("قَبْلَهُمْ — ?"), else the
+ *  passage it shows on the first line (the sentence a tree is built for, the phrase a balāgha point is made on). */
+export function targetOf(front: string | null | undefined): string {
+  const [l1 = '', l2 = ''] = (front ?? '').split('\n').map((x) => x.trim());
+  const t2 = l2.split(' — ')[0].trim();
+  return /^[\u0600-\u06FF]/.test(t2) ? t2 : l1;
+}
 
 const EXPRESSION_KINDS = new Set(['expression', 'idiom', 'verbal_idiom']);
 const VERSE_KINDS = new Set(['translation', 'transbuild', 'translation_compare']);
@@ -65,18 +92,35 @@ export function place(c: MasteryCard): Placement | null {
                    // the term's own name, only where the card opens with it ("حِزْب (ḥizb) — ?"); a word drill opens with its āyah
                    label: /^([\u0600-\u06FF]\S*) \(/.exec(firstLine(c.front_text))?.[1] };
 
-  // roots and their words
+  // the root's story
+  for (const re of STORY_REFS) {
+    const m = re.exec(ref);
+    if (m) return { shelf: 'stories', key: m[1] };
+  }
+  // its words
+  const wm = WORD_REF.exec(ref);
+  if (wm) return { shelf: 'words', key: wm[2].trim(), root: wm[1], word: wm[2].trim() };
+  // the root itself (a sense drill that names its word is about that word)
   for (const re of ROOT_REFS) {
     const m = re.exec(ref);
     if (m) {
       const drill = kind === 'vocab_range' ? drillOf(c) : null;
-      const word = m[2] ?? (typeof drill?.prompt === 'string' ? drill.prompt : undefined);
-      return { shelf: 'roots', key: m[1], word: word?.trim() || undefined };
+      const named = typeof drill?.prompt === 'string' ? drill.prompt.trim() : '';
+      if (named) return { shelf: 'words', key: named, root: m[1], word: named };
+      return { shelf: 'root', key: m[1], word: m[2]?.trim() || undefined };
     }
   }
   if (c.root_norm && (c.resource_type === 'root' || c.resource_type === 'lemma' || c.resource_type === 'word')) {
-    const w = c.resource_type === 'root' ? undefined : firstLine(c.front_text).split(/\s/)[0];
-    return { shelf: 'roots', key: c.root_norm, word: w || undefined };
+    if (c.resource_type === 'root') return { shelf: 'root', key: c.root_norm };
+    const w = firstLine(c.front_text).split(/\s/)[0];
+    if (w) return { shelf: 'words', key: w, root: c.root_norm, word: w };
+  }
+
+  // grammar and balāgha: one item per thing asked about, at its āyah
+  if (GRAMMAR_KINDS.has(kind) || BALAGHA_KINDS.has(kind)) {
+    const target = targetOf(c.front_text);
+    const at = c.intro_surah && c.intro_ayah ? `${c.intro_surah}:${c.intro_ayah}` : '';
+    if (target) return { shelf: BALAGHA_KINDS.has(kind) ? 'balagha' : 'grammar', key: `${at}|${target}`, target, kind };
   }
 
   // expressions: one item per expression, whichever drill met it (ex_meaning / ex_where / idiom share the id)
@@ -114,18 +158,26 @@ export function itemLevel(levels: string[]): 'mastered' | 'known' | 'learning' {
 }
 
 const SHELVES: { id: Shelf; title: string; titleAr: string; tagline: string; icon: string; color: string }[] = [
-  { id: 'roots', title: 'Roots → words', titleAr: 'الجُذُور وَالكَلِمَات', icon: 'leaf', color: '#81B29A',
-    tagline: 'Every root you have drilled, and the words you met from it' },
+  { id: 'root', title: 'Root', titleAr: 'الجَذْر', icon: 'leaf', color: '#81B29A',
+    tagline: 'The root itself — which root a word is from, its forms, its senses' },
+  { id: 'stories', title: 'Root stories', titleAr: 'قِصَّةُ الجَذْر', icon: 'book.pages', color: '#F2CC8F',
+    tagline: 'The root’s story across the Qurʾān' },
+  { id: 'words', title: 'Words', titleAr: 'الكَلِمَات', icon: 'textformat', color: '#9BC53D',
+    tagline: 'The words you met from the root' },
   { id: 'expressions', title: 'Expressions', titleAr: 'التَّعَابِير', icon: 'text.quote', color: '#B388EB',
     tagline: 'Qurʾānic phrases and verbal idioms' },
-  { id: 'verses', title: 'Verses → translation', titleAr: 'الآيَات وَالتَّرْجَمَة', icon: 'character.book.closed', color: '#E07A5F',
+  { id: 'verses', title: 'Difficult translation', titleAr: 'التَّرْجَمَةُ الصَّعْبَة', icon: 'character.book.closed', color: '#E07A5F',
     tagline: 'Āyāt you translated — the hardest first' },
-  { id: 'satellites', title: 'Satellites', titleAr: 'المَفَاهِيم', icon: 'circle.hexagongrid', color: '#5DA9E9',
+  { id: 'grammar', title: 'Grammar', titleAr: 'النَّحْو', icon: 'square.stack.3d.up', color: '#5DA9E9',
+    tagline: 'Iʿrāb, word class, sentence parts and structure' },
+  { id: 'balagha', title: 'Balāgha', titleAr: 'البَلَاغَة', icon: 'sparkles', color: '#C77DFF',
+    tagline: 'The rhetoric of the āyah' },
+  { id: 'satellites', title: 'Satellites', titleAr: 'المَفَاهِيم', icon: 'circle.hexagongrid', color: '#7FB7BE',
     tagline: 'Key terms the Qurʾān keeps returning to — Allāh, al-Kitāb, Taqwā, Ṣalāh …' },
 ];
 
 type Lv = 'mastered' | 'known' | 'learning';
-interface Acc { key: string; label?: string; cards: MasteryCard[]; words: Map<string, MasteryCard[]>; }
+interface Acc { key: string; label?: string; root?: string; target?: string; kinds: Set<string>; cards: MasteryCard[]; words: Map<string, MasteryCard[]>; }
 
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000);
 
@@ -142,10 +194,12 @@ const TASHKIL = /[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
 /** Whether a drill belongs to one of these roots: on the roots shelf by its key; an expression or key term when its
  *  own words (stripped of vowels) carry the root's letters in a row (لِيُدْحِضُوا → ليدحضوا ⊃ دحض); a verse when its text does. */
 export function ofRoots(c: MasteryCard, p: Placement, roots: string[]): boolean {
-  if (p.shelf === 'roots') return roots.includes(p.key);
+  if (p.shelf === 'root' || p.shelf === 'stories') return roots.includes(p.key);
+  if (p.shelf === 'words') return !!p.root && roots.includes(p.root);
   // an expression or a key term by its own words (the card's first line), not the āyah around it; a verse by all of it
   const own = p.shelf === 'verses' ? `${c.front_text ?? ''} ${c.extra_json ?? ''}`
-    : p.shelf === 'satellites' ? (p.label ?? '') : firstLine(c.front_text);
+    : p.shelf === 'satellites' ? (p.label ?? '')
+    : p.shelf === 'grammar' || p.shelf === 'balagha' ? (p.target ?? '') : firstLine(c.front_text);
   const text = own.replace(TASHKIL, '').replace(/[ٱأإآ]/g, 'ا');
   return roots.some((r) => text.includes(r));
 }
@@ -175,9 +229,12 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
     if (pick.except?.length && ofRoots(c, p, pick.except)) continue;
     onShelves.push(c);
     const shelf = acc.get(p.shelf)!;
-    const a: Acc = shelf.get(p.key) ?? { key: p.key, cards: [], words: new Map() };
+    const a: Acc = shelf.get(p.key) ?? { key: p.key, cards: [], words: new Map(), kinds: new Set() };
     a.cards.push(c);
     if (p.label && !a.label) a.label = p.label;
+    if (p.root) a.root = p.root;
+    if (p.target) a.target = p.target;
+    if (p.kind) a.kinds.add(p.kind);
     if (p.word) (a.words.get(p.word) ?? a.words.set(p.word, []).get(p.word)!).push(c);
     shelf.set(p.key, a);
   }
@@ -202,7 +259,12 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
     };
   };
   const labelFor = (shelf: Shelf, a: Acc) => {
-    if (shelf === 'roots') return { label: [...a.key].join(' '), labelAr: a.key };
+    if (shelf === 'root' || shelf === 'stories') return { label: [...a.key].join(' '), labelAr: a.key };
+    if (shelf === 'words') return { label: a.root ? `from ${[...a.root].join(' ')}` : a.key, labelAr: a.key };
+    if (shelf === 'grammar' || shelf === 'balagha') {
+      const at = a.key.split('|')[0];
+      return { label: [at, [...a.kinds].map((k) => KIND_NAME[k] ?? k).join(', ')].filter(Boolean).join(' · '), labelAr: a.target ?? null };
+    }
     if (shelf === 'satellites') return { label: a.key.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase()), labelAr: a.label ?? null };
     if (shelf === 'verses') return { label: a.label ? `${a.key} · ${a.label}` : a.key, labelAr: null };
     return { label: a.label ?? a.key, labelAr: a.label ?? null };
@@ -214,7 +276,7 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
       key: a.key,
       ...labelFor(s.id, a),
       ...stat(a.cards),
-      words: s.id === 'roots'
+      words: s.id === 'root'
         ? [...a.words.entries()].map(([word, cs]) => ({ word, ...stat(cs) })).sort((x, y) => y.drills - x.drills)
         : undefined,
     }));

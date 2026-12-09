@@ -19,7 +19,7 @@ import {
 } from '../srs/fsrs';
 import type { FSRSParameters } from 'ts-fsrs';
 import { storedOf } from '../srs/stored-params';
-import { place, masteryOf } from '../srs/mastery';
+import { place, masteryOf, ofRoots } from '../srs/mastery';
 import { answerCard } from '../srs/answer';
 import { parseJson as parseJsonOr } from '../../../shared/src/collections';
 import {
@@ -1014,7 +1014,16 @@ export function srsRoutes(router: Router<CoreEnv>) {
       const repo = new SrsRepo(env.DB_CORE);
       const [cards, stored] = await Promise.all([repo.practised(ctx.userId, module ?? 'QR'), repo.params(ctx.userId)]);
       const params = buildParams(storedOf(stored));
-      const due = cards.filter((c) => { const p = place(c); return p && `${p.shelf}:${p.key}` === group; }).slice(0, 200);
+      // group=<shelf>:* — the whole shelf (a Master door): with ?only=<roots> just those roots' drills, ?surah=<n> one sūra
+      const whole = group.endsWith(':*') ? group.slice(0, -2) : null;
+      const onlyRoots = (url.searchParams.get('only') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      const inSurah = Number(url.searchParams.get('surah') ?? '0');
+      const due = cards.filter((c) => {
+        const p = place(c);
+        if (!p) return false;
+        if (!whole) return `${p.shelf}:${p.key}` === group;
+        return p.shelf === whole && (!onlyRoots.length || ofRoots(c, p, onlyRoots)) && (!inSurah || c.intro_surah === inSurah);
+      }).slice(0, 200);
       return ok({ due: due.map((c) => cardToApi(c, params)), due_by_module: [], ahead_days: 0,
                   daily: { new_per_day: null, review_per_day: null, new_today: null, reviews_today: null, new_left: null, reviews_left: null } });
     }
