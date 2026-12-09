@@ -57,10 +57,11 @@ test('skill drills sit on no shelf', () => {
   }
 });
 
-test('levels: mastered at three weeks in review, an item as far as its weakest drill', () => {
-  assert.equal(levelOf({ card_state: 'review', stability: 30 }), 'mastered');
-  assert.equal(levelOf({ card_state: 'review', stability: 5 }), 'known');
-  assert.equal(levelOf({ card_state: 'relearning', stability: 40 }), 'learning');
+test('levels: mastered after ten days all correct, an item as far as its weakest drill', () => {
+  assert.equal(levelOf({ card_state: 'review' }, { best: 10 }), 'mastered');
+  assert.equal(levelOf({ card_state: 'review' }, { best: 9 }), 'known');
+  assert.equal(levelOf({ card_state: 'review' }), 'known');
+  assert.equal(levelOf({ card_state: 'relearning' }, { best: 3 }), 'learning');
   assert.equal(itemLevel(['mastered', 'known']), 'known');
   assert.equal(itemLevel(['mastered', 'mastered']), 'mastered');
   assert.equal(itemLevel(['mastered', 'learning']), 'learning');
@@ -81,7 +82,7 @@ test('masteryOf fills the shelves with levels and practice days', async () => {
   assert.equal(roots.items.length, 1);
   assert.equal(roots.items[0].days, 2);
   assert.equal(roots.items[0].level, 'known');
-  assert.deepEqual(roots.items[0].words?.map((w) => [w.word, w.level]), [['إِلَٰه', 'mastered']]);
+  assert.deepEqual(roots.items[0].words?.map((w) => [w.word, w.level]), [['إِلَٰه', 'known']]);
   assert.deepEqual(m.shelves.find((s) => s.id === 'verses')!.items.map((i) => i.key), ['40:7', '44:11']);
   assert.equal(m.summary.days, 2);       // the skill drill's day does not count
   assert.equal(m.summary.drills, 4);
@@ -126,4 +127,21 @@ test('each item lists the sūras its drills come from', async () => {
                        card('QR:sarf:root:دحض', 'sarf', { id: 'c', intro_surah: 40 })], []);
   assert.deepEqual(m.shelves.find((s) => s.id === 'root')!.items[0].surahs, [40]);
   assert.deepEqual(m.shelves.find((s) => s.id === 'words')!.items[0].surahs, [42]);
+});
+
+test('mastered = ten days in a row all correct; a wrong day starts the run again', async () => {
+  const { runsOf, levelOf, masteryOf } = await import('../src/srs/mastery');
+  const day = (n: number) => `2026-12-${String(n).padStart(2, '0')}`;
+  const ten = Array.from({ length: 10 }, (_, i) => ({ card_id: 'a', d: day(i + 1), wrong: 0 }));
+  assert.equal(runsOf(ten).get('a')!.best, 10);
+  assert.equal(levelOf({ card_state: 'review' }, runsOf(ten).get('a')), 'mastered');
+  const broken = ten.map((r, i) => (i === 5 ? { ...r, wrong: 1 } : r));
+  assert.equal(runsOf(broken).get('a')!.best, 5);
+  const gap = ten.filter((_, i) => i !== 4);
+  assert.equal(runsOf(gap).get('a')!.best, 5);
+  const cards = [card('QR:vocab:root:دحض:يُدْحِضُ', 'vocab', { id: 'a' }), card('QR:sarf:root:اله', 'sarf', { id: 'b' })];
+  const all = masteryOf(cards, [...ten, { card_id: 'b', d: day(10), wrong: 0 }]);
+  assert.deepEqual(all.shelves.find((s) => s.id === 'root')!.items.map((i) => [i.key, i.level]), [['اله', 'known'], ['دحض', 'mastered']]);
+  const toMaster = masteryOf(cards, ten, new Date(), { toMaster: true });
+  assert.deepEqual(toMaster.shelves.find((s) => s.id === 'root')!.items.map((i) => i.key), ['اله']);
 });

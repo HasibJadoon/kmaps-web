@@ -19,7 +19,7 @@ import {
 } from '../srs/fsrs';
 import type { FSRSParameters } from 'ts-fsrs';
 import { storedOf } from '../srs/stored-params';
-import { place, masteryOf, ofRoots, levelOf } from '../srs/mastery';
+import { place, masteryOf, ofRoots, levelOf, runsOf } from '../srs/mastery';
 import { answerCard } from '../srs/answer';
 import { parseJson as parseJsonOr } from '../../../shared/src/collections';
 import {
@@ -1000,7 +1000,8 @@ export function srsRoutes(router: Router<CoreEnv>) {
     const list = (k: string) => (url.searchParams.get(k) ?? '').split(',').map((x) => x.trim()).filter(Boolean);
     const repo = new SrsRepo(env.DB_CORE);
     const [cards, days] = await Promise.all([repo.practised(ctx.userId, module), repo.practiceDays(ctx.userId, module)]);
-    return ok(masteryOf(cards, days, new Date(), { only: list('only'), except: list('except') }));
+    // ?to_master=1 — only what is still to master (Master's doors): a drill ten days in a row all correct is gone
+    return ok(masteryOf(cards, days, new Date(), { only: list('only'), except: list('except'), toMaster: url.searchParams.get('to_master') === '1' }));
   });
 
   router.get('/core/srs/review', async (req, env) => {
@@ -1012,7 +1013,9 @@ export function srsRoutes(router: Router<CoreEnv>) {
     const group = url.searchParams.get('group');
     if (group) {
       const repo = new SrsRepo(env.DB_CORE);
-      const [cards, stored] = await Promise.all([repo.practised(ctx.userId, module ?? 'QR'), repo.params(ctx.userId)]);
+      const [cards, stored, days] = await Promise.all([repo.practised(ctx.userId, module ?? 'QR'), repo.params(ctx.userId),
+                                                       repo.practiceDays(ctx.userId, module ?? 'QR')]);
+      const runs = runsOf(days);
       const params = buildParams(storedOf(stored));
       // group=<shelf>:* or <shelf>:*:<root>,<root>[:<level>] — the whole shelf (a Master door), just those roots' drills
       // (or ?only=), only drills at that level; ?surah=<n> keeps one sūra
@@ -1025,8 +1028,10 @@ export function srsRoutes(router: Router<CoreEnv>) {
         const p = place(c);
         if (!p) return false;
         if (!whole) return `${p.shelf}:${p.key}` === group;
+        // a Master door deals only what is still to master — a mastered drill is gone
+        const lv = levelOf(c, runs.get(c.id));
         return p.shelf === whole && (!onlyRoots.length || ofRoots(c, p, onlyRoots)) && (!inSurah || c.intro_surah === inSurah)
-          && (!atLevel || levelOf(c) === atLevel);
+          && lv !== 'mastered' && (!atLevel || lv === atLevel);
       }).slice(0, 200);
       return ok({ due: due.map((c) => cardToApi(c, params)), due_by_module: [], ahead_days: 0,
                   daily: { new_per_day: null, review_per_day: null, new_today: null, reviews_today: null, new_left: null, reviews_left: null } });

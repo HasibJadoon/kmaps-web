@@ -143,9 +143,34 @@ export function place(c: MasteryCard): Placement | null {
   return null;
 }
 
-/** A drill's own level: mastered = in review and not due again for three weeks or more. */
-export function levelOf(c: Pick<MasteryCard, 'card_state' | 'stability'>): 'mastered' | 'known' | 'learning' {
-  if (c.card_state === 'review' && (c.stability ?? 0) >= 21) return 'mastered';
+/** Mastered (owner 2026-12-10): "10 consecutive days all correct" — answered on ten days in a row with no wrong
+ *  answer (rating 1) on any of them. Then it leaves "to master" for good. */
+export const MASTER_DAYS = 10;
+
+export type DayRow = { card_id: string; d: string; n?: number; last?: string; wrong?: number };
+
+/** Each drill's run of days answered all correct: the best it ever had, and the one it is on now (0 after a wrong day). */
+export function runsOf(dayRows: DayRow[]): Map<string, { best: number; now: number }> {
+  const byCard = new Map<string, DayRow[]>();
+  for (const r of dayRows) (byCard.get(r.card_id) ?? byCard.set(r.card_id, []).get(r.card_id)!).push(r);
+  const out = new Map<string, { best: number; now: number }>();
+  for (const [id, rows] of byCard) {
+    rows.sort((x, y) => x.d.localeCompare(y.d));
+    let run = 0, best = 0, prev = '';
+    for (const r of rows) {
+      if ((r.wrong ?? 0) > 0) run = 0;
+      else run = prev && daysBetween(r.d, prev) === 1 && run > 0 ? run + 1 : 1;
+      best = Math.max(best, run);
+      prev = r.d;
+    }
+    out.set(id, { best, now: run });
+  }
+  return out;
+}
+
+/** A drill's own level: mastered = ten days in a row all correct; known = in review; learning = otherwise. */
+export function levelOf(c: Pick<MasteryCard, 'card_state'>, run?: { best: number }): 'mastered' | 'known' | 'learning' {
+  if ((run?.best ?? 0) >= MASTER_DAYS) return 'mastered';
   if (c.card_state === 'review') return 'known';
   return 'learning';
 }
@@ -207,8 +232,9 @@ export function ofRoots(c: MasteryCard, p: Placement, roots: string[]): boolean 
 /** The shelves, filled from the practised drills and the days each was answered on. `only` keeps just the drills
  *  of these roots (the Drill screen's Master section: the roots being mastered now); `except` leaves them out
  *  (what was practised before). */
-export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: string; n?: number; last?: string }[], now = new Date(),
-                          pick: { only?: string[]; except?: string[] } = {}) {
+export function masteryOf(cards: MasteryCard[], dayRows: DayRow[], now = new Date(),
+                          pick: { only?: string[]; except?: string[]; toMaster?: boolean } = {}) {
+  const runs = runsOf(dayRows);
   const daysOf = new Map<string, Set<string>>();
   // how many times each drill was reviewed, and when last (core_srs_review)
   const timesOf = new Map<string, number>(), lastOf = new Map<string, string>();
@@ -227,6 +253,8 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
     if (!p) continue;
     if (pick.only?.length && !ofRoots(c, p, pick.only)) continue;
     if (pick.except?.length && ofRoots(c, p, pick.except)) continue;
+    // to master only: a mastered drill is gone ("To master gone")
+    if (pick.toMaster && levelOf(c, runs.get(c.id)) === 'mastered') continue;
     onShelves.push(c);
     const shelf = acc.get(p.shelf)!;
     const a: Acc = shelf.get(p.key) ?? { key: p.key, cards: [], words: new Map(), kinds: new Set() };
@@ -245,7 +273,10 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
     const sorted = [...days].sort();
     const last = cs.map((c) => lastOf.get(c.id) ?? '').sort().at(-1) || null;
     return {
-      level: itemLevel(cs.map(levelOf)) as Lv,
+      level: itemLevel(cs.map((c) => levelOf(c, runs.get(c.id)))) as Lv,
+      // days in a row all correct, as far as its weakest drill has come (of MASTER_DAYS)
+      run: Math.min(...cs.map((c) => Math.min(runs.get(c.id)?.now ?? 0, MASTER_DAYS))),
+      masterDays: MASTER_DAYS,
       drills: cs.length,
       days: days.size,
       reviews: cs.reduce((n, c) => n + (timesOf.get(c.id) ?? 0), 0),
@@ -281,9 +312,12 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
         : undefined,
     }));
     // verses: the hardest first (difficulty, then lapses); the rest: the most recently practised first
+    // what is still to master first (owner: "Any has to master will on the top"), mastered last; then verses the
+    // hardest first, the rest the most recently practised first
+    const toMasterFirst = (x: { level: Lv }, y: { level: Lv }) => Number(x.level === 'mastered') - Number(y.level === 'mastered');
     items.sort(s.id === 'verses'
-      ? (x, y) => y.difficulty - x.difficulty || y.lapses - x.lapses
-      : (x, y) => (y.lastDay ?? '').localeCompare(x.lastDay ?? '') || y.drills - x.drills);
+      ? (x, y) => toMasterFirst(x, y) || y.difficulty - x.difficulty || y.lapses - x.lapses
+      : (x, y) => toMasterFirst(x, y) || (y.lastDay ?? '').localeCompare(x.lastDay ?? '') || y.drills - x.drills);
     const count = (lv: Lv) => items.filter((i) => i.level === lv).length;
     return { ...s, items, total: items.length, mastered: count('mastered'), known: count('known'), learning: count('learning') };
   });
