@@ -139,10 +139,10 @@ export class SrsRepo {
         WHERE user_ref = ? AND module = ? AND suspended = 0 AND card_state <> 'new' AND is_drill = 1`, [userRef, module]);
   }
 
-  /** The days each practised drill of a module was answered on. */
-  practiceDays(userRef: string, module: string): Promise<{ card_id: string; d: string }[]> {
-    return query<{ card_id: string; d: string }>(this.db,
-      `SELECT r.card_id AS card_id, date(r.reviewed_at) AS d
+  /** The days each practised drill of a module was answered on: how many times that day, and the last time. */
+  practiceDays(userRef: string, module: string): Promise<{ card_id: string; d: string; n: number; last: string }[]> {
+    return query<{ card_id: string; d: string; n: number; last: string }>(this.db,
+      `SELECT r.card_id AS card_id, date(r.reviewed_at) AS d, COUNT(*) AS n, MAX(r.reviewed_at) AS last
          FROM core_srs_review r JOIN core_srs_card c ON c.id = r.card_id
         WHERE r.user_ref = ? AND c.module = ? AND c.card_state <> 'new'
         GROUP BY r.card_id, d`, [userRef, module]);

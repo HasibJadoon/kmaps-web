@@ -96,3 +96,13 @@ test('only / except split the shelves by the roots being mastered now', async ()
   assert.deepEqual(shelf(before, 'roots'), ['اله']);
   assert.deepEqual(shelf(before, 'expressions'), ['VI:40:6:96']);
 });
+
+test('each item counts the times it was reviewed and when last', async () => {
+  const { masteryOf } = await import('../src/srs/mastery');
+  const m = masteryOf([card('QR:vocab:root:دحض:يُدْحِضُ', 'vocab', { id: 'a' }), card('QR:sarf:root:دحض', 'sarf', { id: 'b' })],
+    [{ card_id: 'a', d: '2026-12-01', n: 3, last: '2026-12-01T09:00:00Z' }, { card_id: 'b', d: '2026-12-02', n: 2, last: '2026-12-02T08:00:00Z' }]);
+  const item = m.shelves.find((s) => s.id === 'roots')!.items[0];
+  assert.equal(item.reviews, 5);
+  assert.equal(item.lastAt, '2026-12-02T08:00:00Z');
+  assert.equal(m.summary.reviews, 5);
+});

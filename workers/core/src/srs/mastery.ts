@@ -153,10 +153,17 @@ export function ofRoots(c: MasteryCard, p: Placement, roots: string[]): boolean 
 /** The shelves, filled from the practised drills and the days each was answered on. `only` keeps just the drills
  *  of these roots (the Drill screen's Master section: the roots being mastered now); `except` leaves them out
  *  (what was practised before). */
-export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: string }[], now = new Date(),
+export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: string; n?: number; last?: string }[], now = new Date(),
                           pick: { only?: string[]; except?: string[] } = {}) {
   const daysOf = new Map<string, Set<string>>();
-  for (const r of dayRows) (daysOf.get(r.card_id) ?? daysOf.set(r.card_id, new Set()).get(r.card_id)!).add(r.d);
+  // how many times each drill was reviewed, and when last (core_srs_review)
+  const timesOf = new Map<string, number>(), lastOf = new Map<string, string>();
+  for (const r of dayRows) {
+    (daysOf.get(r.card_id) ?? daysOf.set(r.card_id, new Set()).get(r.card_id)!).add(r.d);
+    timesOf.set(r.card_id, (timesOf.get(r.card_id) ?? 0) + (r.n ?? 1));
+    const l = r.last ?? r.d;
+    if ((lastOf.get(r.card_id) ?? '') < l) lastOf.set(r.card_id, l);
+  }
   const nowIso = now.toISOString();
 
   const acc = new Map<Shelf, Map<string, Acc>>(SHELVES.map((s) => [s.id, new Map()]));
@@ -179,10 +186,13 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
     const days = new Set<string>();
     for (const c of cs) for (const d of daysOf.get(c.id) ?? []) days.add(d);
     const sorted = [...days].sort();
+    const last = cs.map((c) => lastOf.get(c.id) ?? '').sort().at(-1) || null;
     return {
       level: itemLevel(cs.map(levelOf)) as Lv,
       drills: cs.length,
       days: days.size,
+      reviews: cs.reduce((n, c) => n + (timesOf.get(c.id) ?? 0), 0),
+      lastAt: last,
       lastDay: sorted.at(-1) ?? null,
       due: cs.filter((c) => !c.next_review_at || c.next_review_at <= nowIso).length,
       lapses: cs.reduce((n, c) => n + (c.lapses ?? 0), 0),
@@ -224,6 +234,7 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
       since: sorted[0] ?? null,
       sinceDays: sorted[0] ? daysBetween(nowIso.slice(0, 10), sorted[0]) + 1 : 0,
       items: shelves.reduce((n, s) => n + s.total, 0),
+      reviews: onShelves.reduce((n, c) => n + (timesOf.get(c.id) ?? 0), 0),
       mastered: shelves.reduce((n, s) => n + s.mastered, 0),
       drills: onShelves.length,
     },
