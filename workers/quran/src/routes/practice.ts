@@ -140,7 +140,9 @@ export function practiceRoutes(router: Router<QuranEnv>) {
     const asked = await questionsCount(env).catch(softFail({ questions: 0, tafsirq: 0 }));
     const n: Record<string, number> = { irab: irab[0]?.n ?? 0, lines: ayat[0]?.n ?? 0, translation: tr[0]?.n ?? 0, tafsir, irabbooks, vocab, pairs: Math.floor(vocab / 5), ss, structure, ...asked, ...(counts ?? {}), ...gram, ...(await surahLexCounts(env).catch(softFail({}))), groups: await groupsCount(env, L).catch(() => 0) };
     return ok({
-      skills: (L.skill ?? []).map((s) => {
+      // only conceptual skills (owner 2026-12-10: "Remove that have not conceptual"): listening, recitation, ordering and
+      // matching skills carry extra.conceptual = false and are not offered here
+      skills: (L.skill ?? []).filter((s) => s.extra?.conceptual !== false).map((s) => {
         const src = String(s.extra?.source ?? s.key);
         const key = src === 'gram' ? (s.extra?.discipline === 'BL' ? 'balagha' : 'grammar') : src === 'gramterm' ? s.key : src;
         return { ...card(s), count: n[key] ?? 0 };
