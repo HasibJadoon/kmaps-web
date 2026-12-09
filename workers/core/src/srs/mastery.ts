@@ -61,7 +61,8 @@ export function place(c: MasteryCard): Placement | null {
   const ks = /^QR:keyterm:story:KS:([a-z_]+):/.exec(ref);
   if (ks) return { shelf: 'satellites', key: ks[1], label: firstLine(c.front_text).split(' — ')[0] || undefined };
   const kt = /^QR:keyterm:kt_[a-z]+:.*\|([^:|]+):\d+:\d+$/.exec(ref);
-  if (kt) return { shelf: 'satellites', key: kt[1].normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[ʿʾ'-]/g, '').toLowerCase() };
+  if (kt) return { shelf: 'satellites', key: kt[1].normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[ʿʾ'-]/g, '').toLowerCase(),
+                   label: /^[\u0600-\u06FF]/.test(firstLine(c.front_text)) ? firstLine(c.front_text).split(' (')[0] : undefined };
 
   // roots and their words
   for (const re of ROOT_REFS) {
@@ -90,7 +91,9 @@ export function place(c: MasteryCard): Placement | null {
   if (VERSE_KINDS.has(kind)) {
     const m = /(?:^|:)(\d{1,3}):(\d{1,3})(?::|$)/.exec(ref);
     const key = m ? `${m[1]}:${m[2]}` : (c.intro_surah && c.intro_ayah ? `${c.intro_surah}:${c.intro_ayah}` : null);
-    if (key) return { shelf: 'verses', key };
+    // the English the learner built is what names the verse (transbuild / translation cards open with it)
+    const en = kind === 'translation_compare' ? '' : firstLine(c.front_text);
+    if (key) return { shelf: 'verses', key, ...(en && !/^[\u0600-\u06FF]/.test(en) ? { label: en } : {}) };
   }
   return null;
 }
@@ -171,7 +174,7 @@ export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: s
   const labelFor = (shelf: Shelf, a: Acc) => {
     if (shelf === 'roots') return { label: [...a.key].join(' '), labelAr: a.key };
     if (shelf === 'satellites') return { label: a.key.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase()), labelAr: a.label ?? null };
-    if (shelf === 'verses') return { label: a.key, labelAr: null };
+    if (shelf === 'verses') return { label: a.label ? `${a.key} · ${a.label}` : a.key, labelAr: null };
     return { label: a.label ?? a.key, labelAr: a.label ?? null };
   };
 
