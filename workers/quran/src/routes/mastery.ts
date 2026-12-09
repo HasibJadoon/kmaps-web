@@ -68,6 +68,8 @@ export function masteryRoutes(router: Router<QuranEnv>) {
     return ok({
       title: head?.label ?? 'Now mastering', titleAr: head?.labelAr ?? 'أُتْقِنُ الآن', tagline: head?.detail ?? '',
       olderTitle: head?.extra?.olderTitle ?? 'Practised before', olderTitleAr: head?.extra?.olderTitleAr ?? 'مِمَّا سَبَقَ',
+      // the skills the Master cards already hold — the Drill page under Master leaves them out (no concept twice)
+      covers: Array.isArray(head?.extra?.covers) ? (head!.extra!.covers as string[]) : [],
       roots,
     });
   });

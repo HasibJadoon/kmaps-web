@@ -26,7 +26,11 @@ test('grammar and balāgha drills sit on what they ask about', async () => {
   assert.equal(targetOf('وَجَادَلُوا بِالْبَاطِلِ لِيُدْحِضُوا بِهِ الْحَقَّ\n— place each part in its role'), 'وَجَادَلُوا بِالْبَاطِلِ لِيُدْحِضُوا بِهِ الْحَقَّ');
   assert.equal(targetOf('وَجَادَلُوا بِالْبَاطِلِ لِيُدْحِضُوا بِهِ الْحَقَّ\n(40:5) — ?'), 'وَجَادَلُوا بِالْبَاطِلِ لِيُدْحِضُوا بِهِ الْحَقَّ');
   const w = place(card('QR:wordclass:40:5:15', 'wordclass', { intro_surah: 40, intro_ayah: 5, front_text: 'وَجَادَلُوا …\nلِيُدْحِضُوا' }));
-  assert.deepEqual(w, { shelf: 'grammar', key: '40:5|لِيُدْحِضُوا', target: 'لِيُدْحِضُوا', kind: 'wordclass' });
+  assert.deepEqual(w, { shelf: 'grammar', key: '40:5|ليدحضوا', target: 'لِيُدْحِضُوا', kind: 'wordclass' });
+  // the same sentence asked twice (sentence parts, structure) is one concept
+  const t1 = place(card('QR:sentpart:x', 'sentpart', { intro_surah: 40, intro_ayah: 5, front_text: 'a\nوَجَادَلُوا بِالْبَاطِلِ' }));
+  const t2 = place(card('QR:ss:tree:x', 'ss', { intro_surah: 40, intro_ayah: 5, front_text: 'وَجَادَلُوا  بِالْبَاطِلِ\n— place each part' }));
+  assert.equal(t1?.key, t2?.key);
   assert.equal(place(card('QR:balagha:GTE:h:x', 'balagha', { intro_surah: 40, intro_ayah: 5, front_text: 'لِيُدْحِضُوا بِهِ الْحَقَّ\n(40:5) — ?' }))?.shelf, 'balagha');
 });
 
@@ -144,4 +148,15 @@ test('mastered = ten days in a row all correct; a wrong day starts the run again
   assert.deepEqual(all.shelves.find((s) => s.id === 'root')!.items.map((i) => [i.key, i.level]), [['اله', 'known'], ['دحض', 'mastered']]);
   const toMaster = masteryOf(cards, ten, new Date(), { toMaster: true });
   assert.deepEqual(toMaster.shelves.find((s) => s.id === 'root')!.items.map((i) => i.key), ['اله']);
+});
+
+test('a verse drill belongs to a root by its answer, not its distractor tiles', async () => {
+  const { masteryOf } = await import('../src/srs/mastery');
+  const x = (tokens: string[], solution: number[]) => JSON.stringify({ drill: { tokens, solution } });
+  const cards = [
+    card('QR:transbuild:QR:SS:40:4:s1', 'transbuild', { id: 'a', front_text: 'None dispute…', extra_json: x(['مَا', 'يُجَادِلُ', 'لِيُدْحِضُوا'], [0, 1]) }),
+    card('QR:transbuild:QR:SS:40:5:s3', 'transbuild', { id: 'b', front_text: 'and they disputed…', extra_json: x(['وَجَادَلُوا', 'لِيُدْحِضُوا', 'فَكَيْفَ'], [0, 1]) }),
+  ];
+  const m = masteryOf(cards, [], new Date(), { only: ['دحض'] });
+  assert.deepEqual(m.shelves.find((s) => s.id === 'verses')!.items.map((i) => i.key), ['40:5']);
 });

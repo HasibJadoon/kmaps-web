@@ -120,7 +120,8 @@ export function place(c: MasteryCard): Placement | null {
   if (GRAMMAR_KINDS.has(kind) || BALAGHA_KINDS.has(kind)) {
     const target = targetOf(c.front_text);
     const at = c.intro_surah && c.intro_ayah ? `${c.intro_surah}:${c.intro_ayah}` : '';
-    if (target) return { shelf: BALAGHA_KINDS.has(kind) ? 'balagha' : 'grammar', key: `${at}|${target}`, target, kind };
+    const norm = target.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '').replace(/[^\u0621-\u064A]/g, '');
+    if (target) return { shelf: BALAGHA_KINDS.has(kind) ? 'balagha' : 'grammar', key: `${at}|${norm}`, target, kind };
   }
 
   // expressions: one item per expression, whichever drill met it (ex_meaning / ex_where / idiom share the id)
@@ -215,6 +216,15 @@ export function streakOf(days: string[], today = new Date().toISOString().slice(
   return n;
 }
 
+/** A verse drill's own Arabic: a build drill's answer tiles only (its distractors are other āyāt's words), else all of it. */
+function answerText(c: MasteryCard): string {
+  const d = drillOf(c);
+  const tokens = Array.isArray(d?.tokens) ? (d!.tokens as unknown[]).map(String) : null;
+  const sol = Array.isArray(d?.solution) ? (d!.solution as unknown[]).map(Number) : null;
+  if (tokens && sol?.length) return sol.map((i) => tokens[i] ?? '').join(' ');
+  return `${c.front_text ?? ''} ${c.extra_json ?? ''}`;
+}
+
 const TASHKIL = /[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
 /** Whether a drill belongs to one of these roots: on the roots shelf by its key; an expression or key term when its
  *  own words (stripped of vowels) carry the root's letters in a row (لِيُدْحِضُوا → ليدحضوا ⊃ دحض); a verse when its text does. */
@@ -222,7 +232,7 @@ export function ofRoots(c: MasteryCard, p: Placement, roots: string[]): boolean 
   if (p.shelf === 'root' || p.shelf === 'stories') return roots.includes(p.key);
   if (p.shelf === 'words') return !!p.root && roots.includes(p.root);
   // an expression or a key term by its own words (the card's first line), not the āyah around it; a verse by all of it
-  const own = p.shelf === 'verses' ? `${c.front_text ?? ''} ${c.extra_json ?? ''}`
+  const own = p.shelf === 'verses' ? answerText(c)
     : p.shelf === 'satellites' ? (p.label ?? '')
     : p.shelf === 'grammar' || p.shelf === 'balagha' ? (p.target ?? '') : firstLine(c.front_text);
   const text = own.replace(TASHKIL, '').replace(/[ٱأإآ]/g, 'ا');

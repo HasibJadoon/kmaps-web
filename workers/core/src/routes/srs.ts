@@ -1032,8 +1032,20 @@ export function srsRoutes(router: Router<CoreEnv>) {
         const lv = levelOf(c, runs.get(c.id));
         return p.shelf === whole && (!onlyRoots.length || ofRoots(c, p, onlyRoots)) && (!inSurah || c.intro_surah === inSurah)
           && lv !== 'mastered' && (!atLevel || lv === atLevel);
-      }).slice(0, 200);
-      return ok({ due: due.map((c) => cardToApi(c, params)), due_by_module: [], ahead_days: 0,
+      });
+      // a Master door: one drill per concept ("any concept again repeating — just the necessary"), the one least far
+      // along (fewest days in a row all correct, then the soonest due)
+      const pick = new Map<string, typeof due[number]>();
+      if (whole) {
+        for (const c of due) {
+          const k = (() => { const p = place(c)!; return `${p.shelf}:${p.key}`; })();
+          const cur = pick.get(k);
+          const r = (x: typeof c) => runs.get(x.id)?.now ?? 0;
+          if (!cur || r(c) < r(cur) || (r(c) === r(cur) && (c.next_review_at ?? '') < (cur.next_review_at ?? ''))) pick.set(k, c);
+        }
+      }
+      const deal = (whole ? [...pick.values()] : due).slice(0, 200);
+      return ok({ due: deal.map((c) => cardToApi(c, params)), due_by_module: [], ahead_days: 0,
                   daily: { new_per_day: null, review_per_day: null, new_today: null, reviews_today: null, new_left: null, reviews_left: null } });
     }
     const limit = Number(url.searchParams.get('limit') ?? '50');
