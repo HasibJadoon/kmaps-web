@@ -256,6 +256,7 @@ const KEPT: SwrRoute[] = [
   { re: /^\/qr\/practice\/class\//, ...CLASS },
   // the practice home's counts (whole-table COUNTs, two linguistics calls): the same for everyone
   { re: /^\/qr\/practice\/home$/, ...AUTHORED },
+  { re: /^\/qr\/practice\/ways$/, ...AUTHORED },
   { re: /^\/qr\/atlas\//, ...AUTHORED },
   { re: /^\/qr\/translation\//, ...AUTHORED },
   { re: /^\/qr\/study\/morph\//, ...MIXED },

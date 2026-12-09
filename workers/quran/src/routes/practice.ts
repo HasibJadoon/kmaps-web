@@ -161,6 +161,18 @@ export function practiceRoutes(router: Router<QuranEnv>) {
     });
   });
 
+  // Apps → Practice → Qurʾān's three cards (Active Reading · Finished Reading · Drills) and the muṣḥaf's queue bar
+  // (Word · Root · Expression · Grammar · Tafsīr · Note · Read to here), each kind with the skills it is drilled through
+  router.get('/qr/practice/ways', async (_req, env) => {
+    const L = await labels(env);
+    return ok({
+      ways: (L.practice_way ?? []).map(card),
+      marks: (L.reading_mark ?? []).map((m) => ({ ...card(m), skills: Array.isArray(m.extra?.skills) ? m.extra.skills : [],
+                                                    short: (m.extra?.short as string | undefined) ?? null,
+                                                    span: (m.extra?.span as string | undefined) ?? 'word' })),
+    });
+  });
+
   // The drill stage's own words alone, for a host that plays drills it did not draw here
   // (an SRS review, the full drill): Check, Listen, the grades, the result lines …
   router.get('/qr/practice/stage', async (_req, env) => {
