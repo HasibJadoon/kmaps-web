@@ -1,4 +1,4 @@
-// Mastery shelves: each practised Qurʾān drill lands on one shelf (root, stories, words, expressions, verses, grammar, balāgha,
+// Mastery shelves: each practised Qurʾān drill lands on one shelf (root, words, expressions, idioms, verses, satellites, grammar, balāgha;
 // satellites), skill drills on none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +15,7 @@ test('the root, its story and its words come from the drill refs', () => {
   assert.equal(place(card('QR:sarf:table:SV:نزل:II:2.0', 'sarf'))?.key, 'نزل');
   assert.equal(place(card('QR:sarf:root:نزل', 'sarf'))?.key, 'نزل');
   assert.equal(place(card('DRL:QR:DL:rg:core:عزز', 'lex_asl'))?.key, 'عزز');
-  assert.deepEqual(place(card('QR:arc2:arc_core:طول', 'meaning_arc')), { shelf: 'stories', key: 'طول' });
+  assert.deepEqual(place(card('QR:arc2:arc_core:طول', 'meaning_arc')), { shelf: 'root', key: 'طول' });
   const range = place(card('DRL:QR:DL:rg:sense:اله:0:21:43', 'vocab_range', { extra_json: JSON.stringify({ drill: { prompt: 'آلِهَةٌ' } }) }));
   assert.deepEqual(range, { shelf: 'words', key: 'آلِهَةٌ', root: 'اله', word: 'آلِهَةٌ' });
 });
@@ -107,11 +107,11 @@ test('only / except split the shelves by the roots being mastered now', async ()
   const shelf = (m: typeof now, id: string) => m.shelves.find((s) => s.id === id)!.items.map((i) => i.key);
   assert.deepEqual(shelf(now, 'root'), ['دحض']);
   assert.deepEqual(shelf(now, 'words'), ['دَاحِضَة']);
-  assert.deepEqual(shelf(now, 'expressions'), ['VI:40:5:12']);
+  assert.deepEqual(shelf(now, 'idioms'), ['VI:40:5:12']);
   const before = masteryOf(cards, [], new Date(), { except: ['دحض'] });
   assert.deepEqual(shelf(before, 'root'), ['اله']);
   assert.deepEqual(shelf(before, 'words'), []);
-  assert.deepEqual(shelf(before, 'expressions'), ['VI:40:6:96']);
+  assert.deepEqual(shelf(before, 'idioms'), ['VI:40:6:96']);
 });
 
 test('each item counts the times it was reviewed and when last', async () => {
@@ -159,4 +159,13 @@ test('a verse drill belongs to a root by its answer, not its distractor tiles', 
   ];
   const m = masteryOf(cards, [], new Date(), { only: ['دحض'] });
   assert.deepEqual(m.shelves.find((s) => s.id === 'verses')!.items.map((i) => i.key), ['40:5']);
+});
+
+test('expressions and verbal idioms are separate concepts; shelves come in their groups', async () => {
+  const { masteryOf } = await import('../src/srs/mastery');
+  assert.equal(place(card('QR:expression:ex_where:ex:VI:40:4:285', 'expression'))?.shelf, 'idioms');
+  assert.equal(place(card('QR:expression:ex_meaning:ex:QE:40:2:X:40:2', 'expression'))?.shelf, 'expressions');
+  const m = masteryOf([], []);
+  assert.deepEqual(m.groups.map((g) => g.id), ['lexical', 'verse', 'language']);
+  assert.deepEqual(m.shelves.map((s) => s.id), ['root', 'words', 'expressions', 'idioms', 'verses', 'satellites', 'grammar', 'balagha']);
 });

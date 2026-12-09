@@ -1,10 +1,10 @@
 // Mastery (owner 2026-12-09/10): everything the learner has PRACTISED in the Qurʾān, sorted onto shelves — the owner's
-// seven drill doors "Root · Root stories · Words · Expression · Difficult translation · Grammar · Balāgha", plus
-// satellites (key terms: Allāh, al-Kitāb …) for what was practised before.
+// concept groups (2026-12-10): Lexical — root · word · expression · verbal idiom; Verse — difficult translation ·
+// satellite / motif (key terms: Allāh, al-Kitāb, Taqwā …); Grammar & balāgha — grammar · balāgha.
 // The old skill drills (listen & fill, mark, build, catch, shadow …) are not mastery items and are left out.
 // Only practised drills count (card_state <> 'new'): what sits in a bank was never studied.
 
-export type Shelf = 'root' | 'stories' | 'words' | 'expressions' | 'verses' | 'grammar' | 'balagha' | 'satellites';
+export type Shelf = 'root' | 'words' | 'expressions' | 'idioms' | 'verses' | 'satellites' | 'grammar' | 'balagha';
 
 export interface MasteryCard {
   id: string;
@@ -95,7 +95,7 @@ export function place(c: MasteryCard): Placement | null {
   // the root's story
   for (const re of STORY_REFS) {
     const m = re.exec(ref);
-    if (m) return { shelf: 'stories', key: m[1] };
+    if (m) return { shelf: 'root', key: m[1] };   // the root's story is the root's own concept
   }
   // its words
   const wm = WORD_REF.exec(ref);
@@ -130,7 +130,9 @@ export function place(c: MasteryCard): Placement | null {
     const id = /QE:\d+:\d+:[A-Z0-9_]+|VI:\d+:\d+:\d+/.exec(ref)?.[0];
     const key = id ?? ref;
     const meaningFirst = /:ex_meaning:|^QR:idiom:/.test(ref);
-    return { shelf: 'expressions', key, label: meaningFirst ? firstLine(c.front_text) || undefined : undefined };
+    // a verbal idiom (VI:…, an idiom drill) is its own concept; the rest are Qurʾānic expressions
+    const idiom = /^VI:/.test(key) || kind === 'idiom' || kind === 'verbal_idiom';
+    return { shelf: idiom ? 'idioms' : 'expressions', key, label: meaningFirst ? firstLine(c.front_text) || undefined : undefined };
   }
 
   // verses → translation
@@ -183,23 +185,30 @@ export function itemLevel(levels: string[]): 'mastered' | 'known' | 'learning' {
   return 'mastered';
 }
 
-const SHELVES: { id: Shelf; title: string; titleAr: string; tagline: string; icon: string; color: string }[] = [
-  { id: 'root', title: 'Root', titleAr: 'الجَذْر', icon: 'leaf', color: '#81B29A',
-    tagline: 'The root itself — which root a word is from, its forms, its senses' },
-  { id: 'stories', title: 'Root stories', titleAr: 'قِصَّةُ الجَذْر', icon: 'book.pages', color: '#F2CC8F',
-    tagline: 'The root’s story across the Qurʾān' },
-  { id: 'words', title: 'Words', titleAr: 'الكَلِمَات', icon: 'textformat', color: '#9BC53D',
+/** The concept groups the shelves sit in, in order. */
+export const GROUPS = [
+  { id: 'lexical', title: 'Lexical', titleAr: 'المُعْجَم' },
+  { id: 'verse', title: 'Verse', titleAr: 'الآيَة' },
+  { id: 'language', title: 'Grammar & balāgha', titleAr: 'النَّحْوُ وَالبَلَاغَة' },
+] as const;
+
+const SHELVES: { id: Shelf; group: string; title: string; titleAr: string; tagline: string; icon: string; color: string }[] = [
+  { id: 'root', group: 'lexical', title: 'Root', titleAr: 'الجَذْر', icon: 'leaf', color: '#81B29A',
+    tagline: 'The root itself — which root a word is from, its forms, its senses, its story' },
+  { id: 'words', group: 'lexical', title: 'Word', titleAr: 'الكَلِمَة', icon: 'textformat', color: '#9BC53D',
     tagline: 'The words you met from the root' },
-  { id: 'expressions', title: 'Expressions', titleAr: 'التَّعَابِير', icon: 'text.quote', color: '#B388EB',
-    tagline: 'Qurʾānic phrases and verbal idioms' },
-  { id: 'verses', title: 'Difficult translation', titleAr: 'التَّرْجَمَةُ الصَّعْبَة', icon: 'character.book.closed', color: '#E07A5F',
+  { id: 'expressions', group: 'lexical', title: 'Expression', titleAr: 'التَّعْبِير', icon: 'text.quote', color: '#B388EB',
+    tagline: 'Qurʾānic phrases' },
+  { id: 'idioms', group: 'lexical', title: 'Verbal idiom', titleAr: 'التَّعْبِيرُ الفِعْلِيّ', icon: 'link', color: '#F2CC8F',
+    tagline: 'A verb and its particle — what they mean together' },
+  { id: 'verses', group: 'verse', title: 'Difficult translation', titleAr: 'التَّرْجَمَةُ الصَّعْبَة', icon: 'character.book.closed', color: '#E07A5F',
     tagline: 'Āyāt you translated — the hardest first' },
-  { id: 'grammar', title: 'Grammar', titleAr: 'النَّحْو', icon: 'square.stack.3d.up', color: '#5DA9E9',
-    tagline: 'Iʿrāb, word class, sentence parts and structure' },
-  { id: 'balagha', title: 'Balāgha', titleAr: 'البَلَاغَة', icon: 'sparkles', color: '#C77DFF',
-    tagline: 'The rhetoric of the āyah' },
-  { id: 'satellites', title: 'Satellites', titleAr: 'المَفَاهِيم', icon: 'circle.hexagongrid', color: '#7FB7BE',
+  { id: 'satellites', group: 'verse', title: 'Satellite / motif', titleAr: 'المَفَاهِيمُ المِحْوَرِيَّة', icon: 'circle.hexagongrid', color: '#7FB7BE',
     tagline: 'Key terms the Qurʾān keeps returning to — Allāh, al-Kitāb, Taqwā, Ṣalāh …' },
+  { id: 'grammar', group: 'language', title: 'Grammar', titleAr: 'النَّحْو', icon: 'square.stack.3d.up', color: '#5DA9E9',
+    tagline: 'Iʿrāb, word class, sentence parts and structure' },
+  { id: 'balagha', group: 'language', title: 'Balāgha', titleAr: 'البَلَاغَة', icon: 'sparkles', color: '#C77DFF',
+    tagline: 'The rhetoric of the āyah' },
 ];
 
 type Lv = 'mastered' | 'known' | 'learning';
@@ -229,7 +238,7 @@ const TASHKIL = /[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
 /** Whether a drill belongs to one of these roots: on the roots shelf by its key; an expression or key term when its
  *  own words (stripped of vowels) carry the root's letters in a row (لِيُدْحِضُوا → ليدحضوا ⊃ دحض); a verse when its text does. */
 export function ofRoots(c: MasteryCard, p: Placement, roots: string[]): boolean {
-  if (p.shelf === 'root' || p.shelf === 'stories') return roots.includes(p.key);
+  if (p.shelf === 'root') return roots.includes(p.key);
   if (p.shelf === 'words') return !!p.root && roots.includes(p.root);
   // an expression or a key term by its own words (the card's first line), not the āyah around it; a verse by all of it
   const own = p.shelf === 'verses' ? answerText(c)
@@ -300,7 +309,7 @@ export function masteryOf(cards: MasteryCard[], dayRows: DayRow[], now = new Dat
     };
   };
   const labelFor = (shelf: Shelf, a: Acc) => {
-    if (shelf === 'root' || shelf === 'stories') return { label: [...a.key].join(' '), labelAr: a.key };
+    if (shelf === 'root') return { label: [...a.key].join(' '), labelAr: a.key };
     if (shelf === 'words') return { label: a.root ? `from ${[...a.root].join(' ')}` : a.key, labelAr: a.key };
     if (shelf === 'grammar' || shelf === 'balagha') {
       const at = a.key.split('|')[0];
@@ -346,6 +355,7 @@ export function masteryOf(cards: MasteryCard[], dayRows: DayRow[], now = new Dat
       mastered: shelves.reduce((n, s) => n + s.mastered, 0),
       drills: onShelves.length,
     },
+    groups: GROUPS,
     shelves,
   };
 }
