@@ -142,7 +142,9 @@ export function practiceRoutes(router: Router<QuranEnv>) {
     return ok({
       // only conceptual skills (owner 2026-12-10: "Remove that have not conceptual"): listening, recitation, ordering and
       // matching skills carry extra.conceptual = false and are not offered here
-      skills: (L.skill ?? []).filter((s) => s.extra?.conceptual !== false).map((s) => {
+      // and tafsīr apart (owner 2026-12-10: "Tafsir all separate, not in Qurʾān"): skills with extra.home = 'tafsir'
+      // belong to the tafsīr path, not the Qurʾān drill
+      skills: (L.skill ?? []).filter((s) => s.extra?.conceptual !== false && s.extra?.home !== 'tafsir').map((s) => {
         const src = String(s.extra?.source ?? s.key);
         const key = src === 'gram' ? (s.extra?.discipline === 'BL' ? 'balagha' : 'grammar') : src === 'gramterm' ? s.key : src;
         return { ...card(s), count: n[key] ?? 0 };
