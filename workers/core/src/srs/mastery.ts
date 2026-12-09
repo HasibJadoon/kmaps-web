@@ -191,6 +191,9 @@ export const GROUPS = [
   { id: 'verse', title: 'Verse', titleAr: 'الآيَة' },
   { id: 'language', title: 'Grammar & balāgha', titleAr: 'النَّحْوُ وَالبَلَاغَة' },
 ] as const;
+/** The groups tied to a root — Master (?only=<roots>) holds these alone; grammar and balāgha are not about the root
+ *  (owner 2026-12-10: "Balāgha and grammar is not linked to root"). */
+const ROOT_GROUPS = new Set<string>(['lexical', 'verse']);
 
 const SHELVES: { id: Shelf; group: string; title: string; titleAr: string; tagline: string; icon: string; color: string }[] = [
   { id: 'root', group: 'lexical', title: 'Root', titleAr: 'الجَذْر', icon: 'leaf', color: '#81B29A',
@@ -355,7 +358,8 @@ export function masteryOf(cards: MasteryCard[], dayRows: DayRow[], now = new Dat
       mastered: shelves.reduce((n, s) => n + s.mastered, 0),
       drills: onShelves.length,
     },
-    groups: GROUPS,
-    shelves,
+    // Master (only these roots): the root-tied groups alone; what was practised before keeps every group
+    groups: pick.only?.length ? GROUPS.filter((g) => ROOT_GROUPS.has(g.id)) : GROUPS,
+    shelves: pick.only?.length ? shelves.filter((s) => ROOT_GROUPS.has(s.group)) : shelves,
   };
 }

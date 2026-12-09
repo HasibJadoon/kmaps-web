@@ -169,3 +169,10 @@ test('expressions and verbal idioms are separate concepts; shelves come in their
   assert.deepEqual(m.groups.map((g) => g.id), ['lexical', 'verse', 'language']);
   assert.deepEqual(m.shelves.map((s) => s.id), ['root', 'words', 'expressions', 'idioms', 'verses', 'satellites', 'grammar', 'balagha']);
 });
+
+test('Master (only these roots) holds the root-tied groups alone — no grammar, no balāgha', async () => {
+  const { masteryOf } = await import('../src/srs/mastery');
+  const m = masteryOf([], [], new Date(), { only: ['دحض'] });
+  assert.deepEqual(m.groups.map((g) => g.id), ['lexical', 'verse']);
+  assert.deepEqual(m.shelves.map((s) => s.id), ['root', 'words', 'expressions', 'idioms', 'verses', 'satellites']);
+});
