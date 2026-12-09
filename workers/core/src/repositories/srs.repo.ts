@@ -132,6 +132,22 @@ export const TAFSIR_CARD = `(work_ref LIKE 'QR:TAFSIR%' OR drill_gid IN (SELECT 
 export class SrsRepo {
   constructor(private db: D1Database) {}
 
+  /** Every drill the learner has practised (never a bank drill), with its place — the Mastery shelves read these. */
+  practised(userRef: string, module: string): Promise<(SrsCard & { intro_ayah: number | null })[]> {
+    return query<SrsCard & { intro_ayah: number | null }>(this.db,
+      `SELECT ${CARD_COLS.replace('FROM core_srs_card', ', intro_ayah FROM core_srs_card')}
+        WHERE user_ref = ? AND module = ? AND suspended = 0 AND card_state <> 'new' AND is_drill = 1`, [userRef, module]);
+  }
+
+  /** The days each practised drill of a module was answered on. */
+  practiceDays(userRef: string, module: string): Promise<{ card_id: string; d: string }[]> {
+    return query<{ card_id: string; d: string }>(this.db,
+      `SELECT r.card_id AS card_id, date(r.reviewed_at) AS d
+         FROM core_srs_review r JOIN core_srs_card c ON c.id = r.card_id
+        WHERE r.user_ref = ? AND c.module = ? AND c.card_state <> 'new'
+        GROUP BY r.card_id, d`, [userRef, module]);
+  }
+
   decks(userRef: string): Promise<SrsDeck[]> {
     return query<SrsDeck>(this.db,
       `SELECT ${DECK_COLS} WHERE user_ref = ? ORDER BY created_at DESC`, [userRef]);

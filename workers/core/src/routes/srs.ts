@@ -19,6 +19,7 @@ import {
 } from '../srs/fsrs';
 import type { FSRSParameters } from 'ts-fsrs';
 import { storedOf } from '../srs/stored-params';
+import { place, masteryOf } from '../srs/mastery';
 import { answerCard } from '../srs/answer';
 import { parseJson as parseJsonOr } from '../../../shared/src/collections';
 import {
@@ -988,11 +989,32 @@ export function srsRoutes(router: Router<CoreEnv>) {
     return ok({ bank: cards.map((c) => cardToApi(c, params)) });   // drills only, filtered in SQL before the limit
   });
 
+  // Mastery: what was practised, on four shelves (roots → words · expressions · verses → translation · satellites),
+  // each item with its level and the days it was practised (srs/mastery.ts).
+  router.get('/core/srs/mastery', async (req, env) => {
+    const ctx = await requireAuth(req, env.JWT_SECRET);
+    if (ctx instanceof Response) return ctx;
+    const module = new URL(req.url).searchParams.get('module') ?? 'QR';
+    const repo = new SrsRepo(env.DB_CORE);
+    const [cards, days] = await Promise.all([repo.practised(ctx.userId, module), repo.practiceDays(ctx.userId, module)]);
+    return ok(masteryOf(cards, days));
+  });
+
   router.get('/core/srs/review', async (req, env) => {
     const ctx = await requireAuth(req, env.JWT_SECRET);
     if (ctx instanceof Response) return ctx;
     const url = new URL(req.url);
     const module = url.searchParams.get('module') ?? undefined;
+    // one Mastery item (group=roots:نزل, verses:40:7 …): all its practised drills, due or not — practising it whole
+    const group = url.searchParams.get('group');
+    if (group) {
+      const repo = new SrsRepo(env.DB_CORE);
+      const [cards, stored] = await Promise.all([repo.practised(ctx.userId, module ?? 'QR'), repo.params(ctx.userId)]);
+      const params = buildParams(storedOf(stored));
+      const due = cards.filter((c) => { const p = place(c); return p && `${p.shelf}:${p.key}` === group; }).slice(0, 200);
+      return ok({ due: due.map((c) => cardToApi(c, params)), due_by_module: [], ahead_days: 0,
+                  daily: { new_per_day: null, review_per_day: null, new_today: null, reviews_today: null, new_left: null, reviews_left: null } });
+    }
     const limit = Number(url.searchParams.get('limit') ?? '50');
     const surah = Number(url.searchParams.get('surah') ?? '0');
 

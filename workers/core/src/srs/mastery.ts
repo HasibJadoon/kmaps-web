@@ -1,0 +1,211 @@
+// Mastery (owner 2026-12-09/10): everything the learner has PRACTISED in the Qurʾān, sorted into four shelves —
+//   roots → their words · expressions · verses → translation (hardest first) · satellites (key terms: Allāh, al-Kitāb …)
+// The old skill drills (listen & fill, mark, build, catch, shadow …) are not mastery items and are left out.
+// Only practised drills count (card_state <> 'new'): what sits in a bank was never studied.
+
+export type Shelf = 'roots' | 'expressions' | 'verses' | 'satellites';
+
+export interface MasteryCard {
+  id: string;
+  card_kind: string | null;
+  resource_type: string;
+  resource_ref: string;
+  root_norm: string | null;
+  front_text: string;
+  extra_json: string | null;
+  intro_surah: number | null;
+  intro_ayah: number | null;
+  card_state: string;
+  stability: number | null;
+  difficulty: number | null;
+  lapses: number;
+  next_review_at: string | null;
+}
+
+export interface Placement {
+  shelf: Shelf;
+  /** the item on its shelf: a root, an expression's id, a verse "s:a", a key term's slug */
+  key: string;
+  /** a root's word, when the drill names one */
+  word?: string;
+  /** what to call the item, read off the drill itself */
+  label?: string;
+}
+
+const ROOT = '[\\u0621-\\u064A]{2,4}';
+const ROOT_REFS: RegExp[] = [
+  new RegExp(`^QR:vocab:(?:root|form):(${ROOT}):(.+)$`),          // QR:vocab:root:اله:إِلَٰه — root, then its word
+  new RegExp(`^QR:sarf:root:(${ROOT})$`),
+  new RegExp(`^QR:sarf:[a-z_]+:SV:(${ROOT})(?::|$)`),               // QR:sarf:table:SV:نزل:II:2.0
+  new RegExp(`^DRL:QR:DL:rg:[a-z_]+:(${ROOT})(?::|$)`),             // DRL:QR:DL:rg:sense:اله:0:21:43
+  new RegExp(`^QR:arc:[a-z_]+:ARC:(${ROOT})(?::|$)`),
+  new RegExp(`^QR:arc2:arc_core:(${ROOT})$`),
+];
+
+const EXPRESSION_KINDS = new Set(['expression', 'idiom', 'verbal_idiom']);
+const VERSE_KINDS = new Set(['translation', 'transbuild', 'translation_compare']);
+
+const firstLine = (s: string | null | undefined) => (s ?? '').split('\n')[0].trim();
+
+function drillOf(c: MasteryCard): Record<string, unknown> | null {
+  if (!c.extra_json) return null;
+  try { return (JSON.parse(c.extra_json) as { drill?: Record<string, unknown> }).drill ?? null; } catch { return null; }
+}
+
+/** Where a practised Qurʾān drill sits on the mastery shelves, or null when it is a plain skill drill. */
+export function place(c: MasteryCard): Placement | null {
+  const ref = c.resource_ref ?? '';
+  const kind = c.card_kind ?? '';
+
+  // satellites: a key term's story (QR:keyterm:story:KS:<term>:<n>) and its word/gloss drills (…|kitāb:40:2)
+  const ks = /^QR:keyterm:story:KS:([a-z_]+):/.exec(ref);
+  if (ks) return { shelf: 'satellites', key: ks[1], label: firstLine(c.front_text).split(' — ')[0] || undefined };
+  const kt = /^QR:keyterm:kt_[a-z]+:.*\|([^:|]+):\d+:\d+$/.exec(ref);
+  if (kt) return { shelf: 'satellites', key: kt[1].normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[ʿʾ'-]/g, '').toLowerCase() };
+
+  // roots and their words
+  for (const re of ROOT_REFS) {
+    const m = re.exec(ref);
+    if (m) {
+      const drill = kind === 'vocab_range' ? drillOf(c) : null;
+      const word = m[2] ?? (typeof drill?.prompt === 'string' ? drill.prompt : undefined);
+      return { shelf: 'roots', key: m[1], word: word?.trim() || undefined };
+    }
+  }
+  if (c.root_norm && (c.resource_type === 'root' || c.resource_type === 'lemma' || c.resource_type === 'word')) {
+    const w = c.resource_type === 'root' ? undefined : firstLine(c.front_text).split(/\s/)[0];
+    return { shelf: 'roots', key: c.root_norm, word: w || undefined };
+  }
+
+  // expressions: one item per expression, whichever drill met it (ex_meaning / ex_where / idiom share the id)
+  if (EXPRESSION_KINDS.has(kind) && ref.startsWith('QR:')) {
+    // QE:40:2:TANZIL_AL_KITAB (a Qurʾānic expression) · VI:40:4:285 (a verbal idiom at its place)
+    const id = /QE:\d+:\d+:[A-Z0-9_]+|VI:\d+:\d+:\d+/.exec(ref)?.[0];
+    const key = id ?? ref;
+    const meaningFirst = /:ex_meaning:|^QR:idiom:/.test(ref);
+    return { shelf: 'expressions', key, label: meaningFirst ? firstLine(c.front_text) || undefined : undefined };
+  }
+
+  // verses → translation
+  if (VERSE_KINDS.has(kind)) {
+    const m = /(?:^|:)(\d{1,3}):(\d{1,3})(?::|$)/.exec(ref);
+    const key = m ? `${m[1]}:${m[2]}` : (c.intro_surah && c.intro_ayah ? `${c.intro_surah}:${c.intro_ayah}` : null);
+    if (key) return { shelf: 'verses', key };
+  }
+  return null;
+}
+
+/** A drill's own level: mastered = in review and not due again for three weeks or more. */
+export function levelOf(c: Pick<MasteryCard, 'card_state' | 'stability'>): 'mastered' | 'known' | 'learning' {
+  if (c.card_state === 'review' && (c.stability ?? 0) >= 21) return 'mastered';
+  if (c.card_state === 'review') return 'known';
+  return 'learning';
+}
+
+/** An item is as far as its weakest drill. */
+export function itemLevel(levels: string[]): 'mastered' | 'known' | 'learning' {
+  if (levels.includes('learning')) return 'learning';
+  if (levels.includes('known')) return 'known';
+  return 'mastered';
+}
+
+const SHELVES: { id: Shelf; title: string; titleAr: string; tagline: string; icon: string; color: string }[] = [
+  { id: 'roots', title: 'Roots → words', titleAr: 'الجُذُور وَالكَلِمَات', icon: 'leaf', color: '#81B29A',
+    tagline: 'Every root you have drilled, and the words you met from it' },
+  { id: 'expressions', title: 'Expressions', titleAr: 'التَّعَابِير', icon: 'text.quote', color: '#B388EB',
+    tagline: 'Qurʾānic phrases and verbal idioms' },
+  { id: 'verses', title: 'Verses → translation', titleAr: 'الآيَات وَالتَّرْجَمَة', icon: 'character.book.closed', color: '#E07A5F',
+    tagline: 'Āyāt you translated — the hardest first' },
+  { id: 'satellites', title: 'Satellites', titleAr: 'المَفَاهِيم', icon: 'circle.hexagongrid', color: '#5DA9E9',
+    tagline: 'Key terms the Qurʾān keeps returning to — Allāh, al-Kitāb, Taqwā, Ṣalāh …' },
+];
+
+type Lv = 'mastered' | 'known' | 'learning';
+interface Acc { key: string; label?: string; cards: MasteryCard[]; words: Map<string, MasteryCard[]>; }
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000);
+
+/** The days in a row up to today (or yesterday, if today is not yet practised). */
+export function streakOf(days: string[], today = new Date().toISOString().slice(0, 10)): number {
+  const set = new Set(days);
+  let d = set.has(today) ? today : new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  let n = 0;
+  while (set.has(d)) { n += 1; d = new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10); }
+  return n;
+}
+
+/** The shelves, filled from the practised drills and the days each was answered on. */
+export function masteryOf(cards: MasteryCard[], dayRows: { card_id: string; d: string }[], now = new Date()) {
+  const daysOf = new Map<string, Set<string>>();
+  for (const r of dayRows) (daysOf.get(r.card_id) ?? daysOf.set(r.card_id, new Set()).get(r.card_id)!).add(r.d);
+  const nowIso = now.toISOString();
+
+  const acc = new Map<Shelf, Map<string, Acc>>(SHELVES.map((s) => [s.id, new Map()]));
+  const onShelves: MasteryCard[] = [];
+  for (const c of cards) {
+    const p = place(c);
+    if (!p) continue;
+    onShelves.push(c);
+    const shelf = acc.get(p.shelf)!;
+    const a: Acc = shelf.get(p.key) ?? { key: p.key, cards: [], words: new Map() };
+    a.cards.push(c);
+    if (p.label && !a.label) a.label = p.label;
+    if (p.word) (a.words.get(p.word) ?? a.words.set(p.word, []).get(p.word)!).push(c);
+    shelf.set(p.key, a);
+  }
+
+  const stat = (cs: MasteryCard[]) => {
+    const days = new Set<string>();
+    for (const c of cs) for (const d of daysOf.get(c.id) ?? []) days.add(d);
+    const sorted = [...days].sort();
+    return {
+      level: itemLevel(cs.map(levelOf)) as Lv,
+      drills: cs.length,
+      days: days.size,
+      lastDay: sorted.at(-1) ?? null,
+      due: cs.filter((c) => !c.next_review_at || c.next_review_at <= nowIso).length,
+      lapses: cs.reduce((n, c) => n + (c.lapses ?? 0), 0),
+      difficulty: Math.round((cs.reduce((n, c) => n + (c.difficulty ?? 5), 0) / cs.length) * 10) / 10,
+    };
+  };
+  const labelFor = (shelf: Shelf, a: Acc) => {
+    if (shelf === 'roots') return { label: [...a.key].join(' '), labelAr: a.key };
+    if (shelf === 'satellites') return { label: a.key.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase()), labelAr: a.label ?? null };
+    if (shelf === 'verses') return { label: a.key, labelAr: null };
+    return { label: a.label ?? a.key, labelAr: a.label ?? null };
+  };
+
+  const shelves = SHELVES.map((s) => {
+    const items = [...acc.get(s.id)!.values()].map((a) => ({
+      group: `${s.id}:${a.key}`,
+      key: a.key,
+      ...labelFor(s.id, a),
+      ...stat(a.cards),
+      words: s.id === 'roots'
+        ? [...a.words.entries()].map(([word, cs]) => ({ word, ...stat(cs) })).sort((x, y) => y.drills - x.drills)
+        : undefined,
+    }));
+    // verses: the hardest first (difficulty, then lapses); the rest: the most recently practised first
+    items.sort(s.id === 'verses'
+      ? (x, y) => y.difficulty - x.difficulty || y.lapses - x.lapses
+      : (x, y) => (y.lastDay ?? '').localeCompare(x.lastDay ?? '') || y.drills - x.drills);
+    const count = (lv: Lv) => items.filter((i) => i.level === lv).length;
+    return { ...s, items, total: items.length, mastered: count('mastered'), known: count('known'), learning: count('learning') };
+  });
+
+  const allDays = new Set<string>();
+  for (const c of onShelves) for (const d of daysOf.get(c.id) ?? []) allDays.add(d);
+  const sorted = [...allDays].sort();
+  return {
+    summary: {
+      days: allDays.size,
+      streak: streakOf(sorted, nowIso.slice(0, 10)),
+      since: sorted[0] ?? null,
+      sinceDays: sorted[0] ? daysBetween(nowIso.slice(0, 10), sorted[0]) + 1 : 0,
+      items: shelves.reduce((n, s) => n + s.total, 0),
+      mastered: shelves.reduce((n, s) => n + s.mastered, 0),
+      drills: onShelves.length,
+    },
+    shelves,
+  };
+}

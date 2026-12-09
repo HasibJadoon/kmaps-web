@@ -1,0 +1,79 @@
+// Mastery shelves: each practised Qurʾān drill lands on one shelf (roots, expressions, verses, satellites), skill drills on none.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { place, levelOf, itemLevel, type MasteryCard } from '../src/srs/mastery';
+
+const card = (resource_ref: string, card_kind: string, more: Partial<MasteryCard> = {}): MasteryCard => ({
+  id: 'x', card_kind, resource_type: 'vocabulary', resource_ref, root_norm: null, front_text: '', extra_json: null,
+  intro_surah: null, intro_ayah: null, card_state: 'review', stability: 1, difficulty: 5, lapses: 0, next_review_at: null, ...more,
+});
+
+test('roots and their words come from the drill refs', () => {
+  assert.deepEqual(place(card('QR:vocab:root:اله:إِلَٰه', 'vocab')), { shelf: 'roots', key: 'اله', word: 'إِلَٰه' });
+  assert.deepEqual(place(card('QR:vocab:form:شدد:شَدِيد', 'vocab')), { shelf: 'roots', key: 'شدد', word: 'شَدِيد' });
+  assert.equal(place(card('QR:sarf:table:SV:نزل:II:2.0', 'sarf'))?.key, 'نزل');
+  assert.equal(place(card('QR:sarf:root:نزل', 'sarf'))?.key, 'نزل');
+  assert.equal(place(card('DRL:QR:DL:rg:core:عزز', 'lex_asl'))?.key, 'عزز');
+  assert.equal(place(card('QR:arc2:arc_core:طول', 'meaning_arc'))?.key, 'طول');
+  const range = place(card('DRL:QR:DL:rg:sense:اله:0:21:43', 'vocab_range', { extra_json: JSON.stringify({ drill: { prompt: 'آلِهَةٌ' } }) }));
+  assert.deepEqual(range, { shelf: 'roots', key: 'اله', word: 'آلِهَةٌ' });
+});
+
+test('expressions group by their id, whichever drill met them', () => {
+  const a = place(card('QR:expression:ex_meaning:ex:QE:40:2:TANZIL_AL_KITAB:40:2', 'expression', { front_text: 'تَنْزِيلُ الْكِتَابِ\n…' }));
+  assert.deepEqual(a, { shelf: 'expressions', key: 'QE:40:2:TANZIL_AL_KITAB', label: 'تَنْزِيلُ الْكِتَابِ' });
+  assert.equal(place(card('QR:expression:ex_where:ex:VI:40:4:285', 'expression'))?.key, 'VI:40:4:285');
+  assert.equal(place(card('QR:idiom:VI:40:4:285', 'idiom'))?.key, 'VI:40:4:285');
+  assert.notEqual(place(card('QR:idiom:VI:40:6:96', 'idiom'))?.key, 'VI:40:4:285');
+});
+
+test('verses come from the drill ref or its place', () => {
+  assert.deepEqual(place(card('QR:transbuild:QR:SS:40:7:jadwal:s1', 'transbuild')), { shelf: 'verses', key: '40:7' });
+  assert.deepEqual(place(card('44:11', 'translation', { resource_type: 'ayah' })), { shelf: 'verses', key: '44:11' });
+  assert.deepEqual(place(card('DRL:QR:BL:tf:idafa:aghrad', 'translation_compare', { intro_surah: 40, intro_ayah: 3 })), { shelf: 'verses', key: '40:3' });
+});
+
+test('satellites are the key terms', () => {
+  assert.deepEqual(place(card('QR:keyterm:story:KS:janna:4', 'keyterm', { front_text: 'الجَنَّة — What flows…' })),
+    { shelf: 'satellites', key: 'janna', label: 'الجَنَّة' });
+  assert.equal(place(card('QR:keyterm:kt_word:SK:re_skt_e709096b4073716c|kitāb:40:2', 'keyterm'))?.key, 'kitab');
+});
+
+test('skill drills sit on no shelf', () => {
+  for (const [ref, kind] of [['QR:fill:40:3', 'fill'], ['QR:hear:12:56', 'hear'], ['QR:shadow:QR:SS:40:3:s1', 'shadow'],
+                             ['QR:order:QR:SS:40:9:jadwal:s9', 'order'], ['QR:wordclass:40:2:1', 'wordclass']]) {
+    assert.equal(place(card(ref, kind)), null, ref);
+  }
+});
+
+test('levels: mastered at three weeks in review, an item as far as its weakest drill', () => {
+  assert.equal(levelOf({ card_state: 'review', stability: 30 }), 'mastered');
+  assert.equal(levelOf({ card_state: 'review', stability: 5 }), 'known');
+  assert.equal(levelOf({ card_state: 'relearning', stability: 40 }), 'learning');
+  assert.equal(itemLevel(['mastered', 'known']), 'known');
+  assert.equal(itemLevel(['mastered', 'mastered']), 'mastered');
+  assert.equal(itemLevel(['mastered', 'learning']), 'learning');
+});
+
+test('masteryOf fills the shelves with levels and practice days', async () => {
+  const { masteryOf, streakOf } = await import('../src/srs/mastery');
+  const cards = [
+    card('QR:vocab:root:اله:إِلَٰه', 'vocab', { id: 'a', stability: 30 }),
+    card('QR:sarf:root:اله', 'sarf', { id: 'b', stability: 2 }),
+    card('QR:fill:40:3', 'fill', { id: 'c' }),
+    card('QR:transbuild:QR:SS:40:7:jadwal:s1', 'transbuild', { id: 'd', difficulty: 8 }),
+    card('44:11', 'translation', { id: 'e', difficulty: 3 }),
+  ];
+  const m = masteryOf(cards, [{ card_id: 'a', d: '2026-12-01' }, { card_id: 'b', d: '2026-12-02' }, { card_id: 'c', d: '2026-12-03' }],
+                      new Date('2026-12-02T10:00:00Z'));
+  const roots = m.shelves.find((s) => s.id === 'roots')!;
+  assert.equal(roots.items.length, 1);
+  assert.equal(roots.items[0].days, 2);
+  assert.equal(roots.items[0].level, 'known');
+  assert.deepEqual(roots.items[0].words?.map((w) => [w.word, w.level]), [['إِلَٰه', 'mastered']]);
+  assert.deepEqual(m.shelves.find((s) => s.id === 'verses')!.items.map((i) => i.key), ['40:7', '44:11']);
+  assert.equal(m.summary.days, 2);       // the skill drill's day does not count
+  assert.equal(m.summary.drills, 4);
+  assert.equal(streakOf(['2026-12-01', '2026-12-02'], '2026-12-03'), 2);
+  assert.equal(streakOf(['2026-12-01'], '2026-12-03'), 0);
+});
