@@ -19,7 +19,7 @@ import {
 } from '../srs/fsrs';
 import type { FSRSParameters } from 'ts-fsrs';
 import { storedOf } from '../srs/stored-params';
-import { place, masteryOf, ofRoots } from '../srs/mastery';
+import { place, masteryOf, ofRoots, levelOf } from '../srs/mastery';
 import { answerCard } from '../srs/answer';
 import { parseJson as parseJsonOr } from '../../../shared/src/collections';
 import {
@@ -1014,9 +1014,10 @@ export function srsRoutes(router: Router<CoreEnv>) {
       const repo = new SrsRepo(env.DB_CORE);
       const [cards, stored] = await Promise.all([repo.practised(ctx.userId, module ?? 'QR'), repo.params(ctx.userId)]);
       const params = buildParams(storedOf(stored));
-      // group=<shelf>:* or <shelf>:*:<root>,<root> — the whole shelf (a Master door), just those roots' drills
-      // (or ?only=); ?surah=<n> keeps one sūra
-      const wm = /^([a-z]+):\*(?::(.+))?$/.exec(group);
+      // group=<shelf>:* or <shelf>:*:<root>,<root>[:<level>] — the whole shelf (a Master door), just those roots' drills
+      // (or ?only=), only drills at that level; ?surah=<n> keeps one sūra
+      const wm = /^([a-z]+):\*(?::([^:]+))?(?::(mastered|known|learning))?$/.exec(group);
+      const atLevel = wm?.[3] ?? null;
       const whole = wm ? wm[1] : null;
       const onlyRoots = (wm?.[2] ?? url.searchParams.get('only') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
       const inSurah = Number(url.searchParams.get('surah') ?? '0');
@@ -1024,7 +1025,8 @@ export function srsRoutes(router: Router<CoreEnv>) {
         const p = place(c);
         if (!p) return false;
         if (!whole) return `${p.shelf}:${p.key}` === group;
-        return p.shelf === whole && (!onlyRoots.length || ofRoots(c, p, onlyRoots)) && (!inSurah || c.intro_surah === inSurah);
+        return p.shelf === whole && (!onlyRoots.length || ofRoots(c, p, onlyRoots)) && (!inSurah || c.intro_surah === inSurah)
+          && (!atLevel || levelOf(c) === atLevel);
       }).slice(0, 200);
       return ok({ due: due.map((c) => cardToApi(c, params)), due_by_module: [], ahead_days: 0,
                   daily: { new_per_day: null, review_per_day: null, new_today: null, reviews_today: null, new_left: null, reviews_left: null } });
