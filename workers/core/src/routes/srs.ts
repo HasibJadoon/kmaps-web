@@ -1014,9 +1014,11 @@ export function srsRoutes(router: Router<CoreEnv>) {
       const repo = new SrsRepo(env.DB_CORE);
       const [cards, stored] = await Promise.all([repo.practised(ctx.userId, module ?? 'QR'), repo.params(ctx.userId)]);
       const params = buildParams(storedOf(stored));
-      // group=<shelf>:* — the whole shelf (a Master door): with ?only=<roots> just those roots' drills, ?surah=<n> one sūra
-      const whole = group.endsWith(':*') ? group.slice(0, -2) : null;
-      const onlyRoots = (url.searchParams.get('only') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      // group=<shelf>:* or <shelf>:*:<root>,<root> — the whole shelf (a Master door), just those roots' drills
+      // (or ?only=); ?surah=<n> keeps one sūra
+      const wm = /^([a-z]+):\*(?::(.+))?$/.exec(group);
+      const whole = wm ? wm[1] : null;
+      const onlyRoots = (wm?.[2] ?? url.searchParams.get('only') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
       const inSurah = Number(url.searchParams.get('surah') ?? '0');
       const due = cards.filter((c) => {
         const p = place(c);
