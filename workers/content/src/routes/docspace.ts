@@ -174,6 +174,49 @@ export function docSpaceRoutes(router: Router<ContentEnv>) {
     return ok({ groups });
   });
 
+  // A sūra's doc space as cards: the shelf's groups (cm_note_group) in order, each with the owner's notes and the
+  // documents the reader can see. A note joins the first group its meta category, meta kind or a tag names; a
+  // document joins by doc_type. What fits no group goes to "Other notes" / "Other writing". Empty groups are left out.
+  router.get('/cm/docspace/surah-groups', async (req, env) => {
+    const owner = ownerOf(req);
+    if (!owner) return unauthorized('Sign in required');
+    const url = new URL(req.url);
+    const surah = Number(url.searchParams.get('surah'));
+    const domain = url.searchParams.get('domain') ?? 'quran';
+    if (!Number.isInteger(surah) || surah < 1) return badRequest('surah required');
+    const defs = await query<{ group_key: string; title: string; title_ar: string | null; icon: string | null; accent: string | null }>(
+      env.DB_CM, `SELECT group_key, title, title_ar, icon, accent FROM cm_note_group WHERE domain_key = ? ORDER BY sort_order`, [domain]);
+    const notes = await query<{ note_id: string; category: string | null; kind: string | null; tags_json: string | null }>(
+      env.DB_CM,
+      `SELECT note_id, json_extract(meta_json, '$.category') AS category, json_extract(meta_json, '$.kind') AS kind, tags_json
+         FROM cm_notes WHERE core_user_ref = ? AND domain = ? AND surah = ? AND deleted_at IS NULL AND note_type != 'folder'
+        ORDER BY updated_at DESC`, [owner, domain, surah]);
+    const docs = await query<{ doc_id: string; doc_type: string }>(
+      env.DB_CM,
+      `SELECT doc_id, doc_type FROM cm_documents
+        WHERE surah = ? AND (core_user_ref = ? OR publication_state IN ('published', 'active'))
+        ORDER BY updated_at DESC`, [surah, owner]);
+    type Group = { key: string; title: string; titleAr: string | null; icon: string | null; accent: string | null;
+                   noteIds: string[]; docIds: string[] };
+    const groups: Group[] = defs.map((d) => ({ key: d.group_key, title: d.title, titleAr: d.title_ar, icon: d.icon,
+                                                accent: d.accent, noteIds: [], docIds: [] }));
+    const byKey = new Map(groups.map((g) => [g.key, g]));
+    const otherNotes: Group = { key: 'other_notes', title: 'Other notes', titleAr: 'ملاحظات أخرى', icon: 'doc.text',
+                                accent: '#9A9A9A', noteIds: [], docIds: [] };
+    const otherDocs: Group = { key: 'other_writing', title: 'Other writing', titleAr: 'كتابات أخرى', icon: 'doc.richtext',
+                               accent: '#9A9A9A', noteIds: [], docIds: [] };
+    for (const n of notes) {
+      let tags: string[] = [];
+      try { tags = JSON.parse(n.tags_json ?? '[]'); } catch { /* bad tags: no tag match */ }
+      const names = [n.category, n.kind, ...tags].filter((x): x is string => !!x);
+      const g = groups.find((x) => names.includes(x.key));
+      (g ?? otherNotes).noteIds.push(n.note_id);
+    }
+    for (const d of docs) (byKey.get(d.doc_type) ?? otherDocs).docIds.push(d.doc_id);
+    const out = [...groups, otherNotes, otherDocs].filter((g) => g.noteIds.length + g.docIds.length > 0);
+    return ok({ groups: out });
+  });
+
   router.post('/cm/docspace/folders', async (req, env) => {
     const owner = ownerOf(req);
     if (!owner) return unauthorized('Sign in required');
