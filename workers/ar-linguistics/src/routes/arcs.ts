@@ -281,6 +281,50 @@ export function arcRoutes(router: Router<ArLinguisticsEnv>) {
     });
   }, { browser: 60, edge: 3600 }));
 
+  // A root as the Mastery screen's "now" card shows it (owner 2026-12-10: the root → its linked roots → its synthesis):
+  // its AL id, where its meaning starts (aṣl, one row a book), the roots it is linked to, and its synthesis so far
+  // (DNA headline, the combined arc's steps, how many meaning layers). Empty parts come back empty, never invented.
+  router.get('/al/root/links/:root', async (_req, env, params) => {
+    const root = norm(params.root ?? '');
+    if (!root) return badRequest('root required');
+    const [ids, asl, edges, dna, steps, layers] = await Promise.all([
+      query<{ id: string }>(env.DB_AL, `SELECT id FROM ar_ling_roots WHERE root_text = ? LIMIT 1`, [root]).catch(softFail([])),
+      query<{ reading_en: string | null; reading_ar: string | null; statement_en: string | null; statement_ar: string | null;
+              authority_en: string | null; death_hijri: number | null; is_primary: number }>(env.DB_AL,
+        `SELECT reading_en, reading_ar, statement_en, statement_ar, authority_en, death_hijri, is_primary
+           FROM ar_ling_root_asl WHERE root_norm = ? AND status = 'active' ORDER BY is_primary DESC, death_hijri`, [root]).catch(softFail([])),
+      query<{ other: string; relation_kind: string; gloss_en: string | null; strength: number | null }>(env.DB_AL,
+        `SELECT CASE WHEN from_root_norm = ? THEN to_root_norm ELSE from_root_norm END AS other, relation_kind, gloss_en, strength
+           FROM ar_ling_root_edges_v
+          WHERE (from_root_norm = ? OR to_root_norm = ?) AND to_root_norm IS NOT NULL AND from_root_norm IS NOT NULL
+            AND from_root_norm <> to_root_norm AND COALESCE(status, 'active') <> 'rejected'
+          ORDER BY COALESCE(strength, 0) DESC`, [root, root, root]).catch(softFail([])),
+      query<{ headline_en: string | null; headline_ar: string | null; core_en: string | null; picture_en: string | null }>(env.DB_AL,
+        `SELECT headline_en, headline_ar, core_en, picture_en FROM ar_ling_root_dna WHERE root_norm = ? AND status <> 'rejected' LIMIT 1`, [root]).catch(softFail([])),
+      query<{ step_en: string }>(env.DB_AL,
+        `SELECT step_en FROM ar_ling_arc_rung WHERE root_norm = ? AND source_slug = 'combined' AND step_en IS NOT NULL AND step_en <> '' ORDER BY seq`, [root]).catch(softFail([])),
+      query<{ n: number }>(env.DB_AL,
+        `SELECT COUNT(*) AS n FROM ar_ling_sense_arc WHERE root_norm = ? AND scope_level = 'root' AND status <> 'rejected'`, [root]).catch(softFail([])),
+    ]);
+    const linked = new Map<string, { root: string; kinds: string[]; gloss: string | null }>();
+    for (const e of edges) {
+      const l = linked.get(e.other) ?? { root: e.other, kinds: [], gloss: e.gloss_en };
+      if (!l.kinds.includes(e.relation_kind)) l.kinds.push(e.relation_kind);
+      linked.set(e.other, l);
+    }
+    const arc: string[] = [];
+    for (const s of steps) if (!arc.some((x) => x.toLowerCase() === s.step_en.trim().toLowerCase())) arc.push(s.step_en.trim());
+    const d = dna[0];
+    return ok({
+      root, uid: ids[0]?.id ?? null,
+      asl: asl.map((a) => ({ reading: a.reading_en, readingAr: a.reading_ar, en: a.statement_en, ar: a.statement_ar,
+                             book: a.authority_en, died: a.death_hijri, primary: a.is_primary === 1 })),
+      linked: [...linked.values()],
+      synthesis: { headline: d?.headline_en ?? null, headlineAr: d?.headline_ar ?? null, core: d?.core_en ?? null,
+                   picture: d?.picture_en ?? null, arc, layers: layers[0]?.n ?? 0 },
+    });
+  });
+
   router.get('/al/root/deep/:root', async (_req, env, params) => {
     const root = norm(params.root ?? '');
     if (!root) return badRequest('root required');

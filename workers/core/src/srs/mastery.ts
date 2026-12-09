@@ -34,7 +34,7 @@ export interface Placement {
 
 const ROOT = '[\\u0621-\\u064A]{2,4}';
 const ROOT_REFS: RegExp[] = [
-  new RegExp(`^QR:vocab:(?:root|form):(${ROOT}):(.+)$`),          // QR:vocab:root:اله:إِلَٰه — root, then its word
+  new RegExp(`^QR:vocab:(?:root|form|kin):(${ROOT}):(.+)$`),          // QR:vocab:root:اله:إِلَٰه — root, then its word
   new RegExp(`^QR:sarf:root:(${ROOT})$`),
   new RegExp(`^QR:sarf:[a-z_]+:SV:(${ROOT})(?::|$)`),               // QR:sarf:table:SV:نزل:II:2.0
   new RegExp(`^DRL:QR:DL:rg:[a-z_]+:(${ROOT})(?::|$)`),             // DRL:QR:DL:rg:sense:اله:0:21:43
