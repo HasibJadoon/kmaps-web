@@ -200,13 +200,15 @@ export function docSpaceRoutes(router: Router<ContentEnv>) {
         WHERE surah = ? AND (core_user_ref = ? OR publication_state IN ('published', 'active'))
         ORDER BY updated_at DESC`, [surah, owner]);
     type Group = { key: string; title: string; titleAr: string | null; icon: string | null; accent: string | null;
-                   noteIds: string[]; docIds: string[] };
+                   tagline: string; noteIds: string[]; docIds: string[] };
     const members = new Map<string, Set<string>>();
     const groups: Group[] = defs.map((d) => {
       let m: string[] = [];
       try { m = JSON.parse(d.members_json ?? '[]'); } catch { /* bad members: the key alone */ }
       members.set(d.group_key, new Set([d.group_key, ...m]));
-      return { key: d.group_key, title: d.title, titleAr: d.title_ar, icon: d.icon, accent: d.accent, noteIds: [], docIds: [] };
+      // the line under the title says these are the reader's own notes, so a card is never taken for the sūra's data
+      return { key: d.group_key, title: d.title, titleAr: d.title_ar, icon: d.icon, accent: d.accent,
+               tagline: 'Your own notes', noteIds: [], docIds: [] };
     });
     const cardOf = (names: string[]) => {
       for (const name of names) {
@@ -215,7 +217,8 @@ export function docSpaceRoutes(router: Router<ContentEnv>) {
       }
       return undefined;
     };
-    const other: Group = { key: 'other', title: 'Other', titleAr: 'أخرى', icon: 'tray', accent: '#9A9A9A', noteIds: [], docIds: [] };
+    const other: Group = { key: 'other', title: 'Other', titleAr: 'أخرى', icon: 'tray', accent: '#9A9A9A',
+                           tagline: 'Your notes that fit no card', noteIds: [], docIds: [] };
     for (const n of notes) {
       let tags: string[] = [];
       try { tags = JSON.parse(n.tags_json ?? '[]'); } catch { /* bad tags: no tag match */ }

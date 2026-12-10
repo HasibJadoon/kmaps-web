@@ -9,10 +9,16 @@ function parseSurahId(id: string): number | null {
   return surahId && surahId >= 1 && surahId <= 114 ? surahId : null;
 }
 
+/** The sūra's worldview hub: the tiles that hold something, each with its count. A tile the worker cannot measure yet
+ *  (nodes, sources, podcasts, links) is left out rather than shown empty; notes live on the doc space, not here. */
 function hub(surahId: number, documents: number) {
+  const tiles = [
+    { id: 'documents', title: 'Linked documents', icon: 'doc.text', tagline: 'Worldview documents that cite this sūra', count: documents },
+  ].filter((t) => t.count > 0);
   return {
     ok: true,
     surahId,
+    tiles,
     counts: {
       nodes: null as number | null,
       sources: null as number | null,
