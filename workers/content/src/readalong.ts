@@ -28,8 +28,9 @@ type Strip = { topic?: string; ref?: string; symbol?: string; subs?: Array<{ who
 /// A talking-point slide (two-person flow, docs/studio/templates/flow-2p.json): a big title, up to three short points
 /// revealed one a tap, a small graphic, and the hand-off question one host puts to the other.
 type Graphic = { kind?: string; items?: Array<{ label?: string; sub?: string }> } | null;
-type TalkSlide = { title?: string; symbol?: string; points?: Array<{ who?: string; text?: string }>;
-                   ask?: { from?: string; to?: string; text?: string }; graphic?: Graphic } | null;
+// a line may carry its Urdu beside the English (title_ur, ur): the iPad toggles between them
+type TalkSlide = { title?: string; title_ur?: string; symbol?: string; points?: Array<{ who?: string; text?: string; ur?: string }>;
+                   ask?: { from?: string; to?: string; text?: string; ur?: string }; graphic?: Graphic } | null;
 type Attrs = {
   section?: { heading?: string; key?: string };
   point?: { cue?: string };
@@ -68,9 +69,9 @@ export function shapeScene(b: BlockRow, cfg: ReadAlongConfig): Record<string, un
   const eyebrow = (d?.topic ?? strip?.topic ?? a.section?.heading ?? '').toUpperCase();
   if (tk && tk.points?.length) {
     const g = tk.graphic;
-    return { ...common, type: 'point', eyebrow, title: tk.title ?? '', word: tk.symbol ?? null,
-             points: tk.points.map((p) => ({ who: p.who ?? '', text: p.text ?? '' })),
-             ask: tk.ask?.text ? { from: tk.ask.from ?? '', to: tk.ask.to ?? '', text: tk.ask.text } : null,
+    return { ...common, type: 'point', eyebrow, title: tk.title ?? '', titleUr: tk.title_ur ?? null, word: tk.symbol ?? null,
+             points: tk.points.map((p) => ({ who: p.who ?? '', text: p.text ?? '', ur: p.ur ?? null })),
+             ask: tk.ask?.text ? { from: tk.ask.from ?? '', to: tk.ask.to ?? '', text: tk.ask.text, ur: tk.ask.ur ?? null } : null,
              graphic: g?.items?.length ? { kind: g.kind ?? 'chain', items: g.items.map((i) => ({ label: i.label ?? '', sub: i.sub ?? null })) } : null };
   }
   const c = d?.contrast;
@@ -153,7 +154,9 @@ export function shapeEpisode(series: SeriesRow, cfg: ReadAlongConfig, episodes: 
     picker: { title: fill(L.picker_title, v), hint: fill(L.picker_hint, v), start: fill(L.picker_start, v), range: fill(L.range, v) },
     labels: { hear: fill(L.hear, v), scenes: fill(L.scenes, v),
               together: fill(L.together ?? '', v), mark: fill(L.mark ?? '', v), cut: fill(L.cut ?? '', v),
-              resources: fill(L.resources ?? '', v) },
+              resources: fill(L.resources ?? '', v),
+              // the language toggle of a deck written in Urdu and English (shown only when the deck has Urdu)
+              urdu: fill(L.urdu ?? '', v), english: fill(L.english ?? '', v) },
     resources: groups,
     scenes,
   };

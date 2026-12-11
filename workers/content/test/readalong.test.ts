@@ -126,6 +126,19 @@ test('a talking-point slide: big title, points one a tap, the hand-off question,
   assert.equal(s['type'], 'point');
   assert.equal(s['eyebrow'], '2 · READ');
   assert.equal((s['points'] as unknown[]).length, 2);
-  assert.deepEqual(s['ask'], { from: 'Ali', to: 'Hasib', text: 'Why start AI in Genesis?' });
+  assert.deepEqual(s['ask'], { from: 'Ali', to: 'Hasib', text: 'Why start AI in Genesis?', ur: null });
   assert.deepEqual(s['graphic'], { kind: 'chain', items: [{ label: 'Genesis', sub: null }, { label: 'AI', sub: 'today' }] });
+  assert.equal(s['titleUr'], null);
+});
+
+test('a steering slide carries its Urdu beside the English, and goes without a graphic', () => {
+  const talk = { title: 'Where does the lens come from?', title_ur: 'یہ عینک بنتی کیسے ہے؟', symbol: 'العدسة',
+    points: [{ who: 'Ali', text: 'Family, education, age, place', ur: 'خاندان، تعلیم، عمر، جگہ' }],
+    ask: { from: 'Ali', to: 'Hasib', text: 'Does every framework grow by itself?', ur: 'کیا ہر فریم ورک خود ہی بنتا ہے؟' } };
+  const s = shapeScene({ block_id: 'b2', seq_order: 2, attrs_json: JSON.stringify({ section: { heading: 'x' }, overlay: { talk } }) }, { labels: {} });
+  assert.equal(s['type'], 'point');
+  assert.equal(s['titleUr'], 'یہ عینک بنتی کیسے ہے؟');
+  assert.deepEqual(s['points'], [{ who: 'Ali', text: 'Family, education, age, place', ur: 'خاندان، تعلیم، عمر، جگہ' }]);
+  assert.equal((s['ask'] as { ur: string }).ur, 'کیا ہر فریم ورک خود ہی بنتا ہے؟');
+  assert.equal(s['graphic'], null);
 });
