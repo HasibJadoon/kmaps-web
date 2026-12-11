@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { shapeEpisode, readalongConfig, offeredHere, fill } from '../src/readalong';
+import { shapeEpisode, shapeScene, readalongConfig, offeredHere, fill } from '../src/readalong';
 import { markersOf, tc } from '../src/readalong-room';
 
 // Both series exactly as readalong_cm.py writes them into km_content: the cm_collections rows, the episode docs with their
@@ -114,4 +114,18 @@ test('the episode carries its resources, grouped in the order written', () => {
   const p = shapeEpisode(s, cfgOf(s), eps, eps[0], s.episodes[0].blocks) as any;
   assert.deepEqual(p.resources.map((g: any) => [g.title, g.items.map((i: any) => i.title)]), [['Study', ['Key points', 'Lexicon']], ['Slides', ['Deck']]]);
   assert.deepEqual((shape(tahrir) as any).resources, []);
+});
+
+test('a talking-point slide: big title, points one a tap, the hand-off question, a small graphic', () => {
+  const talk = { title: 'A Christian looks at AI', symbol: 'جنة',
+    points: [{ who: 'Ali', text: 'An AI talk that opens in Genesis' }, { who: 'Ali', text: 'Paul Kingsnorth, Christian convert' }],
+    ask: { from: 'Ali', to: 'Hasib', text: 'Why start AI in Genesis?' },
+    graphic: { kind: 'chain', items: [{ label: 'Genesis' }, { label: 'AI', sub: 'today' }] } };
+  const s = shapeScene({ block_id: 'b1', seq_order: 1, attrs_json: JSON.stringify({ section: { heading: 'x' },
+    overlay: { strip: { topic: '2 · Read', subs: [] }, drawing: null, talk } }) }, { labels: {} });
+  assert.equal(s['type'], 'point');
+  assert.equal(s['eyebrow'], '2 · READ');
+  assert.equal((s['points'] as unknown[]).length, 2);
+  assert.deepEqual(s['ask'], { from: 'Ali', to: 'Hasib', text: 'Why start AI in Genesis?' });
+  assert.deepEqual(s['graphic'], { kind: 'chain', items: [{ label: 'Genesis', sub: null }, { label: 'AI', sub: 'today' }] });
 });

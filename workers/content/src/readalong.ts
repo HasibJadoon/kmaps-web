@@ -25,10 +25,15 @@ type Step = { ref?: string; text?: string };
 type Drawing = { topic?: string; ref?: string; symbol?: string; title?: string; contrast?: Contrast; steps?: Step[];
                  link?: { from?: string; to?: string; text?: string } } | null;
 type Strip = { topic?: string; ref?: string; symbol?: string; subs?: Array<{ who?: string; text?: string }> } | null;
+/// A talking-point slide (two-person flow, docs/studio/templates/flow-2p.json): a big title, up to three short points
+/// revealed one a tap, a small graphic, and the hand-off question one host puts to the other.
+type Graphic = { kind?: string; items?: Array<{ label?: string; sub?: string }> } | null;
+type TalkSlide = { title?: string; symbol?: string; points?: Array<{ who?: string; text?: string }>;
+                   ask?: { from?: string; to?: string; text?: string }; graphic?: Graphic } | null;
 type Attrs = {
   section?: { heading?: string; key?: string };
   point?: { cue?: string };
-  overlay?: { strip?: Strip; drawing?: Drawing };
+  overlay?: { strip?: Strip; drawing?: Drawing; talk?: TalkSlide };
   read?: { lines?: ReadLine[] };
 };
 
@@ -57,10 +62,17 @@ export function offeredHere(cfg: ReadAlongConfig, place: string, surah: number):
 export function shapeScene(b: BlockRow, cfg: ReadAlongConfig): Record<string, unknown> {
   const L = cfg.labels, face = cfg.face ?? 'amiri';
   const a = parse<Attrs>(b.attrs_json, {});
-  const d = a.overlay?.drawing ?? null, strip = a.overlay?.strip ?? null;
+  const d = a.overlay?.drawing ?? null, strip = a.overlay?.strip ?? null, tk = a.overlay?.talk ?? null;
   const lines = (a.read?.lines ?? []).filter((l) => l.ar);
   const common = { id: b.block_id, cue: a.point?.cue ?? null, ref: d?.ref ?? strip?.ref ?? null, heading: a.section?.heading ?? null };
   const eyebrow = (d?.topic ?? strip?.topic ?? a.section?.heading ?? '').toUpperCase();
+  if (tk && tk.points?.length) {
+    const g = tk.graphic;
+    return { ...common, type: 'point', eyebrow, title: tk.title ?? '', word: tk.symbol ?? null,
+             points: tk.points.map((p) => ({ who: p.who ?? '', text: p.text ?? '' })),
+             ask: tk.ask?.text ? { from: tk.ask.from ?? '', to: tk.ask.to ?? '', text: tk.ask.text } : null,
+             graphic: g?.items?.length ? { kind: g.kind ?? 'chain', items: g.items.map((i) => ({ label: i.label ?? '', sub: i.sub ?? null })) } : null };
+  }
   const c = d?.contrast;
   const lesson = c && c.told ? {
     type: 'lesson', label: fill(L.lesson, {}),
