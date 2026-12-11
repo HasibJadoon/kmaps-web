@@ -97,6 +97,9 @@ export interface ResearchItem {
   refs: Ref[];
   /** What hangs under it, in one line ("3 questions · 2 notes · 1 reference"), and whether it opens as a screen of its own. */
   parts: string | null; drill: boolean; parent: string | null;
+  /** Its place among an episode's cards (meta.card; a Worldview page's seq), or none (owner 2026-12-12: "3 cards",
+   *  Master · Resources · Questions). A question bank that is a card stays one card: its questions open inside it. */
+  card?: number | null;
 }
 
 const parse = (s: string | null): Record<string, unknown> => { try { const v = JSON.parse(s ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
@@ -202,6 +205,7 @@ function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow
     episode, episodeTitle: episode ? v.eps.find((e) => e.ref === episode)?.title ?? null : null,
     source: src ? { id: src.source_id, type: src.source_type, title: src.title, by: src.subtitle, url: strOf(sm.url) } : null,
     refs, parts: hanging.join(' · ') || null, drill: below > 0 || kindKey === 'question', parent: n.parent_ref,
+    card: typeof meta.card === 'number' ? meta.card : null,
     tags: tags.slice(0, 6), children: below, accent: grp?.accent ?? kind?.accent ?? dom?.accent ?? null, updatedAt: n.updated_at,
     line: [episode ? v.eps.find((e) => e.ref === episode)?.title : series ? v.series.find((x) => x.id === series)?.title : null,
       src ? [src.title, src.subtitle].filter(Boolean).join(' · ') : null].filter(Boolean).join('  ·  ') || null,
@@ -313,7 +317,8 @@ function pinCards(pins: KindRow[], all: ResearchItem[], shelves: KindRow[], leav
       if (!ep) return [];
       const held = all.filter((i) => i.episode === ref);
       return [{ key: pin.key, title: pin.title, titleAr: pin.title_ar, icon: pin.icon ?? 'film', accent: pin.accent,
-        subtitle: pin.hint ?? ep.title, count: held.reduce((a, i) => a + (shelves.some((x) => x.key === i.kind) ? leaves(i.id) : 1), 0) + (pages.get(ref) ?? 0),
+        // a card counts once: an episode of three cards says 3
+        subtitle: pin.hint ?? ep.title, count: held.reduce((a, i) => a + (i.card == null && shelves.some((x) => x.key === i.kind) ? leaves(i.id) : 1), 0) + (pages.get(ref) ?? 0),
         target: { by: 'series', domain: scope, series: ep.series, episode: ref }, rows: [] }];
     }
     if (pin.key.startsWith('shelf:')) {
@@ -332,7 +337,7 @@ function pinCards(pins: KindRow[], all: ResearchItem[], shelves: KindRow[], leav
  *  the WV db"): the worldview worker lists them (GET /wv/research/episode/:ref), with the caller's own sign-in, and they
  *  come here as entries of kind 'page', opened through /cm/research/note/:id like any other. None when it can't be asked. */
 interface WvPage { id: string; title: string; subtitle: string | null; lede: string | null; icon: string; kind: string;
-  authorId: string; authorName: string; mine: boolean; sharedWith: string | null; updatedAt: string; minutes: number }
+  authorId: string; authorName: string; mine: boolean; sharedWith: string | null; updatedAt: string; minutes: number; seq?: number }
 const WV_PAGE = /^wv-page:/;
 async function wvPages(req: Request, env: ContentEnv, episode: string): Promise<WvPage[]> {
   if (!env.WORLDVIEW) return [];
@@ -356,9 +361,9 @@ function pageItem(p: WvPage, episode: string, v: Vocab, domain: string | null): 
     tags: [], children: 0, accent: dom?.accent ?? null, updatedAt: p.updatedAt,
     line: [ep?.title, `${p.minutes} min`].filter(Boolean).join(' · '),
     facts: [{ key: 'owner', label: 'Belongs to', value: p.mine ? 'Me' : p.authorName, icon: 'person' },
-      ...(p.sharedWith ? [{ key: 'workspace', label: 'Workspace', value: p.sharedWith, icon: 'person.2' }] : []),
+      ...(p.sharedWith ? [{ key: 'workspace', label: 'Workspace', value: shortName(p.sharedWith), icon: 'person.2' }] : []),
       { key: 'kept', label: 'Kept in', value: 'Worldview', icon: 'globe' }],
-    refs: [], parts: null, drill: false, parent: null,
+    refs: [], parts: null, drill: false, parent: null, card: typeof p.seq === 'number' ? p.seq : null,
   };
 }
 
@@ -486,8 +491,9 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const minimal = picked.length > 0;
     const flat = minimal && !nodeId && !f.q && !home && !f.group && !f.person && (!f.kind || f.kind === 'question');
     const table = (p('view') === 'table' && f.kind && !nodeId) || flat
-      ? await leafRows(env, user, circles, v, f.kind ? items : all.filter((i) => inPlace(i) && i.kind === 'question')) : null;
-    const others = flat && !f.kind ? all.filter((i) => inPlace(i) && i.kind !== 'question') : [];
+      ? await leafRows(env, user, circles, v, f.kind ? items : all.filter((i) => inPlace(i) && i.kind === 'question' && i.card == null)) : null;
+    // a place's other notes, and its cards (a question bank that is a card is one of them, not rows of the table)
+    const others = flat && !f.kind ? all.filter((i) => inPlace(i) && (i.kind !== 'question' || i.card != null)) : [];
     const bank = p('bank');
     // a place: the home, a subject, a series or an episode, before a sub-domain, kind, person or search is picked
     const place = !nodeId && !f.group && !f.kind && !f.person && !f.q;
@@ -511,7 +517,8 @@ export function researchRoutes(router: Router<ContentEnv>) {
       const [n] = await itemsFor(env, user, circles, v, { id: nodeId });
       if (!n) return notFound(`note ${nodeId}`);
       const text = await queryOne<{ body: string }>(env.DB_CM, `SELECT substr(body_text, 1, 8000) AS body FROM cm_notes WHERE note_id = ?`, [nodeId]);
-      node = { ...n, body: (text?.body ?? '').trim() };
+      // its head says what it is in a paragraph; the rest is its page ("Read as a page"), not shown twice
+      node = { ...n, body: (text?.body ?? '').trim().split(/\n(?=#|```|::|- |\d+\. )/)[0].trim() };
       under = await itemsFor(env, user, circles, v, { parent: nodeId, light: true });
       // the way back up: its parents, the top one first
       const vis = visibleTo(user, circles, 'n.');
@@ -534,7 +541,11 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const own = others.length ? (await itemsFor(env, user, circles, v, { ids: others.map((i) => i.id) })).map((i) => ({ ...i, drill: i.children > 0 })) : [];
     // an episode's place: its pages kept in Worldview come first (the preparation sheet, the talking points, the hub, …)
     const wv = flat && !f.kind && f.episode ? (await wvPages(req, env, f.episode)).map((p) => pageItem(p, f.episode!, v, scope?.key ?? null)) : [];
-    const notes = [...wv, ...own];
+    // an episode's cards in their places (Master · Resources · Questions), then its other notes as they were
+    // on its episode's screen a card is named by what it is ("Questions", not "Questions · Framework and Lenses")
+    const notes = [...wv, ...own].sort((a, b) => (a.card ?? 1e6) - (b.card ?? 1e6))
+      .map((n) => (n.card != null ? { ...n, title: n.title.split(' · ')[0] } : n));
+    const cardsHere = notes.filter((n) => n.card != null);
 
     // a step passed over because these entries share one value still says where the reader is (Worldview, when all
     // of it is Worldview): it names the screen and files a quick log, though it was never picked
@@ -627,7 +638,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
           : (minimal ? [f.kind ? shelf?.title : null, at.episode ? v.eps.find((e) => e.ref === at.episode)?.title : ser?.title].filter(Boolean).join(' · ') : '')
             || names.join(' · ') || 'Research',
         titleAr: home ? v.hub?.title_ar ?? null : (grp ? null : dom?.title_ar ?? null),
-        subtitle: home ? v.hub?.subtitle ?? null : table ? [`${list.length} ${list.length === 1 ? 'question' : 'questions'}`, wv.length ? `${wv.length} ${wv.length === 1 ? 'page' : 'pages'}` : null, own.length ? `${own.length} ${own.length === 1 ? 'note' : 'notes'}` : null].filter(Boolean).join(' · ') : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
+        subtitle: home ? v.hub?.subtitle ?? null : table && !list.length && cardsHere.length ? cardsHere.map((n) => n.title.split(' · ')[0]).join(' · ') : table ? [`${list.length} ${list.length === 1 ? 'question' : 'questions'}`, wv.length ? `${wv.length} ${wv.length === 1 ? 'page' : 'pages'}` : null, own.length ? `${own.length} ${own.length === 1 ? 'note' : 'notes'}` : null].filter(Boolean).join(' · ') : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
         icon: shelf?.icon ?? grp?.icon ?? dom?.icon ?? kindRow?.icon ?? null,
         accent: shelf?.accent ?? grp?.accent ?? dom?.accent ?? kindRow?.accent ?? v.hub?.accent ?? null,
       },
