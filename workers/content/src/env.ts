@@ -9,6 +9,9 @@ export interface ContentEnv {
   /** km-studio-worker: the episodes a study feeds, for the passage log. */
   STUDIO?: Fetcher;
 
+  /** km-worldview-worker: an episode's research pages, kept in Worldview's own database (Research lists them). */
+  WORLDVIEW?: Fetcher;
+
   /** km-ar-linguistics-worker: deck search finds by root through its root table (/al/lookup/roots). */
   AR_LINGUISTICS?: Fetcher;
 

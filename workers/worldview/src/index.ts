@@ -13,6 +13,7 @@ import { readingSessionRoutes } from './routes/reading-sessions';
 import { timelineRoutes }    from './routes/timeline';
 import { questionRoutes }    from './routes/questions';
 import { brainstormRoutes }  from './routes/brainstorms';
+import { episodeResearchRoutes } from './routes/episode-research';
 import { comparisonRoutes }  from './routes/comparisons';
 import { insightRoutes }     from './routes/insights';
 import { distillRoutes }     from './routes/distill';
@@ -88,6 +89,8 @@ questionRoutes(router);
 distillRoutes(router);
 
 brainstormRoutes(router);
+// an episode's research pages (wv_notes 'episode_page'), its own or its workspace's
+episodeResearchRoutes(router);
 
 positionRoutes(router);
 comparisonRoutes(router);

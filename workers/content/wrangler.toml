@@ -26,6 +26,11 @@ service = "km-core-worker"
 binding = "STUDIO"
 service = "km-studio-worker"
 
+# An episode's research pages live in Worldview's own database (/wv/research/…): Research lists and opens them.
+[[services]]
+binding = "WORLDVIEW"
+service = "km-worldview-worker"
+
 # Deck search finds by root through AL's root table (/al/lookup/roots): جدل, ج د ل, jdl, a word of the root.
 [[services]]
 binding = "AR_LINGUISTICS"

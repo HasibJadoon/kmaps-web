@@ -304,7 +304,8 @@ async function leafRows(env: ContentEnv, user: string, circles: Circle[], v: Voc
 }
 
 /** The home cut down to the owner's picks: an episode (everything filed to it), or a shelf read as a table. */
-function pinCards(pins: KindRow[], all: ResearchItem[], shelves: KindRow[], leaves: (id: string) => number, v: Vocab, scope: string): Card[] {
+function pinCards(pins: KindRow[], all: ResearchItem[], shelves: KindRow[], leaves: (id: string) => number, v: Vocab, scope: string,
+  pages: Map<string, number> = new Map()): Card[] {
   return pins.flatMap((pin): Card[] => {
     if (pin.key.startsWith('episode:')) {
       const ref = pin.key.slice('episode:'.length);
@@ -312,7 +313,7 @@ function pinCards(pins: KindRow[], all: ResearchItem[], shelves: KindRow[], leav
       if (!ep) return [];
       const held = all.filter((i) => i.episode === ref);
       return [{ key: pin.key, title: pin.title, titleAr: pin.title_ar, icon: pin.icon ?? 'film', accent: pin.accent,
-        subtitle: pin.hint ?? ep.title, count: held.reduce((a, i) => a + (shelves.some((x) => x.key === i.kind) ? leaves(i.id) : 1), 0),
+        subtitle: pin.hint ?? ep.title, count: held.reduce((a, i) => a + (shelves.some((x) => x.key === i.kind) ? leaves(i.id) : 1), 0) + (pages.get(ref) ?? 0),
         target: { by: 'series', domain: scope, series: ep.series, episode: ref }, rows: [] }];
     }
     if (pin.key.startsWith('shelf:')) {
@@ -325,6 +326,40 @@ function pinCards(pins: KindRow[], all: ResearchItem[], shelves: KindRow[], leav
     }
     return [];
   });
+}
+
+/** An episode's pages kept in Worldview's own database (owner 2026-12-12: "all episode research in WV, all data in
+ *  the WV db"): the worldview worker lists them (GET /wv/research/episode/:ref), with the caller's own sign-in, and they
+ *  come here as entries of kind 'page', opened through /cm/research/note/:id like any other. None when it can't be asked. */
+interface WvPage { id: string; title: string; subtitle: string | null; lede: string | null; icon: string; kind: string;
+  authorId: string; authorName: string; mine: boolean; sharedWith: string | null; updatedAt: string; minutes: number }
+const WV_PAGE = /^wv-page:/;
+async function wvPages(req: Request, env: ContentEnv, episode: string): Promise<WvPage[]> {
+  if (!env.WORLDVIEW) return [];
+  try {
+    const r = await env.WORLDVIEW.fetch(new Request(`https://km-worldview/wv/research/episode/${encodeURIComponent(episode)}`,
+      { headers: { Authorization: req.headers.get('Authorization') ?? '', 'X-KM-User-Id': req.headers.get('X-KM-User-Id') ?? '' } }));
+    if (!r.ok) return [];
+    const body = (await r.json()) as { data?: { pages?: WvPage[] } };
+    return Array.isArray(body.data?.pages) ? body.data!.pages! : [];
+  } catch { return []; }
+}
+function pageItem(p: WvPage, episode: string, v: Vocab, domain: string | null): ResearchItem {
+  const ep = v.eps.find((e) => e.ref === episode) ?? null;
+  const ser = ep ? v.series.find((s) => s.id === ep.series) ?? null : null;
+  const dom = v.subjects.find((d) => d.key === (domain ?? ser?.domain)) ?? null;
+  return {
+    id: p.id, kind: 'page', kindTitle: p.kind, kindIcon: p.icon, title: p.title, lede: p.subtitle ?? p.lede,
+    domain: dom?.key ?? null, domainTitle: dom?.title ?? null, group: null, groupTitle: null,
+    authorId: p.authorId, authorName: p.authorName, mine: p.mine, sharedWith: p.sharedWith,
+    series: ser?.id ?? null, seriesTitle: ser?.title ?? null, episode, episodeTitle: ep?.title ?? null, source: null,
+    tags: [], children: 0, accent: dom?.accent ?? null, updatedAt: p.updatedAt,
+    line: [ep?.title, `${p.minutes} min`].filter(Boolean).join(' · '),
+    facts: [{ key: 'owner', label: 'Belongs to', value: p.mine ? 'Me' : p.authorName, icon: 'person' },
+      ...(p.sharedWith ? [{ key: 'workspace', label: 'Workspace', value: p.sharedWith, icon: 'person.2' }] : []),
+      { key: 'kept', label: 'Kept in', value: 'Worldview', icon: 'globe' }],
+    refs: [], parts: null, drill: false, parent: null,
+  };
 }
 
 /** "The rest": what is filed under a subject but no sub-domain, or a series but no episode. */
@@ -496,7 +531,10 @@ export function researchRoutes(router: Router<ContentEnv>) {
       .map((i) => (table ? { ...i, line: table.banks.get(table.rows.find((r) => r.item.id === i.id)!.bank)?.title ?? i.line } : i))
       // minimal: an entry with nothing under it opens straight in the reader, not on a screen of its own first
       .map((i) => (minimal ? { ...i, drill: i.children > 0 } : i));
-    const notes = others.length ? (await itemsFor(env, user, circles, v, { ids: others.map((i) => i.id) })).map((i) => ({ ...i, drill: i.children > 0 })) : [];
+    const own = others.length ? (await itemsFor(env, user, circles, v, { ids: others.map((i) => i.id) })).map((i) => ({ ...i, drill: i.children > 0 })) : [];
+    // an episode's place: its pages kept in Worldview come first (the preparation sheet, the talking points, the hub, …)
+    const wv = flat && !f.kind && f.episode ? (await wvPages(req, env, f.episode)).map((p) => pageItem(p, f.episode!, v, scope?.key ?? null)) : [];
+    const notes = [...wv, ...own];
 
     // a step passed over because these entries share one value still says where the reader is (Worldview, when all
     // of it is Worldview): it names the screen and files a quick log, though it was never picked
@@ -511,6 +549,9 @@ export function researchRoutes(router: Router<ContentEnv>) {
     // a sub-domain, kind, person or search is picked: an episode's screen opens with its own Question bank
     const leaves = place && shelves.length ? await leavesOf(env, user, circles, shelves.map((x) => x.key)) : () => 1;
     const pins = home && place && by === 'domain' ? picked : [];
+    // a pinned episode counts its Worldview pages with its notes
+    const pinPages = new Map(await Promise.all(pins.filter((x) => x.key.startsWith('episode:'))
+      .map(async (x): Promise<[string, number]> => [x.key.slice('episode:'.length), (await wvPages(req, env, x.key.slice('episode:'.length))).length])));
     // a series' or an episode's card, from the series themselves: it counts everything filed there (a bank by its questions)
     const held = all.filter(inPlace);
     const autoCards = (dim: 'series' | 'episode', values: string[], to: string): Card[] => {
@@ -586,7 +627,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
           : (minimal ? [f.kind ? shelf?.title : null, at.episode ? v.eps.find((e) => e.ref === at.episode)?.title : ser?.title].filter(Boolean).join(' · ') : '')
             || names.join(' · ') || 'Research',
         titleAr: home ? v.hub?.title_ar ?? null : (grp ? null : dom?.title_ar ?? null),
-        subtitle: home ? v.hub?.subtitle ?? null : table ? [`${list.length} ${list.length === 1 ? 'question' : 'questions'}`, notes.length ? `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}` : null].filter(Boolean).join(' · ') : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
+        subtitle: home ? v.hub?.subtitle ?? null : table ? [`${list.length} ${list.length === 1 ? 'question' : 'questions'}`, wv.length ? `${wv.length} ${wv.length === 1 ? 'page' : 'pages'}` : null, own.length ? `${own.length} ${own.length === 1 ? 'note' : 'notes'}` : null].filter(Boolean).join(' · ') : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
         icon: shelf?.icon ?? grp?.icon ?? dom?.icon ?? kindRow?.icon ?? null,
         accent: shelf?.accent ?? grp?.accent ?? dom?.accent ?? kindRow?.accent ?? v.hub?.accent ?? null,
       },
@@ -621,7 +662,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
       minimal,
       // minimal: a place's other notes, under its questions
       notes,
-      cards: pins.length ? pinCards(pins, all, shelves, leaves, v, scope!.key) : table ? [] : [
+      cards: pins.length ? pinCards(pins, all, shelves, leaves, v, scope!.key, pinPages) : table ? [] : [
         ...(place ? shelves.map((x) => {
           const held = all.filter((i) => inPlace(i) && i.kind === x.key);
           return { key: `shelf:${x.key}`, title: x.title, titleAr: x.title_ar, icon: x.icon, accent: x.accent,
@@ -643,6 +684,12 @@ export function researchRoutes(router: Router<ContentEnv>) {
   router.get('/cm/research/note/:id', async (req, env, { id }) => {
     const user = req.headers.get('X-KM-User-Id');
     if (!user) return unauthorized('Sign in required');
+    // an episode's page kept in Worldview: Worldview reads it out, as the caller may see it
+    if (WV_PAGE.test(id)) {
+      if (!env.WORLDVIEW) return notFound(`page ${id}`);
+      return env.WORLDVIEW.fetch(new Request(`https://km-worldview/wv/research/page/${encodeURIComponent(id)}`,
+        { headers: { Authorization: req.headers.get('Authorization') ?? '', 'X-KM-User-Id': user } }));
+    }
     const circles = await circlesOf(req, env);
     const v = await vocabulary(env, user, circles);
     const [item] = await itemsFor(env, user, circles, v, { id });

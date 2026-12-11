@@ -1,0 +1,111 @@
+// An episode's research, kept in Worldview's own database (owner 2026-12-12: "all episode research in WV, and all
+// data live in the WV db"). Research (the content worker's hub) lists these pages on the episode's screen, beside its
+// Question bank; the Studio episode links them; each opens in the one reader.
+//
+// No new tables:
+//   - a page (the final preparation sheet, the talking points, the reference hub, the raw discussion to listen and
+//     read, …) is a wv_notes row, note_type 'episode_page': meta.episode, meta.key, meta.seq (its order), meta.subtitle,
+//     meta.icon, meta.kind (its kind's words), meta.kicker; it is its author's (core_user_ref) and shared with one
+//     workspace (core_ws_ref), whose members core names — this worker never decides who they are;
+//   - it is filed to the episode, and to the sources it uses, by wv_note_relations (target_type 'episode' / 'source');
+//   - the videos the episode plays are wv_sources, each clip a wv_source_units row (unit_type 'clip', meta.episode), its verses
+//     wv_note_relations from its pages (target_type 'quran' "2:30-38", 'bible' "Genesis 2:4-3:24"): counted here, so
+//     the episode's page list says what stands behind it.
+import type { Router } from '../../../shared/src/router';
+import { ok, notFound, unauthorized } from '../../../shared/src/response';
+import { query, queryOne } from '../../../shared/src/db';
+import type { WorldviewEnv } from '../env';
+import { dual } from './prefix';
+
+interface PageRow { id: string; title: string; body_md: string | null; core_user_ref: string | null; core_ws_ref: string | null;
+  meta_json: string | null; updated_at: string | null }
+
+interface ReaderDocument {
+  docId: string; slug: string | null; title: string; titleAr: string | null; kicker: string | null; badge: string | null;
+  facts: string[] | null; tags: string[]; minutes: number; body: string; tint?: string | null;
+}
+
+export const PAGE_TYPE = 'episode_page';
+const parse = (s: string | null): Record<string, unknown> => { try { const v = JSON.parse(s ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const minutesOf = (body: string) => Math.max(1, Math.round(body.replace(/```[\s\S]*?```/g, '').split(/\s+/).filter(Boolean).length / 200));
+/** Where the one reader opens a page (kmaps-ios KMReaderURLPage). */
+export const pageLink = (id: string) => `com.kmaps.app://reader/wv/research/page/${encodeURIComponent(id)}`;
+
+/** The workspaces the caller belongs to, as core says (the caller's own sign-in asks for the caller's own only). */
+async function workspacesOf(req: Request, env: WorldviewEnv): Promise<{ id: string; title: string; members: { id: string; name: string }[] }[]> {
+  const auth = req.headers.get('Authorization');
+  if (!env.CORE || !auth) return [];
+  try {
+    const res = await env.CORE.fetch(new Request('https://km-core/core/workspaces/mine/people', { headers: { Authorization: auth } }));
+    if (!res.ok) return [];
+    const body = (await res.json()) as { data?: unknown };
+    return Array.isArray(body.data) ? body.data as never : [];
+  } catch { return []; }
+}
+
+/** "The caller's own, or shared into one of their workspaces", over wv_notes. */
+function visible(user: string, ws: string[]): { sql: string; params: unknown[] } {
+  return ws.length
+    ? { sql: `(n.core_user_ref = ? OR n.core_ws_ref IN (${ws.map(() => '?').join(', ')}))`, params: [user, ...ws] }
+    : { sql: 'n.core_user_ref = ?', params: [user] };
+}
+
+/** One page as the list shows it: what it is, in one line, and where it opens. */
+function card(r: PageRow, names: Map<string, string>, wsTitles: Map<string, string>, user: string) {
+  const m = parse(r.meta_json);
+  const body = r.body_md ?? '';
+  const lede = body.split('\n').map((l) => l.trim())
+    .find((l) => l && !/^(#|>|```|::|\||-|\*|\d+\.)/.test(l))?.replace(/\*\*|__|\*|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').slice(0, 220) ?? null;
+  return {
+    id: r.id, key: str(m.key), title: r.title, subtitle: str(m.subtitle), lede, icon: str(m.icon) ?? 'doc.text',
+    kind: str(m.kind) ?? 'Episode page', seq: typeof m.seq === 'number' ? m.seq : 99, episode: str(m.episode),
+    authorId: r.core_user_ref ?? '', authorName: r.core_user_ref === user ? 'Me' : names.get(r.core_user_ref ?? '') ?? 'Someone',
+    mine: r.core_user_ref === user, sharedWith: r.core_ws_ref ? wsTitles.get(r.core_ws_ref) ?? null : null,
+    updatedAt: r.updated_at ?? '', minutes: minutesOf(body), link: pageLink(r.id),
+  };
+}
+
+export function episodeResearchRoutes(router: Router<WorldviewEnv>) {
+  // an episode's pages, in their order, and what stands behind them (its sources, clips, verses)
+  dual(router, 'get', '/research/episode/:ref', async (req, env, { ref }) => {
+    const user = req.headers.get('X-KM-User-Id');
+    if (!user) return unauthorized('Sign in required');
+    const ws = await workspacesOf(req, env);
+    const vis = visible(user, ws.map((w) => w.id));
+    const rows = await query<PageRow>(env.DB_WV,
+      `SELECT n.id, n.title, substr(n.body_md, 1, 1500) AS body_md, n.core_user_ref, n.core_ws_ref, n.meta_json, n.updated_at
+         FROM wv_notes n JOIN wv_note_relations r ON r.note_id = n.id AND r.target_type = 'episode' AND r.target_id = ?
+        WHERE n.note_type = ? AND ${vis.sql}`, [ref, PAGE_TYPE, ...vis.params]);
+    const names = new Map(ws.flatMap((w) => w.members.map((p): [string, string] => [p.id, p.name])));
+    const pages = rows.map((r) => card(r, names, new Map(ws.map((w) => [w.id, w.title])), user))
+      .sort((a, b) => a.seq - b.seq || a.title.localeCompare(b.title));
+    const behind = await queryOne<{ sources: number; clips: number; verses: number }>(env.DB_WV,
+      `SELECT (SELECT count(DISTINCT u.source_id) FROM wv_source_units u WHERE u.unit_type = 'clip' AND json_extract(u.meta_json, '$.episode') = ?1) AS sources,
+              (SELECT count(*) FROM wv_source_units u WHERE u.unit_type = 'clip' AND json_extract(u.meta_json, '$.episode') = ?1) AS clips,
+              (SELECT count(*) FROM wv_note_relations r JOIN wv_notes n ON n.id = r.note_id
+                WHERE r.target_type IN ('quran', 'bible') AND n.note_type = '${PAGE_TYPE}' AND json_extract(n.meta_json, '$.episode') = ?1) AS verses`, [ref]);
+    return ok({ episode: ref, pages, sources: behind?.sources ?? 0, clips: behind?.clips ?? 0, verses: behind?.verses ?? 0 });
+  });
+
+  // one page in the one reader
+  dual(router, 'get', '/research/page/:id', async (req, env, { id }) => {
+    const user = req.headers.get('X-KM-User-Id');
+    if (!user) return unauthorized('Sign in required');
+    const ws = await workspacesOf(req, env);
+    const vis = visible(user, ws.map((w) => w.id));
+    const r = await queryOne<PageRow>(env.DB_WV,
+      `SELECT n.id, n.title, n.body_md, n.core_user_ref, n.core_ws_ref, n.meta_json, n.updated_at FROM wv_notes n
+        WHERE n.id = ? AND n.note_type = ? AND ${vis.sql}`, [id, PAGE_TYPE, ...vis.params]);
+    if (!r) return notFound(`page ${id}`);
+    const m = parse(r.meta_json);
+    const body = (r.body_md ?? '').trim();
+    const shared = r.core_ws_ref ? ws.find((w) => w.id === r.core_ws_ref)?.title : null;
+    const doc: ReaderDocument = {
+      docId: r.id, slug: null, title: r.title, titleAr: null, kicker: str(m.kicker), badge: str(m.kind),
+      facts: [shared ? `Shared · ${shared}` : 'Private', (r.updated_at ?? '').slice(0, 10)].filter(Boolean),
+      tags: [], minutes: minutesOf(body), body,
+    };
+    return ok(doc);
+  });
+}

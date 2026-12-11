@@ -59,7 +59,26 @@ function env(shelves = false, pins = false): ContentEnv {
       return new Response(JSON.stringify({ ok: true, data: circles }), { headers: { 'Content-Type': 'application/json' } });
     },
   };
-  return { DB_CM, CORE } as unknown as ContentEnv;
+  // Worldview keeps an episode's pages (its own database); it answers with what the caller may see, as core says
+  const WORLDVIEW = {
+    fetch: async (req: Request) => {
+      const who = req.headers.get('Authorization')?.replace('Bearer ', '');
+      const path = decodeURIComponent(new URL(req.url).pathname);
+      const ours = who === HASIB || who === ALI;
+      const page = (id: string, title: string, seq: number) => ({ id, title, subtitle: null, lede: 'Read this first.', icon: 'doc.text', kind: 'Episode page',
+        authorId: HASIB, authorName: who === HASIB ? 'Me' : 'Hasib', mine: who === HASIB, sharedWith: 'Do Zāwiya', updatedAt: '2026-12-12', minutes: 9, seq });
+      const json = (data: unknown, status = 200) => new Response(JSON.stringify({ ok: status === 200, data }), { status, headers: { 'Content-Type': 'application/json' } });
+      if (path === '/wv/research/episode/EP:dz-wv:001') {
+        return json({ episode: 'EP:dz-wv:001', pages: ours ? [page('wv-page:dz-wv:001:prep-sheet', 'Final preparation sheet', 1), page('wv-page:dz-wv:001:hub', 'Reference hub', 2)] : [] });
+      }
+      if (path === '/wv/research/page/wv-page:dz-wv:001:hub') {
+        return ours ? json({ docId: 'wv-page:dz-wv:001:hub', title: 'Reference hub', body: '```track\n{}\n```', kicker: null, badge: 'Episode page', facts: [], tags: [], minutes: 9, slug: null, titleAr: null })
+          : json(null, 404);
+      }
+      return json({ episode: null, pages: [] });
+    },
+  };
+  return { DB_CM, CORE, WORLDVIEW } as unknown as ContentEnv;
 }
 
 function app(opts: { shelves?: boolean; pins?: boolean } = {}) {
@@ -307,7 +326,7 @@ test('a home cut down to the owner\'s picks: an episode, and the Question bank r
   // Worldview's home: only the picks, in their order; the full hub everywhere else
   const home = (await call('GET', '/cm/research?scope=worldview', HASIB)).data;
   assert.deepEqual((home.cards as any[]).map((c) => [c.title, c.subtitle, c.count]),
-    [['Ep1 – Human Reason', 'Episode 1 · Six days', 2], ['Question bank', null, 3]]);
+    [['Ep1 – Human Reason', 'Episode 1 · Six days', 4], ['Question bank', null, 3]]);
   assert.deepEqual(home.cards[0].target, { by: 'series', domain: 'worldview', series: 'CM:COL:series:zawiya-bible', episode: 'EP:dz-wv:001' });
   assert.ok((await call('GET', '/cm/research', HASIB)).data.cards.length > 2);
 
@@ -330,9 +349,14 @@ test('a home cut down to the owner\'s picks: an episode, and the Question bank r
   await call('POST', '/cm/research', HASIB, { kind: 'note', title: 'The docs', domain: 'worldview', episode: 'EP:dz-wv:001', series: 'CM:COL:series:zawiya-bible', workspace: 'WS:DOZAWIYA' });
   const ep = (await call('GET', `/cm/research?${new URLSearchParams(home.cards[0].target as Record<string, string>)}&scope=worldview`, HASIB)).data;
   assert.equal(ep.minimal, true); assert.deepEqual(ep.cards, []); assert.equal(ep.layout, 'table');
-  assert.equal(ep.level.title, 'Episode 1 · Six days'); assert.equal(ep.level.subtitle, '2 questions · 1 note');
+  assert.equal(ep.level.title, 'Episode 1 · Six days'); assert.equal(ep.level.subtitle, '2 questions · 2 pages · 1 note');
   assert.deepEqual((ep.items as any[]).map((i) => [i.title, i.drill]), [['What does "refreshed" mean?', false], ['Is a day a day?', false]]);
-  assert.deepEqual((ep.notes as any[]).map((i) => i.title), ['The docs']);
+  // its pages kept in Worldview come first, then its own notes; a page opens in the reader through the same door
+  assert.deepEqual((ep.notes as any[]).map((i) => [i.title, i.kind, i.drill]),
+    [['Final preparation sheet', 'page', false], ['Reference hub', 'page', false], ['The docs', 'note', false]]);
+  assert.deepEqual((ep.notes as any[])[1].facts.map((f: any) => f.value), ['Me', 'Do Zāwiya', 'Worldview']);
+  assert.equal((await call('GET', '/cm/research/note/wv-page:dz-wv:001:hub', ALI)).data.title, 'Reference hub');
+  assert.equal((await call('GET', '/cm/research/note/wv-page:dz-wv:001:hub', SADAF)).status, 404);
   // a link to the episode's Question bank opens the table too
   const link = (await call('GET', '/cm/research?scope=worldview&episode=EP:dz-wv:001&kind=question', HASIB)).data;
   assert.equal(link.layout, 'table'); assert.equal(link.level.title, 'Question bank · Episode 1 · Six days'); assert.deepEqual(link.notes, []);

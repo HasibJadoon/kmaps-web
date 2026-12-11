@@ -49,10 +49,11 @@ export const MODULE_MAP: Record<ModuleKey, ModuleConfig> = {
     learnerWritePaths: [/^qr\/practice(\/|\?|$)/],
   },
   // the intake's worldview pipeline is a work queue, not reading: signed in only
-  wv:   { binding: 'WORLDVIEW',      publicGet: true, privateGetPaths: [/^wv\/intake-pipeline(\/|\?|$)/],
+  // an episode's research pages are their author's and their workspace's: signed in only
+  wv:   { binding: 'WORLDVIEW',      publicGet: true, privateGetPaths: [/^wv\/intake-pipeline(\/|\?|$)/, /^wv\/research(\/|\?|$)/],
           adminWrites: true },
   // a reading session is the reader's own record of what they read
-  worldview: { binding: 'WORLDVIEW', publicGet: true, privateGetPaths: [/^worldview\/intake-pipeline(\/|\?|$)/],
+  worldview: { binding: 'WORLDVIEW', publicGet: true, privateGetPaths: [/^worldview\/intake-pipeline(\/|\?|$)/, /^worldview\/research(\/|\?|$)/],
                adminWrites: true, learnerWritePaths: [/^worldview\/reading-session(\/|\?|$)/] },
   ar:   {
     binding: 'ARABIC',
