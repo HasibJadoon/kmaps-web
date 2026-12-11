@@ -80,10 +80,10 @@ test('stream 2, episode 01: āyah page in the muṣḥaf face, English contrast 
   assert.equal(p.scenes.at(-1)!['next_title'], 'That is the last episode so far');
 });
 
-test('a two-person episode opens a live room; a one-person episode does not', () => {
+test('every episode has a live room: one iPad or many join it', () => {
   const solo = shape(tahrir) as any, two = shape(quran) as any;
   assert.equal(solo.episode.people, 1);
-  assert.equal(solo.episode.room, null);
+  assert.equal(solo.episode.room, 'readalong/CM:COL:series:tahrir/room/1');
   assert.equal(two.episode.people, 2);
   assert.equal(two.episode.room, 'readalong/CM:COL:series:quran-understanding/room/1');
   assert.equal(two.labels.mark, 'Start take');

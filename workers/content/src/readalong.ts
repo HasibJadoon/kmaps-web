@@ -146,8 +146,8 @@ export function shapeEpisode(series: SeriesRow, cfg: ReadAlongConfig, episodes: 
   return {
     series: { id: series.collection_id, title: series.title, stream: cfg.stream ?? null, name_en: series.title, name_ar: series.title_ar },
     episode: { id: ep.doc_id, no, title: cover.title ?? ep.title, people: peopleOf(ep),
-               // the room's path under /api/cm, only when two read it together
-               room: peopleOf(ep) >= 2 ? `readalong/${series.collection_id}/room/${no}` : null },
+               // the room's path under /api/cm: every episode has one, and one iPad or many join it
+               room: `readalong/${series.collection_id}/room/${no}` },
     episodes: episodes.map((e) => ({ id: e.doc_id, no: e.episode_no, title: parse<{ cover?: { title?: string } }>(e.meta_json, {}).cover?.title ?? e.title })),
     chrome: { chip: fill(L.chip, v), label: fill(L.label, v), book: fill(L.book, v) },
     picker: { title: fill(L.picker_title, v), hint: fill(L.picker_hint, v), start: fill(L.picker_start, v), range: fill(L.range, v) },

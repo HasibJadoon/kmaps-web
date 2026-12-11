@@ -493,7 +493,10 @@ export function episodePage(reg: Registry, b: EpisodeBundle, platform: string, a
         ? { ref: b.ep.scenes_ref, run: `studio/episodes/${b.ep.id}/react`, prompter: null, kind: 'react' }
         : { ref: b.ep.scenes_ref, run: `studio/episodes/${b.ep.id}/run`, prompter: `studio/episodes/${b.ep.id}/prompter`, kind: 'run' })
       : null,
-    slides: b.ep.slides_ref ? { ref: b.ep.slides_ref, url: `com.kmaps.app://doc/${b.ep.slides_ref}` } : null,
+    // the episode's slide deck: a written slides doc when it has one, else its scene doc played as slides on the iPad
+    // (any domain; one live room per episode that one iPad or many join — content /cm/readalong/<doc>)
+    slides: b.ep.slides_ref ? { ref: b.ep.slides_ref, url: `com.kmaps.app://doc/${b.ep.slides_ref}` }
+      : b.ep.scenes_ref?.startsWith('CM:DOC:') ? { ref: b.ep.scenes_ref, url: `com.kmaps.app://readalong/${b.ep.scenes_ref}` } : null,
     checks,
     // the episode's tabs ride with its folder: each tab reads its folders when opened
     folder: (() => { const f = folderOf(reg, b); return f ? { ...f, tabs: tabsOf(reg, b), code: b.ep.folder_path?.split(' ')[0] ?? null } : null; })(),
