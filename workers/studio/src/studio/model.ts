@@ -78,9 +78,12 @@ export function card(reg: Registry, b: EpisodeBundle) {
   };
 }
 
-/// A YouTube link's poster picture (so a published film shows as its thumbnail in both apps), else null.
+/// A YouTube link's poster picture (so a published film shows as its thumbnail in both apps), else null. A reference
+/// clip cut from a YouTube video into R2 (…/refs/<video id>-<from>-<to>.mp4, scripts/studio/ref_clips.py) shows its
+/// source video's picture.
 export function youtubeThumb(url: string | null | undefined): string | null {
-  const m = (url ?? '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{6,})/);
+  const m = (url ?? '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{6,})/)
+    ?? (url ?? '').match(/\/refs\/([\w-]{11})-\d{4}-\d{4}\.mp4$/);
   return m ? `https://i.ytimg.com/vi/${m[1]}/mqdefault.jpg` : null;
 }
 
@@ -464,10 +467,12 @@ export function episodePage(reg: Registry, b: EpisodeBundle, platform: string, a
   const facts = factsOf(reg, b);
   const c = card(reg, b);
   const wf = reg.series.find((s) => s.id === b.ep.series_ref)?.workflow_ref;
-  const groups: Array<{ key: string; label: string | null; icon: string; items: Array<{ title: string; url: string | null; local_path: string | null; thumb?: string | null }> }> = [];
+  const groups: Array<{ key: string; label: string | null; icon: string; layout: string | null; items: Array<{ title: string; url: string | null; local_path: string | null; thumb?: string | null }> }> = [];
   for (const r of b.resources.slice().sort((x, y) => x.seq - y.seq)) {
     let g = groups.find((x) => x.key === r.group_key);
-    if (!g) { g = { key: r.group_key, label: label(reg, `group.${r.group_key}`), icon: `icon.group.${r.group_key}`, items: [] }; groups.push(g); }
+    // how a group is drawn is data (token layout.group.<key>: "cards" = picture cards); rows when none
+    if (!g) { g = { key: r.group_key, label: label(reg, `group.${r.group_key}`), icon: `icon.group.${r.group_key}`,
+                    layout: reg.tokens.find((t) => t.key === `layout.group.${r.group_key}`)?.value ?? null, items: [] }; groups.push(g); }
     g.items.push({ title: ltrLines(r.label_override ?? r.ref ?? r.url ?? ''), url: r.url, local_path: fullPath(reg, b, r.local_path), thumb: youtubeThumb(r.url) });
   }
   // group order is data (token order.resource_groups); groups it does not name come after, as written

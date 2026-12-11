@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { card, fullPath, domainDoors, domainPage, episodePage, ltrLines, prompterOf, manifest, nowPage, pipelinePage, seriesPage, stageNow } from '../src/studio/model';
+import { card, fullPath, youtubeThumb, domainDoors, domainPage, episodePage, ltrLines, prompterOf, manifest, nowPage, pipelinePage, seriesPage, stageNow } from '../src/studio/model';
 import type { EpisodeBundle, Registry } from '../src/studio/types';
 
 // the registry and the first six episodes exactly as studio.py wrote them to the local D1
@@ -208,4 +208,15 @@ test('channels: an episode may take another channel on the same series; null fal
   assert.equal(card(reg, moved).channel?.id, other.id);
   const page = seriesPage(reg, b.ep.series_ref, [...eps.filter((x) => x.ep.id !== b.ep.id), moved], 'ios', series.show_ref);
   assert.ok(!JSON.stringify(page).includes(`"id":"${b.ep.id}"`));
+});
+
+test('a group is drawn as its layout token says, and a reference clip in R2 shows its source video', () => {
+  const r2 = { ...reg, tokens: [...reg.tokens, { key: 'layout.group.study', value: 'cards' }] } as Registry;
+  const p = episodePage(r2, ep('EP:dz-qr:002'), 'ipad', eps);
+  const study = p.sections.find((s) => s.key === 'study')!.data as Array<{ key: string; layout: string | null }>;
+  assert.equal(study.find((g) => g.key === 'study')?.layout, 'cards');
+  assert.equal(study.find((g) => g.key === 'tafsir')?.layout, null);           // no token: rows
+  assert.equal(youtubeThumb('https://backend.k-maps.com/api/wv/audio/studio/dz-wv/001/refs/_A7pFcnHVoo-0758-1002.mp4'),
+    'https://i.ytimg.com/vi/_A7pFcnHVoo/mqdefault.jpg');
+  assert.equal(youtubeThumb('https://backend.k-maps.com/api/wv/audio/studio/dz-wv/001/raw-2026-12-12-8983b8f2425cc266.m4a'), null);
 });
