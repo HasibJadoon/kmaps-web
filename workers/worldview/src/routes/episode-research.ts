@@ -17,7 +17,7 @@ import { query, queryOne } from '../../../shared/src/db';
 import type { WorldviewEnv } from '../env';
 import { dual } from './prefix';
 
-interface PageRow { id: string; title: string; body_md: string | null; core_user_ref: string | null; core_ws_ref: string | null;
+interface PageRow { id: string; title: string; body_md: string | null; chars?: number; core_user_ref: string | null; core_ws_ref: string | null;
   meta_json: string | null; updated_at: string | null }
 
 interface ReaderDocument {
@@ -62,7 +62,8 @@ function card(r: PageRow, names: Map<string, string>, wsTitles: Map<string, stri
     kind: str(m.kind) ?? 'Episode page', seq: typeof m.seq === 'number' ? m.seq : 99, episode: str(m.episode),
     authorId: r.core_user_ref ?? '', authorName: r.core_user_ref === user ? 'Me' : names.get(r.core_user_ref ?? '') ?? 'Someone',
     mine: r.core_user_ref === user, sharedWith: r.core_ws_ref ? wsTitles.get(r.core_ws_ref) ?? null : null,
-    updatedAt: r.updated_at ?? '', minutes: minutesOf(body), link: pageLink(r.id),
+    // the list reads only the page's start: its length says how long it takes (about 1,200 characters a minute)
+    updatedAt: r.updated_at ?? '', minutes: r.chars ? Math.max(1, Math.round(r.chars / 1200)) : minutesOf(body), link: pageLink(r.id),
   };
 }
 
@@ -74,7 +75,7 @@ export function episodeResearchRoutes(router: Router<WorldviewEnv>) {
     const ws = await workspacesOf(req, env);
     const vis = visible(user, ws.map((w) => w.id));
     const rows = await query<PageRow>(env.DB_WV,
-      `SELECT n.id, n.title, substr(n.body_md, 1, 1500) AS body_md, n.core_user_ref, n.core_ws_ref, n.meta_json, n.updated_at
+      `SELECT n.id, n.title, substr(n.body_md, 1, 1500) AS body_md, length(n.body_md) AS chars, n.core_user_ref, n.core_ws_ref, n.meta_json, n.updated_at
          FROM wv_notes n JOIN wv_note_relations r ON r.note_id = n.id AND r.target_type = 'episode' AND r.target_id = ?
         WHERE n.note_type = ? AND ${vis.sql}`, [ref, PAGE_TYPE, ...vis.params]);
     const names = new Map(ws.flatMap((w) => w.members.map((p): [string, string] => [p.id, p.name])));
