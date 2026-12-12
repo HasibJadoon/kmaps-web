@@ -207,8 +207,9 @@ function itemOf(n: NoteRow, targets: TargetRow[], sources: Map<string, SourceRow
     refs, parts: hanging.join(' · ') || null, drill: below > 0 || kindKey === 'question', parent: n.parent_ref,
     card: typeof meta.card === 'number' ? meta.card : null,
     tags: tags.slice(0, 6), children: below, accent: grp?.accent ?? kind?.accent ?? dom?.accent ?? null, updatedAt: n.updated_at,
-    line: [episode ? v.eps.find((e) => e.ref === episode)?.title : series ? v.series.find((x) => x.id === series)?.title : null,
-      src ? [src.title, src.subtitle].filter(Boolean).join(' · ') : null].filter(Boolean).join('  ·  ') || null,
+    // the line under its title: its own when it says one (meta.line, e.g. how our raw talk did on a question), else where it is from
+    line: strOf(meta.line) ?? ([episode ? v.eps.find((e) => e.ref === episode)?.title : series ? v.series.find((x) => x.id === series)?.title : null,
+      src ? [src.title, src.subtitle].filter(Boolean).join(' · ') : null].filter(Boolean).join('  ·  ') || null),
   };
 }
 
@@ -530,14 +531,22 @@ export function researchRoutes(router: Router<ContentEnv>) {
         up = a.parent;
       }
     }
-    const list = nodeId ? under : table ? table.rows.filter((r) => !bank || r.bank === bank).map((r) => r.item) : items;
+    // the whole Question bank holding several banks lists the banks themselves (owner 2026-12-12: "Episode 1 Questions
+    // parent, child questions"): each opens its own page, its questions numbered under it; an episode or a bank picked
+    // narrows it to one bank, read as its questions
+    const asBanks = !!table && !bank && table.banks.size > 1;
+    const bankItems = asBanks ? [...table!.banks.keys()].map((id) => all.find((i) => i.id === id)).filter((i): i is ResearchItem => !!i) : [];
+    const list = nodeId ? under : asBanks ? bankItems : table ? table.rows.filter((r) => !bank || r.bank === bank).map((r) => r.item) : items;
+    // a question bank's own page: its questions as the numbered table, each with its own line
+    const bankPage = !!node && node.kind === 'question' && under.length > 0 && under.every((i) => i.kind === 'question');
     const shown = step ? [] : list.slice(offset, offset + limit).map((i) => i.id);
     const read = new Map((await itemsFor(env, user, circles, v, { ids: shown })).map((i) => [i.id, i]));
     // in the list's own order; a table row says which bank it is from
     const page = shown.map((id) => read.get(id)).filter((i): i is ResearchItem => !!i)
-      .map((i) => (table ? { ...i, line: table.banks.get(table.rows.find((r) => r.item.id === i.id)!.bank)?.title ?? i.line } : i))
+      .map((i) => (asBanks ? { ...i, drill: true, line: `${count(table!.rows, (r) => r.bank === i.id)} questions` }
+        : table ? { ...i, line: (bank || table.banks.size === 1) && i.line ? i.line : table.banks.get(table.rows.find((r) => r.item.id === i.id)!.bank)?.title ?? i.line } : i))
       // minimal: an entry with nothing under it opens straight in the reader, not on a screen of its own first
-      .map((i) => (minimal ? { ...i, drill: i.children > 0 } : i));
+      .map((i) => (minimal && !asBanks ? { ...i, drill: i.children > 0 } : i));
     const own = others.length ? (await itemsFor(env, user, circles, v, { ids: others.map((i) => i.id) })).map((i) => ({ ...i, drill: i.children > 0 })) : [];
     // an episode's place: its pages kept in Worldview come first (the preparation sheet, the talking points, the hub, …)
     const wv = flat && !f.kind && f.episode ? (await wvPages(req, env, f.episode)).map((p) => pageItem(p, f.episode!, v, scope?.key ?? null)) : [];
@@ -599,7 +608,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
 
     // chips narrow a list by what is in it; none when there is only one of a thing, or when that is what was picked
     const chips: { param: string; value: string; title: string; icon: string | null; count: number }[] = [];
-    if (table) {
+    if (table && !asBanks) {
       if (table.banks.size > 1) {
         for (const [id, b] of table.banks) chips.push({ param: 'bank', value: id, title: b.title, icon: null, count: count(table.rows, (r) => r.bank === id) });
       }
@@ -638,7 +647,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
           : (minimal ? [f.kind ? shelf?.title : null, at.episode ? v.eps.find((e) => e.ref === at.episode)?.title : ser?.title].filter(Boolean).join(' · ') : '')
             || names.join(' · ') || 'Research',
         titleAr: home ? v.hub?.title_ar ?? null : (grp ? null : dom?.title_ar ?? null),
-        subtitle: home ? v.hub?.subtitle ?? null : table && !list.length && cardsHere.length ? cardsHere.map((n) => n.title.split(' · ')[0]).join(' · ') : table ? [`${list.length} ${list.length === 1 ? 'question' : 'questions'}`, wv.length ? `${wv.length} ${wv.length === 1 ? 'page' : 'pages'}` : null, own.length ? `${own.length} ${own.length === 1 ? 'note' : 'notes'}` : null].filter(Boolean).join(' · ') : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
+        subtitle: home ? v.hub?.subtitle ?? null : table && !list.length && cardsHere.length ? cardsHere.map((n) => n.title.split(' · ')[0]).join(' · ') : asBanks ? `${list.length} banks · ${table!.rows.length} questions` : table ? [`${list.length} ${list.length === 1 ? 'question' : 'questions'}`, wv.length ? `${wv.length} ${wv.length === 1 ? 'page' : 'pages'}` : null, own.length ? `${own.length} ${own.length === 1 ? 'note' : 'notes'}` : null].filter(Boolean).join(' · ') : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
         icon: shelf?.icon ?? grp?.icon ?? dom?.icon ?? kindRow?.icon ?? null,
         accent: shelf?.accent ?? grp?.accent ?? dom?.accent ?? kindRow?.accent ?? v.hub?.accent ?? null,
       },
@@ -669,7 +678,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
           ...[...people].filter(([id]) => id !== user).map(([id, name]) => ({ id, name, count: count(all, (i) => i.authorId === id) }))],
       },
       total: list.length,
-      layout: table ? 'table' : null,
+      layout: table || bankPage ? 'table' : null,
       minimal,
       // minimal: a place's other notes, under its questions
       notes,
