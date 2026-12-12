@@ -301,7 +301,10 @@ test('the Question bank is a tree: a bank holds sections, a section holds questi
   const one = (await call('GET', `/cm/research?parent=${q1.id}`, HASIB)).data;
   assert.deepEqual(one.trail, [{ id: 'N:h-shared', title: 'Why re-read scripture?' }]);
   assert.equal(one.node.refs.length, 3);
-  assert.deepEqual((one.items as any[]).map((i) => [i.id, i.kind, i.drill]), [[sub.id, 'question', true], [note.id, 'note', false]]);
+  // its questions are the table; its note is a row under it
+  assert.equal(one.layout, 'table');
+  assert.deepEqual((one.items as any[]).map((i) => [i.id, i.kind, i.drill]), [[sub.id, 'question', true]]);
+  assert.deepEqual((one.notes as any[]).map((i) => [i.id, i.kind, i.drill]), [[note.id, 'note', false]]);
   const leaf = (await call('GET', `/cm/research?parent=${q2.id}`, HASIB)).data;
   assert.deepEqual(leaf.items, []); assert.equal(leaf.defaults.kind, 'note'); assert.equal(leaf.level.subtitle, 'Question');
   // nobody outside the workspace opens it
@@ -314,7 +317,7 @@ test('the Question bank is a tree: a bank holds sections, a section holds questi
   assert.match(page.body, /## The Hebrew verb\n\n_Note · Me · /);
 });
 
-test('a home cut down to the owner\'s picks: an episode, and the Question bank read as a table with a bank filter on top', async () => {
+test('a home cut down to the owner\'s picks: an episode, and the Question bank holding episodes\' banks, each opening its questions', async () => {
   const call = app({ shelves: true, pins: true });
   // two banks: the episode's (N:h-shared: a question that holds a sub-question, and another), and the channel's
   const q1 = (await call('POST', '/cm/research', HASIB, { kind: 'question', title: 'Did God rest?', parent: 'N:h-shared' })).data;
@@ -326,21 +329,20 @@ test('a home cut down to the owner\'s picks: an episode, and the Question bank r
   // Worldview's home: only the picks, in their order; the full hub everywhere else
   const home = (await call('GET', '/cm/research?scope=worldview', HASIB)).data;
   assert.deepEqual((home.cards as any[]).map((c) => [c.title, c.subtitle, c.count]),
-    [['Ep1 – Human Reason', 'Episode 1 · Six days', 4], ['Question bank', null, 3]]);
+    [['Ep1 – Human Reason', 'Episode 1 · Six days', 4], ['Question bank', null, 2]]);   // the channel's bank is no episode's
   assert.deepEqual(home.cards[0].target, { by: 'series', domain: 'worldview', series: 'CM:COL:series:zawiya-bible', episode: 'EP:dz-wv:001' });
   assert.ok((await call('GET', '/cm/research', HASIB)).data.cards.length > 2);
 
-  // the table: every question that holds no other, in the order written, each saying its bank; a chip per bank
+  // the Question bank: an episode's banks only, one row each (owner 2026-12-12: "No outside but per episode"), no chips
   const t = (await call('GET', '/cm/research?scope=worldview&domain=worldview&kind=question&view=table', HASIB)).data;
-  assert.equal(t.layout, 'table'); assert.deepEqual(t.cards, []); assert.equal(t.level.subtitle, '3 questions');
-  assert.deepEqual((t.items as any[]).map((i) => [i.title, i.line]), [
-    ['What does "refreshed" mean?', 'Why re-read scripture?'], ['Is a day a day?', 'Why re-read scripture?'],
-    ['How does a paradigm become a lens?', 'The channel\'s questions']]);
-  assert.deepEqual((t.chips as any[]).map((c) => [c.param, c.value, c.title, c.count]),
-    [['bank', 'N:h-shared', 'Why re-read scripture?', 2], ['bank', ch.id, 'The channel\'s questions', 1]]);
-  const one = (await call('GET', `/cm/research?scope=worldview&domain=worldview&kind=question&view=table&bank=${encodeURIComponent(ch.id)}`, HASIB)).data;
-  assert.deepEqual((one.items as any[]).map((i) => i.title), ['How does a paradigm become a lens?']);
-  assert.equal(one.chips.length, 2);
+  assert.equal(t.layout, 'table'); assert.deepEqual(t.cards, []); assert.equal(t.level.subtitle, '1 episode · 2 questions');
+  assert.deepEqual((t.items as any[]).map((i) => [i.id, i.line, i.drill]), [['N:h-shared', '2 questions', true]]);
+  assert.deepEqual(t.chips, []);
+  // a bank picked: its questions, every one that holds no other, in the order written
+  const one = (await call('GET', `/cm/research?scope=worldview&domain=worldview&kind=question&view=table&bank=N:h-shared`, HASIB)).data;
+  assert.deepEqual((one.items as any[]).map((i) => i.title), ['What does "refreshed" mean?', 'Is a day a day?']);
+  // the channel's bank, filed on no episode, is not in it
+  assert.deepEqual((await call('GET', `/cm/research?scope=worldview&domain=worldview&kind=question&view=table&bank=${encodeURIComponent(ch.id)}`, HASIB)).data.items, []);
   // nobody outside the workspace sees a row of it
   assert.deepEqual((await call('GET', '/cm/research?scope=worldview&domain=worldview&kind=question&view=table', SADAF)).data.items, []);
 
