@@ -325,7 +325,8 @@ function pinCards(pins: KindRow[], all: ResearchItem[], shelves: KindRow[], leav
     if (pin.key.startsWith('shelf:')) {
       const kind = pin.key.slice('shelf:'.length);
       const shelf = shelves.find((x) => x.key === kind);
-      const held = all.filter((i) => i.kind === kind);
+      // the Question bank counts episodes' banks only, as it shows them (owner 2026-12-12: "No outside but per episode")
+      const held = all.filter((i) => i.kind === kind && (kind !== 'question' || !!i.episode));
       return [{ key: pin.key, title: pin.title || shelf?.title || kind, titleAr: pin.title_ar ?? shelf?.title_ar ?? null,
         icon: pin.icon ?? shelf?.icon ?? null, accent: pin.accent ?? shelf?.accent ?? null, subtitle: pin.hint ?? null,
         count: held.reduce((a, i) => a + leaves(i.id), 0), target: { by: 'domain', domain: scope, kind, view: 'table' }, rows: [] }];
@@ -491,8 +492,13 @@ export function researchRoutes(router: Router<ContentEnv>) {
       : [];
     const minimal = picked.length > 0;
     const flat = minimal && !nodeId && !f.q && !home && !f.group && !f.person && (!f.kind || f.kind === 'question');
-    const table = (p('view') === 'table' && f.kind && !nodeId) || flat
+    const rowsRead = (p('view') === 'table' && f.kind && !nodeId) || flat
       ? await leafRows(env, user, circles, v, f.kind ? items : all.filter((i) => inPlace(i) && i.kind === 'question' && i.card == null)) : null;
+    // the Question bank holds episodes' banks only (owner 2026-12-12: "No outside but per episode"): a bank that is
+    // no episode's stays where it is, out of the bank
+    const ofEpisode = (id: string) => !!all.find((i) => i.id === id)?.episode;
+    const table = rowsRead && f.kind === 'question'
+      ? { rows: rowsRead.rows.filter((r) => ofEpisode(r.bank)), banks: new Map([...rowsRead.banks].filter(([id]) => ofEpisode(id))) } : rowsRead;
     // a place's other notes, and its cards (a question bank that is a card is one of them, not rows of the table)
     const others = flat && !f.kind ? all.filter((i) => inPlace(i) && (i.kind !== 'question' || i.card != null)) : [];
     const bank = p('bank');
@@ -534,11 +540,13 @@ export function researchRoutes(router: Router<ContentEnv>) {
     // the whole Question bank holding several banks lists the banks themselves (owner 2026-12-12: "Episode 1 Questions
     // parent, child questions"): each opens its own page, its questions numbered under it; an episode or a bank picked
     // narrows it to one bank, read as its questions
-    const asBanks = !!table && !bank && table.banks.size > 1;
+    const asBanks = !!table && !bank && !f.episode && f.kind === 'question' && table.banks.size > 0;
     const bankItems = asBanks ? [...table!.banks.keys()].map((id) => all.find((i) => i.id === id)).filter((i): i is ResearchItem => !!i) : [];
-    const list = nodeId ? under : asBanks ? bankItems : table ? table.rows.filter((r) => !bank || r.bank === bank).map((r) => r.item) : items;
     // a question bank's own page: its questions as the numbered table, each with its own line
-    const bankPage = !!node && node.kind === 'question' && under.length > 0 && under.every((i) => i.kind === 'question');
+    const bankPage = !!node && node.kind === 'question' && under.some((i) => i.kind === 'question');
+    // on a bank's page its questions are the table; anything else under it (what to be careful of) is a row under the table
+    const aside = bankPage ? under.filter((i) => i.kind !== 'question') : [];
+    const list = nodeId ? (bankPage ? under.filter((i) => i.kind === 'question') : under) : asBanks ? bankItems : table ? table.rows.filter((r) => !bank || r.bank === bank).map((r) => r.item) : items;
     const shown = step ? [] : list.slice(offset, offset + limit).map((i) => i.id);
     const read = new Map((await itemsFor(env, user, circles, v, { ids: shown })).map((i) => [i.id, i]));
     // in the list's own order; a table row says which bank it is from
@@ -552,7 +560,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const wv = flat && !f.kind && f.episode ? (await wvPages(req, env, f.episode)).map((p) => pageItem(p, f.episode!, v, scope?.key ?? null)) : [];
     // an episode's cards in their places (Master · Resources · Questions), then its other notes as they were
     // on its episode's screen a card is named by what it is ("Questions", not "Questions · Framework and Lenses")
-    const notes = [...wv, ...own].sort((a, b) => (a.card ?? 1e6) - (b.card ?? 1e6))
+    const notes = [...wv, ...own, ...aside.map((i) => ({ ...i, drill: i.children > 0 }))].sort((a, b) => (a.card ?? 1e6) - (b.card ?? 1e6))
       .map((n) => (n.card != null ? { ...n, title: n.title.split(' · ')[0] } : n));
     const cardsHere = notes.filter((n) => n.card != null);
 
@@ -647,7 +655,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
           : (minimal ? [f.kind ? shelf?.title : null, at.episode ? v.eps.find((e) => e.ref === at.episode)?.title : ser?.title].filter(Boolean).join(' · ') : '')
             || names.join(' · ') || 'Research',
         titleAr: home ? v.hub?.title_ar ?? null : (grp ? null : dom?.title_ar ?? null),
-        subtitle: home ? v.hub?.subtitle ?? null : table && !list.length && cardsHere.length ? cardsHere.map((n) => n.title.split(' · ')[0]).join(' · ') : asBanks ? `${list.length} banks · ${table!.rows.length} questions` : table ? [`${list.length} ${list.length === 1 ? 'question' : 'questions'}`, wv.length ? `${wv.length} ${wv.length === 1 ? 'page' : 'pages'}` : null, own.length ? `${own.length} ${own.length === 1 ? 'note' : 'notes'}` : null].filter(Boolean).join(' · ') : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
+        subtitle: home ? v.hub?.subtitle ?? null : table && !list.length && cardsHere.length ? cardsHere.map((n) => n.title.split(' · ')[0]).join(' · ') : asBanks ? `${list.length} ${list.length === 1 ? 'episode' : 'episodes'} · ${table!.rows.length} questions` : table ? [`${list.length} ${list.length === 1 ? 'question' : 'questions'}`, wv.length ? `${wv.length} ${wv.length === 1 ? 'page' : 'pages'}` : null, own.length ? `${own.length} ${own.length === 1 ? 'note' : 'notes'}` : null].filter(Boolean).join(' · ') : `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
         icon: shelf?.icon ?? grp?.icon ?? dom?.icon ?? kindRow?.icon ?? null,
         accent: shelf?.accent ?? grp?.accent ?? dom?.accent ?? kindRow?.accent ?? v.hub?.accent ?? null,
       },
