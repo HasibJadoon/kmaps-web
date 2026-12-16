@@ -29,3 +29,15 @@ test('the same place twice is not sent again', async () => {
   await r.webSocketMessage(host, JSON.stringify({ t: 'go', scene: 1, beat: 0 }));
   assert.equal(sent.host.length + sent.ali.length, 1);
 });
+
+import { filmsOnPhones } from '../src/studio/model';
+
+test('a channel listed in flow.slides_room films on the phones, Qurʾān and Worldview alike; others keep the recorder', () => {
+  const reg = { tokens: [{ key: 'flow.slides_room', kind: 'flow', value: 'SHOW:dozawiya' }],
+    series: [{ id: 'SER:wv', show_ref: 'SHOW:dozawiya' }, { id: 'SER:qr', show_ref: 'SHOW:burhan' }],
+    shows: [{ id: 'SHOW:dozawiya', label_key: 'x' }, { id: 'SHOW:burhan', label_key: 'y' }], labels: {} } as never;
+  const ep = (series_ref: string, scenes_ref: string | null) => ({ ep: { id: 'EP:1', series_ref, scenes_ref, show_ref: null } }) as never;
+  assert.equal(filmsOnPhones(reg, ep('SER:wv', 'CM:DOC:1')), true);
+  assert.equal(filmsOnPhones(reg, ep('SER:qr', 'CM:DOC:1')), false);
+  assert.equal(filmsOnPhones(reg, ep('SER:wv', null)), true);
+});

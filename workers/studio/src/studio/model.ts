@@ -167,6 +167,14 @@ export function seriesStats(reg: Registry, all: EpisodeBundle[]) {
 
 /// The channel an episode is recorded for: its own (st_episode.show_ref), else its series' (owner 2026-12-01: "both
 /// channels can share the same series data — Ali and Hasib take it on the same data").
+/// Is this episode filmed on the pair's own phones (the Camera app), never in the app? Its channel is listed in token
+/// flow.slides_room — Do Zāwiya, for Qurʾān and Worldview alike; the slides in the code room steer the talk.
+export function filmsOnPhones(reg: Registry, b: EpisodeBundle): boolean {
+  const on = (reg.tokens.find((t) => t.key === 'flow.slides_room')?.value ?? '').split(';').map((x) => x.trim()).filter(Boolean);
+  const ch = channelOf(reg, b)?.id;
+  return !!ch && on.includes(ch);
+}
+
 export function channelOf(reg: Registry, b: EpisodeBundle) {
   const id = b.ep.show_ref ?? reg.series.find((x) => x.id === b.ep.series_ref)?.show_ref ?? null;
   const sh = id ? reg.shows.find((x) => x.id === id) : undefined;
@@ -493,7 +501,13 @@ export function episodePage(reg: Registry, b: EpisodeBundle, platform: string, a
     resources: groups,
     related: [rootsGroup(reg, roots, all), ...relatedOf(reg, b, all)].filter((g) => g !== null),
     // an Arabic video's scenes (scenes_ref AR:ARTX:…) open the reaction view; a scene doc opens the presenter
-    scenes: b.ep.scenes_ref
+    // a channel that films on its own phones (token flow.slides_room — Do Zāwiya, Qurʾān and Worldview alike) is never
+    // recorded in the app: its read-along deck opens as Slides in the code room, and with no deck there is no button
+    scenes: filmsOnPhones(reg, b)
+      ? (b.ep.scenes_ref?.startsWith('CM:DOC:')
+        ? { ref: b.ep.scenes_ref, run: `com.kmaps.app://readalong/${b.ep.scenes_ref}?episode=${encodeURIComponent(b.ep.id)}`, prompter: null, kind: 'slides' }
+        : null)
+      : b.ep.scenes_ref
       ? (b.ep.scenes_ref.startsWith('AR:')
         ? { ref: b.ep.scenes_ref, run: `studio/episodes/${b.ep.id}/react`, prompter: null, kind: 'react' }
         : { ref: b.ep.scenes_ref, run: `studio/episodes/${b.ep.id}/run`, prompter: `studio/episodes/${b.ep.id}/prompter`, kind: 'run' })
