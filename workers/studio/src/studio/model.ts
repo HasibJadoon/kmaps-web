@@ -476,7 +476,10 @@ export function episodePage(reg: Registry, b: EpisodeBundle, platform: string, a
   const c = card(reg, b);
   const wf = reg.series.find((s) => s.id === b.ep.series_ref)?.workflow_ref;
   const groups: Array<{ key: string; label: string | null; icon: string; layout: string | null; items: Array<{ title: string; url: string | null; local_path: string | null; thumb?: string | null }> }> = [];
+  const phones = filmsOnPhones(reg, b);
   for (const r of b.resources.slice().sort((x, y) => x.seq - y.seq)) {
+    // filmed on the phones, the slides carry the talk's flow (owner 2026-12-16: "this not needed, slides are enough")
+    if (phones && r.group_key === 'flow') continue;
     let g = groups.find((x) => x.key === r.group_key);
     // how a group is drawn is data (token layout.group.<key>: "cards" = picture cards); rows when none
     if (!g) { g = { key: r.group_key, label: label(reg, `group.${r.group_key}`), icon: `icon.group.${r.group_key}`,
