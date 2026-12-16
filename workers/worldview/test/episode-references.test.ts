@@ -24,6 +24,7 @@ test('sections by kind in order, videos with thumbnails, our docs last, chips co
   assert.equal(v.items[0].url, 'https://www.youtube.com/watch?v=KpVv09iy66g');
   assert.equal(v.items[0].line, '2023 · 41 min · 3 clips');
   assert.equal(hub.sections[2].items[0].why, 'humans as gods');
+  assert.equal(v.items[0].web, 'https://www.youtube.com/watch?v=KpVv09iy66g');
   assert.deepEqual(hub.sections[4].items.map((i) => i.id), ['pg1', 'pg2']);
   assert.deepEqual(hub.chips.map((c) => [c.key, c.count]), [['all', 7], ['video', 2], ['podcast', 1], ['book', 1], ['link', 1], ['doc', 2]]);
   assert.equal(hub.lede, 'Only what this episode uses');
@@ -34,4 +35,12 @@ test('a YouTube id from meta or from the link', () => {
   assert.equal(youtubeId({}, 'https://www.youtube.com/watch?v=o3klxw1mNV8&t=3'), 'o3klxw1mNV8');
   assert.equal(youtubeId({ video_id: 'abc' }, null), 'abc');
   assert.equal(youtubeId({}, 'https://example.com'), null);
+});
+
+test('a video whose script is loaded opens in the talk reader, YouTube kept as the way out', () => {
+  const hub = referencesHub('EP:x', [{ ...src('v1', 'video', { video_id: 'o3klxw1mNV8' }, 3), talk: 'corp:t' }], [], null);
+  const c = hub.sections[0].items[0];
+  assert.equal(c.url, 'com.kmaps.app://wv/unit/corp%3At');
+  assert.equal(c.web, 'https://www.youtube.com/watch?v=o3klxw1mNV8');
+  assert.equal(c.badge, 'Player and script');
 });

@@ -112,7 +112,11 @@ export function episodeResearchRoutes(router: Router<WorldviewEnv>) {
          UNION SELECT DISTINCT u.source_id, 'plays' FROM wv_source_units u WHERE u.unit_type = 'clip' AND json_extract(u.meta_json, '$.episode') = ?
          UNION SELECT s.id, 'names' FROM wv_sources s WHERE EXISTS (SELECT 1 FROM json_each(s.meta_json, '$.episodes') e WHERE e.value = ?))
        SELECT s.id, s.title, s.source_type, s.url, s.published_year, s.meta_json, max(f.role) AS role,
-              (SELECT count(*) FROM wv_source_units u WHERE u.source_id = s.id AND u.unit_type = 'clip' AND json_extract(u.meta_json, '$.episode') = ?) AS clips
+              (SELECT count(*) FROM wv_source_units u WHERE u.source_id = s.id AND u.unit_type = 'clip' AND json_extract(u.meta_json, '$.episode') = ?) AS clips,
+              -- its talk, when its script is in the library with its video: the first unit of the corpus that names this source
+              (SELECT (SELECT cu.id FROM wv_corpus_units cu WHERE cu.corpus_id = c.id ORDER BY cu.unit_index LIMIT 1)
+                 FROM wv_scriptural_corpora c WHERE json_extract(c.meta_json, '$.wv_source_id') = s.id
+                  AND json_extract(c.meta_json, '$.video.id') IS NOT NULL LIMIT 1) AS talk
          FROM filed f JOIN wv_sources s ON s.id = f.id GROUP BY s.id`, [...ids, ref, ref, ref]);
     const cards = pageRows.map((r) => card(r, new Map(), new Map(), user));
     const pages: RefPageRow[] = cards.map((c) => ({ id: c.id, title: c.title, key: c.key, subtitle: c.subtitle, icon: c.icon, kind: c.kind, seq: c.seq, minutes: c.minutes, link: c.link }));

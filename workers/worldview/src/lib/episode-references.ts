@@ -10,12 +10,16 @@
 export interface RefSourceRow {
   id: string; title: string; source_type: string; url: string | null; published_year: number | null;
   meta_json: string | null; role: string | null; clips: number;
+  /** Its talk in the library, when its script is loaded (a wv_corpus_units id): it opens in the talk reader. */
+  talk?: string | null;
 }
 export interface RefPageRow { id: string; title: string; key: string | null; subtitle: string | null; icon: string | null; kind: string | null; seq: number; minutes: number; link: string }
 
 export interface RefCard {
   id: string; title: string; by: string | null; line: string | null; why: string | null;
   thumb: string | null; url: string | null; icon: string; badge: string | null;
+  /** Where it opens outside the app (YouTube), for a host that cannot open `url` itself. */
+  web?: string | null;
 }
 export interface RefSection { key: string; title: string; icon: string; layout: 'video' | 'row'; items: RefCard[] }
 export interface RefChip { key: string; title: string; count: number }
@@ -52,12 +56,15 @@ function sourceCard(r: RefSourceRow, episode: string): RefCard {
   const year = r.published_year ?? (str(m.date)?.slice(0, 4) ? Number(str(m.date)!.slice(0, 4)) : null);
   const line = [str(m.channel) && str(m.channel) !== by ? str(m.channel) : null, year ? String(year) : null,
     mins ? `${mins} min` : null, r.clips ? `${r.clips} ${r.clips === 1 ? 'clip' : 'clips'}` : null].filter(Boolean).join(' · ') || null;
+  const web = r.url ?? (yt ? `https://www.youtube.com/watch?v=${yt}` : null);
   return {
     id: r.id, title: r.title, by, line, why: uses,
     thumb: yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : null,
-    url: r.url ?? (yt ? `https://www.youtube.com/watch?v=${yt}` : null),
+    // with its script loaded it opens in the talk reader (the player over the script, which follows it); else outside
+    url: r.talk ? `com.kmaps.app://wv/unit/${encodeURIComponent(r.talk)}` : web,
+    web,
     icon: SECTIONS.find((s) => s.types.includes(r.source_type))?.icon ?? 'link',
-    badge: r.clips ? 'Played in the episode' : null,
+    badge: r.talk ? 'Player and script' : r.clips ? 'Played in the episode' : null,
   };
 }
 
