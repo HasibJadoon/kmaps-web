@@ -9,6 +9,7 @@ import { modeFromRow, profileMode } from './body-mode';
 import { childDashboard, childMealsPage } from './body-child';
 import { bodyRoutineRoutes, routineBlock } from './body-routine';
 import { bodyFocusRoutes, focusView } from './body-focus';
+import { bodyChallengeRoutes } from './body-challenge';
 
 // ── The personal dashboard (migration 071): weight toward a goal, one meal a day, exercise, the five prayers ─────
 //   GET  /core/body/dashboard        everything the screen draws, shaped here — the app only renders it
@@ -110,6 +111,7 @@ function makeMealOut(env: CoreEnv, labels: Label[]) {
 export function bodyRoutes(router: Router<CoreEnv>) {
   bodyPrayerRoutes(router);
   bodyRoutineRoutes(router);     // the routine's ticks and timed moves (routes/body-routine.ts, migration 081)
+  bodyChallengeRoutes(router);          // the 100-day challenge: Qurʾān ticks (routes/body-challenge.ts)
   bodyFocusRoutes(router, imageLink);   // the focus routine: Today · Week · Month, the walk (routes/body-focus.ts)
   router.get('/core/body/dashboard', async (req, env) => {
     const ctx = await requireAuth(req, env.JWT_SECRET);

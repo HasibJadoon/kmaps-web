@@ -31,6 +31,8 @@ export type Mode = {
   reckon_since?: string;
   /** the daily walk: its cue ("After ʿAṣr"), the prayer it follows, minutes after it, and its length */
   walk?: { cue: string; prayer: string; after_min: number; minutes: number };
+  /** the 100-day challenge (owner 2026-12-17): its first day, its length, its name (body-challenge.ts) */
+  challenge?: { start: string; days?: number; title?: string };
 };
 
 const json = <T>(s: string | null | undefined, fb: T): T => { try { return s ? JSON.parse(s) as T : fb; } catch { return fb; } };

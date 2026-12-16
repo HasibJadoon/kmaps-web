@@ -15,9 +15,16 @@ import { readJsonObject } from '../../../shared/src/validate';
 import type { CoreEnv } from '../env';
 import { addDays, dayOf, profileMode, type Mode } from './body-mode';
 import { focusPrayers, type FocusPrayer } from './body-prayer';
+import { challengeView } from './body-challenge';
 
 type Profile = { owner_ref: string; start_kg: number | null; start_date: string | null; goal_kg: number | null;
                  target_date: string | null; tz: string | null };
+
+/** With a challenge: how the prayer was prayed — with its sunnah, or the farḍ alone (owner 2026-12-17). */
+export const WAYS = [
+  { key: 'full', label: 'Full', detail: 'with sunnah' },
+  { key: 'fard', label: 'Farḍ only', detail: null },
+];
 
 export const RATINGS = [
   { key: 'bad', label: 'Bad', khushu: 2 },
@@ -147,9 +154,10 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
   }
   const histFrom = addDays(today, -400);
   const [pr, weights, walks] = await Promise.all([
-    focusPrayers(env, me, view === 'today' ? addDays(today, -60) : from, view === 'today' ? addDays(today, 1) : to),
+    focusPrayers(env, me, view === 'today' ? [addDays(today, -60), mode?.challenge?.start ?? today].sort()[0]! : from,
+      view === 'today' ? addDays(today, 1) : to),
     query<{ on_date: string; kg: number }>(env.DB_CORE, `SELECT on_date, kg FROM core_body_weight WHERE owner_ref = ? ORDER BY on_date`, [me]),
-    query<{ on_date: string }>(env.DB_CORE, `SELECT DISTINCT on_date FROM core_body_exercise WHERE owner_ref = ? AND kind = 'walk' AND on_date >= ?`,
+    query<{ on_date: string }>(env.DB_CORE, `SELECT DISTINCT on_date FROM core_body_exercise WHERE owner_ref = ? AND on_date >= ?`,
       [me, histFrom]),
   ]);
   const walked = new Set(walks.map((w) => w.on_date));
@@ -165,7 +173,7 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
       weight: weightGoal(profile, weights),
       prayers: { count: prayedToday, of: 5, full_days: pr.full_days, line: `${prayedToday} of 5 today` },
     },
-    ratings: RATINGS, reward: { line: reward },
+    ratings: RATINGS, ways: mode?.challenge ? WAYS : null, reward: { line: reward },
     walk: walk ? { cue: walk.cue, minutes: walk.minutes, prayer: walk.prayer, after_min: walk.after_min, done: walked.has(today) } : null,
     times_missing: pr.times_missing, reckoning: pr.reckoning,
   };
@@ -185,6 +193,7 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
       now, day: dayLine(todays, walk, walked.has(today)),
       meal: await todayMeal(env, me, today, link),
       meal_empty: 'Not logged yet · send Claude a photo',
+      challenge: mode?.challenge?.start ? await challengeView(env, me, mode.challenge, today, pday, pr.days) : null,
     };
   }
   const weightOn = new Map(weights.map((w) => [w.on_date, w.kg]));
