@@ -10,7 +10,9 @@ interface Cursor {
   point: number;
 }
 
-interface DeckAt { scene: number; beat: number; id: string | null }
+/// Where the slides are: a scene and a beat of ANY slide type (title, hook, line, steps, talk, point, page …) — the room
+/// knows nothing about what a slide says, so every type rides it the same way.
+interface SlidePlace { scene: number; beat: number; id: string | null }
 
 const LOBBY: Cursor = { section: -1, point: -1 };
 
@@ -100,7 +102,7 @@ export class EpisodeSession {
       roster: this.rosterOf(this.state.getWebSockets()),
     });
     // the slides (read-along deck) ride the same room: where they are now, for the device that just came in
-    this.sendTo(server, { t: 'hello', ...(await this.getDeckAt()), taking: !!(await this.state.storage.get<Take>('take')),
+    this.sendTo(server, { t: 'hello', ...(await this.getSlidePlace()), taking: !!(await this.state.storage.get<Take>('take')),
                           here: this.state.getWebSockets().length });
     this.broadcastPresence();
 
@@ -121,7 +123,7 @@ export class EpisodeSession {
 
     // The slides: either person moves them, and the other iPad follows.
     if (msg.t === 'go' && typeof msg.scene === 'number') {
-      await this.goDeck(ws, { scene: msg.scene, beat: msg.beat ?? 0, id: msg.id ?? null });
+      await this.goSlide(ws, { scene: msg.scene, beat: msg.beat ?? 0, id: msg.id ?? null });
       return;
     }
 
@@ -368,15 +370,15 @@ export class EpisodeSession {
   }
 
   /// Where the slides are (scene, beat), kept apart from the talking-point cursor: the deck is the read-along's scenes.
-  private async getDeckAt(): Promise<DeckAt> {
-    return (await this.state.storage.get<DeckAt>('deckAt')) ?? { scene: 0, beat: 0, id: null };
+  private async getSlidePlace(): Promise<SlidePlace> {
+    return (await this.state.storage.get<SlidePlace>('slidePlace')) ?? { scene: 0, beat: 0, id: null };
   }
 
-  private async goDeck(from: WebSocket, at: DeckAt): Promise<void> {
-    const next: DeckAt = { scene: Math.max(0, Math.floor(at.scene)), beat: Math.max(0, Math.floor(at.beat)), id: at.id };
-    const was = await this.getDeckAt();
+  private async goSlide(from: WebSocket, at: SlidePlace): Promise<void> {
+    const next: SlidePlace = { scene: Math.max(0, Math.floor(at.scene)), beat: Math.max(0, Math.floor(at.beat)), id: at.id };
+    const was = await this.getSlidePlace();
     if (was.scene === next.scene && was.beat === next.beat) return;
-    await this.state.storage.put('deckAt', next);
+    await this.state.storage.put('slidePlace', next);
     const data = JSON.stringify({ t: 'at', ...next, here: this.state.getWebSockets().length });
     for (const ws of this.state.getWebSockets()) {
       if (ws === from) continue;

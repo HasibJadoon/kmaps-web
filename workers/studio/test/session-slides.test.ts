@@ -18,7 +18,7 @@ function room() {
 test('a viewer moves the slides and the host follows; the mover is not echoed', async () => {
   const { r, ali, sent, store } = room();
   await r.webSocketMessage(ali, JSON.stringify({ t: 'go', scene: 4, beat: 2, id: 'S:4' }));
-  assert.deepEqual(store.get('deckAt'), { scene: 4, beat: 2, id: 'S:4' });
+  assert.deepEqual(store.get('slidePlace'), { scene: 4, beat: 2, id: 'S:4' });
   assert.deepEqual(JSON.parse(sent.host[0]), { t: 'at', scene: 4, beat: 2, id: 'S:4', here: 2 });
   assert.equal(sent.ali.length, 0);
 });
