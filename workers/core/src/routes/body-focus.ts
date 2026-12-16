@@ -15,7 +15,7 @@ import { readJsonObject } from '../../../shared/src/validate';
 import type { CoreEnv } from '../env';
 import { addDays, dayOf, profileMode, type Mode } from './body-mode';
 import { focusPrayers, type FocusPrayer } from './body-prayer';
-import { challengeView } from './body-challenge';
+import { challengeView, dayFacts, ledger, summary } from './body-challenge';
 
 type Profile = { owner_ref: string; start_kg: number | null; start_date: string | null; goal_kg: number | null;
                  target_date: string | null; tz: string | null };
@@ -128,7 +128,7 @@ function walkRun(walked: Set<string>, today: string): number {
   return n;
 }
 
-export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week' | 'month', at: string | null,
+export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week' | 'month' | 'days', at: string | null,
                                 link: (id: string) => Promise<string>) {
   const [{ tz, mode }, profile] = await Promise.all([
     profileMode(env, me),
@@ -149,13 +149,16 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
     label = `${MONTHS[m - 1]} ${y}`;
     prev = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
     next = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+  } else if (view === 'days') {
+    from = mode?.challenge?.start ?? addDays(today, -99); to = today; label = mode?.challenge?.title ?? '100 days';
   } else {
     from = addDays(today, -1); to = today; label = 'Today';
   }
+  const stepGoal = mode?.steps?.goal ?? 8000;
   const histFrom = addDays(today, -400);
   const [pr, weights, walks] = await Promise.all([
     focusPrayers(env, me, view === 'today' ? [addDays(today, -60), mode?.challenge?.start ?? today].sort()[0]! : from,
-      view === 'today' ? addDays(today, 1) : to),
+      view === 'today' || view === 'days' ? addDays(today, 1) : to),
     query<{ on_date: string; kg: number }>(env.DB_CORE, `SELECT on_date, kg FROM core_body_weight WHERE owner_ref = ? ORDER BY on_date`, [me]),
     query<{ on_date: string }>(env.DB_CORE, `SELECT DISTINCT on_date FROM core_body_exercise WHERE owner_ref = ? AND on_date >= ?`,
       [me, histFrom]),
@@ -177,6 +180,9 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
     walk: walk ? { cue: walk.cue, minutes: walk.minutes, prayer: walk.prayer, after_min: walk.after_min, done: walked.has(today) } : null,
     times_missing: pr.times_missing, reckoning: pr.reckoning,
   };
+  if (view === 'days') {
+    return { ...base, challenge: mode?.challenge?.start ? await challengeView(env, me, mode.challenge, today, pday, pr.days, stepGoal) : null };
+  }
   if (view === 'today') {
     // the oldest farḍ still owed (missed since the fresh start), to make up before anything new
     let owed: FocusPrayer | null = null;
@@ -188,15 +194,29 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
     const nowMs = pr.now.getTime();
     const now = nowOf(todays, walk, walked.has(today), owed, nowMs);
     if (now.ends_at) now.countdown = `until ${hhmm(now.ends_at, tz)}`;
+    // the iPhone's steps (Apple Health), sent up by the app: today against the goal, and the last seven days
+    const L = await ledger(env, me, addDays(today, -6), today);
+    const stToday = L.steps.get(today);
+    const steps = {
+      today: stToday?.steps ?? 0, goal: stepGoal, km: stToday?.km ?? null,
+      progress: Math.min(1, Math.round(((stToday?.steps ?? 0) / stepGoal) * 1000) / 1000),
+      line: `${(stToday?.steps ?? 0).toLocaleString('en-GB')} of ${stepGoal.toLocaleString('en-GB')}`,
+      week: Array.from({ length: 7 }, (_, i) => {
+        const d = addDays(today, i - 6);
+        return { date: d, label: dayLabel(d).split(' ')[0]!.slice(0, 1), steps: L.steps.get(d)?.steps ?? 0, today: d === today };
+      }),
+    };
     return {
       ...base, date: pday, date_label: dayLabel(pday),
       now, day: dayLine(todays, walk, walked.has(today)),
       meal: await todayMeal(env, me, today, link),
       meal_empty: 'Not logged yet · send Claude a photo',
-      challenge: mode?.challenge?.start ? await challengeView(env, me, mode.challenge, today, pday, pr.days) : null,
+      steps,
+      challenge: mode?.challenge?.start ? await challengeView(env, me, mode.challenge, today, pday, pr.days, stepGoal) : null,
     };
   }
   const weightOn = new Map(weights.map((w) => [w.on_date, w.kg]));
+  const L = mode?.challenge ? await ledger(env, me, from, to) : null;
   const weeks: Array<{ start: string; days: Array<Record<string, unknown>> }> = [];
   for (let s = from; s <= to; s = addDays(s, 7)) {
     weeks.push({ start: s, days: Array.from({ length: 7 }, (_, i) => {
@@ -209,10 +229,12 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
         prayers: ps.map((p) => ({ key: p.key, label: p.label, state: p.state, rating: p.rating })),
         prayed: ps.filter((p) => p.prayed).length,
         walk: walked.has(d), kg: weightOn.get(d) ?? null,
+        ...(L ? dayFacts(d, today, pday, pr.days, L) : {}),
       };
     }) });
   }
-  return { ...base, weeks };
+  const inRange = weeks.flatMap((w) => w.days).filter((x) => x.in_range) as unknown as Parameters<typeof summary>[0];
+  return { ...base, weeks, summary: L ? summary(inRange, stepGoal) : null };
 }
 
 export function bodyFocusRoutes(router: Router<CoreEnv>, link: (env: CoreEnv, id: string) => Promise<string>) {
@@ -221,7 +243,7 @@ export function bodyFocusRoutes(router: Router<CoreEnv>, link: (env: CoreEnv, id
     if (ctx instanceof Response) return ctx;
     const q = new URL(req.url).searchParams;
     const v = q.get('view');
-    const view = v === 'week' || v === 'month' ? v : 'today';
+    const view = v === 'week' || v === 'month' || v === 'days' ? v : 'today';
     const at = /^\d{4}-\d{2}(-\d{2})?$/.test(q.get('at') ?? '') ? q.get('at')! : null;
     const out = await focusView(env, ctx.userId, view, at && at.length === 7 ? `${at}-01` : at, (id) => link(env, id));
     return out ? ok(out) : err('not_found', 'No plan yet', 404);
