@@ -10,6 +10,8 @@ interface Cursor {
   point: number;
 }
 
+interface DeckAt { scene: number; beat: number; id: string | null }
+
 const LOBBY: Cursor = { section: -1, point: -1 };
 
 /// Start → flash: each iPad starts recording its own screen the moment the
@@ -97,13 +99,16 @@ export class EpisodeSession {
       you: identity,
       roster: this.rosterOf(this.state.getWebSockets()),
     });
+    // the slides (read-along deck) ride the same room: where they are now, for the device that just came in
+    this.sendTo(server, { t: 'hello', ...(await this.getDeckAt()), taking: !!(await this.state.storage.get<Take>('take')),
+                          here: this.state.getWebSockets().length });
     this.broadcastPresence();
 
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    let msg: { t?: string; section?: number; point?: number; card?: string; turn?: number };
+    let msg: { t?: string; section?: number; point?: number; card?: string; turn?: number; scene?: number; beat?: number; id?: string | null };
     try {
       const text = typeof message === 'string' ? message : new TextDecoder().decode(message);
       msg = JSON.parse(text);
@@ -113,6 +118,12 @@ export class EpisodeSession {
     if (msg.t === 'ping') return;
 
     const isHost = this.state.getTags(ws).includes('host');
+
+    // The slides: either person moves them, and the other iPad follows.
+    if (msg.t === 'go' && typeof msg.scene === 'number') {
+      await this.goDeck(ws, { scene: msg.scene, beat: msg.beat ?? 0, id: msg.id ?? null });
+      return;
+    }
 
     if (msg.t === 'play' && msg.card) {
       await this.play(ws, msg.card, isHost);
@@ -213,7 +224,7 @@ export class EpisodeSession {
     const cursor = await this.getCursor();
     if (cursor.section >= 0) take.log.push({ at: markAt, ...cursor, turn: await this.getTurn() });
     await this.state.storage.put('take', take);
-    this.broadcast({ t: 'mark', at: new Date(markAt).toISOString(), captureId: capture.id });
+    this.broadcast({ t: 'mark', at: new Date(markAt).toISOString(), captureId: capture.id, in: delay });
   }
 
   private async cut(): Promise<void> {
@@ -356,6 +367,23 @@ export class EpisodeSession {
     });
   }
 
+  /// Where the slides are (scene, beat), kept apart from the talking-point cursor: the deck is the read-along's scenes.
+  private async getDeckAt(): Promise<DeckAt> {
+    return (await this.state.storage.get<DeckAt>('deckAt')) ?? { scene: 0, beat: 0, id: null };
+  }
+
+  private async goDeck(from: WebSocket, at: DeckAt): Promise<void> {
+    const next: DeckAt = { scene: Math.max(0, Math.floor(at.scene)), beat: Math.max(0, Math.floor(at.beat)), id: at.id };
+    const was = await this.getDeckAt();
+    if (was.scene === next.scene && was.beat === next.beat) return;
+    await this.state.storage.put('deckAt', next);
+    const data = JSON.stringify({ t: 'at', ...next, here: this.state.getWebSockets().length });
+    for (const ws of this.state.getWebSockets()) {
+      if (ws === from) continue;
+      try { ws.send(data); } catch { /* closing */ }
+    }
+  }
+
   private async getCursor(): Promise<Cursor> {
     return (await this.state.storage.get<Cursor>('cursor')) ?? LOBBY;
   }
@@ -432,6 +460,7 @@ export class EpisodeSession {
     const data = JSON.stringify({
       t: 'presence',
       viewers: sockets.length,
+      here: sockets.length,
       roster: this.rosterOf(sockets),
     });
     for (const ws of sockets) {
