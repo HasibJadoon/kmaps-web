@@ -6,6 +6,18 @@ import type { StudioEnv } from '../env';
 import { EpisodeRepo } from '../repositories/episode.repo';
 import { SessionRepo } from '../repositories/session.repo';
 import { actorRef } from '../auth';
+import { randomCode } from '../../../shared/src/ulid';
+
+/// Studio episodes (st_episode) open a code room without a sessions row (st_sessions belongs to the older st_episodes):
+/// one Durable Object per code keeps its episode and who opened it, and one per episode keeps its live code.
+type Kv = { episode: string | null; code: string | null; host: string | null };
+const codeRoom = (env: StudioEnv, code: string) => env.EPISODE_SESSION.get(env.EPISODE_SESSION.idFromName(`code:${code}`));
+const episodeCode = (env: StudioEnv, id: string) => env.EPISODE_SESSION.get(env.EPISODE_SESSION.idFromName(`episode-code:${id}`));
+const kvGet = async (stub: DurableObjectStub): Promise<Kv> => (await stub.fetch(new Request('https://room/kv'))).json() as Promise<Kv>;
+const kvPut = (stub: DurableObjectStub, body: Partial<Kv>) => stub.fetch(new Request('https://room/kv', { method: 'PUT', body: JSON.stringify(body) }));
+const studioEpisode = (env: StudioEnv, id: string) =>
+  env.DB_ST.prepare(`SELECT title_en FROM st_episode WHERE id = ?`).bind(id).first<{ title_en: string }>();
+
 
 export function sessionRoutes(router: Router<StudioEnv>) {
 
@@ -15,7 +27,22 @@ export function sessionRoutes(router: Router<StudioEnv>) {
 
     const episodeRepo = new EpisodeRepo(env.DB_ST);
     const episode = await episodeRepo.findEpisode(id);
-    if (!episode) return notFound(`episode ${id}`);
+    if (!episode) {
+      // a Studio episode: its live code if it has one, else a new one
+      if (!(await studioEpisode(env, id))) return notFound(`episode ${id}`);
+      const kept = await kvGet(episodeCode(env, id));
+      let code = kept.code;
+      if (!code) {
+        for (let i = 0; i < 6 && !code; i++) {
+          const c = randomCode();
+          if (!(await new SessionRepo(env.DB_ST).findByCode(c)) && !(await kvGet(codeRoom(env, c))).episode) code = c;
+        }
+        if (!code) return badRequest('Could not allocate a room code');
+        await kvPut(codeRoom(env, code), { episode: id, code, host: user });
+        await kvPut(episodeCode(env, id), { episode: id, code });
+      }
+      return created({ session_id: `code:${code}`, room_code: code, episode_id: id, status: 'live', host: true });
+    }
     if (episode.core_user_ref !== user) return forbidden('Only the owner can start a session');
 
     const sessionRepo = new SessionRepo(env.DB_ST);
@@ -38,7 +65,12 @@ export function sessionRoutes(router: Router<StudioEnv>) {
     if (!user) return unauthorized('Authenticated user required');
 
     const session = await new SessionRepo(env.DB_ST).findByCode(code.toUpperCase());
-    if (!session || session.status !== 'live') return notFound(`session ${code}`);
+    if (!session || session.status !== 'live') {
+      const kv = await kvGet(codeRoom(env, code.toUpperCase()));
+      if (!kv.episode) return notFound(`session ${code}`);
+      return ok({ session_id: `code:${kv.code}`, room_code: kv.code, episode_id: kv.episode,
+                  episode_title: (await studioEpisode(env, kv.episode))?.title_en ?? 'Episode', status: 'live', host: kv.host === user });
+    }
 
     const episode = await new EpisodeRepo(env.DB_ST).findEpisode(session.episode_ref);
     return ok({
@@ -93,7 +125,18 @@ export function sessionRoutes(router: Router<StudioEnv>) {
     if (!user) return unauthorized('Authenticated user required');
 
     const session = await new SessionRepo(env.DB_ST).findByCode(code.toUpperCase());
-    if (!session || session.status !== 'live') return notFound(`session ${code}`);
+    if (!session || session.status !== 'live') {
+      const c = code.toUpperCase();
+      const room = codeRoom(env, c);
+      const kv = await kvGet(room);
+      if (!kv.episode) return notFound(`session ${code}`);
+      const headers = new Headers(req.headers);
+      headers.set('X-KM-Episode-Id', kv.episode);
+      headers.set('X-KM-Session-Id', `code:${c}`);
+      headers.set('X-KM-Role', kv.host === user ? 'host' : 'viewer');
+      headers.set('X-KM-User-Id', user);
+      return room.fetch(new Request(req.url, { method: 'GET', headers }));
+    }
 
     const role = session.core_user_ref === user ? 'host' : 'viewer';
     const headers = new Headers(req.headers);

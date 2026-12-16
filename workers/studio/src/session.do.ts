@@ -55,6 +55,17 @@ export class EpisodeSession {
   }
 
   async fetch(request: Request): Promise<Response> {
+    // A code room for a Studio episode (st_episode, not the older st_episodes): the room itself keeps which episode its
+    // code opens and who opened it, so no sessions row is needed (sessions.ts → codeRoom).
+    if (new URL(request.url).pathname.endsWith('/kv')) {
+      if (request.method === 'PUT') {
+        const body = (await request.json()) as Record<string, string | null>;
+        for (const [k, v] of Object.entries(body)) await this.state.storage.put(`kv:${k}`, v);
+        return Response.json({ ok: true });
+      }
+      const [episode, code, host] = await Promise.all(['episode', 'code', 'host'].map((k) => this.state.storage.get<string>(`kv:${k}`)));
+      return Response.json({ episode: episode ?? null, code: code ?? null, host: host ?? null });
+    }
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('Expected WebSocket upgrade', { status: 426 });
     }

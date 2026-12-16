@@ -41,3 +41,10 @@ test('a channel listed in flow.slides_room films on the phones, Qurʾān and Wor
   assert.equal(filmsOnPhones(reg, ep('SER:qr', 'CM:DOC:1')), false);
   assert.equal(filmsOnPhones(reg, ep('SER:wv', null)), true);
 });
+
+test('a code room keeps its episode and who opened it (Studio episodes have no sessions row)', async () => {
+  const { r } = room();
+  assert.deepEqual(await (await r.fetch(new Request('https://room/kv'))).json(), { episode: null, code: null, host: null });
+  await r.fetch(new Request('https://room/kv', { method: 'PUT', body: JSON.stringify({ episode: 'EP:dz-wv:001', code: 'ABC123', host: 'U:1' }) }));
+  assert.deepEqual(await (await r.fetch(new Request('https://room/kv'))).json(), { episode: 'EP:dz-wv:001', code: 'ABC123', host: 'U:1' });
+});
