@@ -16,6 +16,7 @@ import { ok, notFound, unauthorized } from '../../../shared/src/response';
 import { query, queryOne } from '../../../shared/src/db';
 import type { WorldviewEnv } from '../env';
 import { dual } from './prefix';
+import { referencesHub, type RefSourceRow, type RefPageRow } from '../lib/episode-references';
 
 interface PageRow { id: string; title: string; body_md: string | null; chars?: number; core_user_ref: string | null; core_ws_ref: string | null;
   meta_json: string | null; updated_at: string | null }
@@ -64,6 +65,8 @@ function card(r: PageRow, names: Map<string, string>, wsTitles: Map<string, stri
     mine: r.core_user_ref === user, sharedWith: r.core_ws_ref ? wsTitles.get(r.core_ws_ref) ?? null : null,
     // the list reads only the page's start: its length says how long it takes (about 1,200 characters a minute)
     updatedAt: r.updated_at ?? '', minutes: r.chars ? Math.max(1, Math.round(r.chars / 1200)) : minutesOf(body), link: pageLink(r.id),
+    // a page that is a screen of its own (the References hub) names where it opens; others open in the reader
+    opens: str(m.opens),
   };
 }
 
@@ -87,6 +90,35 @@ export function episodeResearchRoutes(router: Router<WorldviewEnv>) {
               (SELECT count(*) FROM wv_note_relations r JOIN wv_notes n ON n.id = r.note_id
                 WHERE r.target_type IN ('quran', 'bible') AND n.note_type = '${PAGE_TYPE}' AND json_extract(n.meta_json, '$.episode') = ?1) AS verses`, [ref]);
     return ok({ episode: ref, pages, sources: behind?.sources ?? 0, clips: behind?.clips ?? 0, verses: behind?.verses ?? 0 });
+  });
+
+  // the episode's references as a hub: only what is filed to it — the sources its pages point to, the sources its clips
+  // are cut from, the sources that name it — and its own pages, one section per kind (lib/episode-references)
+  dual(router, 'get', '/research/episode/:ref/references', async (req, env, { ref }) => {
+    const user = req.headers.get('X-KM-User-Id');
+    if (!user) return unauthorized('Sign in required');
+    const ws = await workspacesOf(req, env);
+    const vis = visible(user, ws.map((w) => w.id));
+    const pageRows = await query<PageRow>(env.DB_WV,
+      `SELECT n.id, n.title, substr(n.body_md, 1, 1500) AS body_md, length(n.body_md) AS chars, n.core_user_ref, n.core_ws_ref, n.meta_json, n.updated_at
+         FROM wv_notes n JOIN wv_note_relations r ON r.note_id = n.id AND r.target_type = 'episode' AND r.target_id = ?
+        WHERE n.note_type = ? AND ${vis.sql}`, [ref, PAGE_TYPE, ...vis.params]);
+    if (!pageRows.length) return notFound(`episode ${ref}`);
+    const ids = pageRows.map((p) => p.id);
+    const sources = await query<RefSourceRow>(env.DB_WV,
+      `WITH filed AS (
+         SELECT r.target_id AS id, max(r.relation_role) AS role FROM wv_note_relations r
+          WHERE r.target_type = 'source' AND r.note_id IN (${ids.map(() => '?').join(', ')}) GROUP BY r.target_id
+         UNION SELECT DISTINCT u.source_id, 'plays' FROM wv_source_units u WHERE u.unit_type = 'clip' AND json_extract(u.meta_json, '$.episode') = ?
+         UNION SELECT s.id, 'names' FROM wv_sources s WHERE EXISTS (SELECT 1 FROM json_each(s.meta_json, '$.episodes') e WHERE e.value = ?))
+       SELECT s.id, s.title, s.source_type, s.url, s.published_year, s.meta_json, max(f.role) AS role,
+              (SELECT count(*) FROM wv_source_units u WHERE u.source_id = s.id AND u.unit_type = 'clip' AND json_extract(u.meta_json, '$.episode') = ?) AS clips
+         FROM filed f JOIN wv_sources s ON s.id = f.id GROUP BY s.id`, [...ids, ref, ref, ref]);
+    const cards = pageRows.map((r) => card(r, new Map(), new Map(), user));
+    const pages: RefPageRow[] = cards.map((c) => ({ id: c.id, title: c.title, key: c.key, subtitle: c.subtitle, icon: c.icon, kind: c.kind, seq: c.seq, minutes: c.minutes, link: c.link }));
+    // the hub's own words: the page that opens it (its title, and its first line)
+    const own = cards.find((c) => c.opens?.includes('/references')) ?? null;
+    return ok(referencesHub(ref, sources, pages, own ? { title: own.title, lede: own.lede } : null));
   });
 
   // one page in the one reader

@@ -1,0 +1,37 @@
+// An episode's references hub: only what is filed to it, one section per kind, videos as YouTube cards, our pages last.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { referencesHub, youtubeId } from '../src/lib/episode-references';
+
+const src = (id: string, type: string, extra: Record<string, unknown> = {}, clips = 0, year: number | null = null) =>
+  ({ id, title: id, source_type: type, url: null, published_year: year, meta_json: JSON.stringify(extra), role: null, clips });
+const page = (id: string, seq: number) => ({ id, title: id, key: id, subtitle: null, icon: null, kind: 'Episode page', seq, minutes: 3, link: `reader:${id}` });
+
+test('sections by kind in order, videos with thumbnails, our docs last, chips count each', () => {
+  const hub = referencesHub('EP:x', [
+    src('b1', 'book', { creator: 'Harari', uses: { 'EP:x': 'humans as gods' } }, 0, 2016),
+    src('v1', 'video', { video_id: 'KpVv09iy66g', creator: 'Friedman', duration_min: 41 }, 3, 2023),
+    src('v2', 'video', { video_id: '_A7pFcnHVoo' }, 0, 2020),
+    src('v1', 'video', { video_id: 'KpVv09iy66g' }, 3),
+    src('p1', 'podcast', {}),
+    src('x1', 'artwork', {}),
+  ], [page('pg2', 2), page('pg1', 1)], { title: 'References', lede: 'Only what this episode uses' });
+  assert.deepEqual(hub.sections.map((s) => s.key), ['video', 'podcast', 'book', 'link', 'doc']);
+  const v = hub.sections[0];
+  assert.equal(v.layout, 'video');
+  assert.deepEqual(v.items.map((i) => i.id), ['v1', 'v2'], 'played first, no duplicates');
+  assert.equal(v.items[0].thumb, 'https://i.ytimg.com/vi/KpVv09iy66g/hqdefault.jpg');
+  assert.equal(v.items[0].url, 'https://www.youtube.com/watch?v=KpVv09iy66g');
+  assert.equal(v.items[0].line, '2023 · 41 min · 3 clips');
+  assert.equal(hub.sections[2].items[0].why, 'humans as gods');
+  assert.deepEqual(hub.sections[4].items.map((i) => i.id), ['pg1', 'pg2']);
+  assert.deepEqual(hub.chips.map((c) => [c.key, c.count]), [['all', 7], ['video', 2], ['podcast', 1], ['book', 1], ['link', 1], ['doc', 2]]);
+  assert.equal(hub.lede, 'Only what this episode uses');
+});
+
+test('a YouTube id from meta or from the link', () => {
+  assert.equal(youtubeId({}, 'https://youtu.be/o3klxw1mNV8'), 'o3klxw1mNV8');
+  assert.equal(youtubeId({}, 'https://www.youtube.com/watch?v=o3klxw1mNV8&t=3'), 'o3klxw1mNV8');
+  assert.equal(youtubeId({ video_id: 'abc' }, null), 'abc');
+  assert.equal(youtubeId({}, 'https://example.com'), null);
+});

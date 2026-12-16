@@ -100,6 +100,8 @@ export interface ResearchItem {
   /** Its place among an episode's cards (meta.card; a Worldview page's seq), or none (owner 2026-12-12: "3 cards",
    *  Master · Resources · Questions). A question bank that is a card stays one card: its questions open inside it. */
   card?: number | null;
+  /** Where it opens when it is a screen of its own, not a reading (a Worldview page's meta.opens: the References hub). */
+  opens?: string;
 }
 
 const parse = (s: string | null): Record<string, unknown> => { try { const v = JSON.parse(s ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
@@ -339,7 +341,9 @@ function pinCards(pins: KindRow[], all: ResearchItem[], shelves: KindRow[], leav
  *  the WV db"): the worldview worker lists them (GET /wv/research/episode/:ref), with the caller's own sign-in, and they
  *  come here as entries of kind 'page', opened through /cm/research/note/:id like any other. None when it can't be asked. */
 interface WvPage { id: string; title: string; subtitle: string | null; lede: string | null; icon: string; kind: string;
-  authorId: string; authorName: string; mine: boolean; sharedWith: string | null; updatedAt: string; minutes: number; seq?: number }
+  authorId: string; authorName: string; mine: boolean; sharedWith: string | null; updatedAt: string; minutes: number; seq?: number;
+  /** A page that is a screen of its own (the References hub) names where it opens. */
+  opens?: string | null }
 const WV_PAGE = /^wv-page:/;
 async function wvPages(req: Request, env: ContentEnv, episode: string): Promise<WvPage[]> {
   if (!env.WORLDVIEW) return [];
@@ -366,6 +370,7 @@ function pageItem(p: WvPage, episode: string, v: Vocab, domain: string | null): 
       ...(p.sharedWith ? [{ key: 'workspace', label: 'Workspace', value: shortName(p.sharedWith), icon: 'person.2' }] : []),
       { key: 'kept', label: 'Kept in', value: 'Worldview', icon: 'globe' }],
     refs: [], parts: null, drill: false, parent: null, card: typeof p.seq === 'number' ? p.seq : null,
+    ...(p.opens ? { opens: p.opens } : {}),
   };
 }
 

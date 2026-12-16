@@ -1,0 +1,88 @@
+// An episode's references as a hub (owner 2026-12-16: "a hub where different resources live — docs, podcasts, videos
+// like YouTube — only what is relevant to the episode; any source, not just docs").
+//
+// What belongs: only what is filed to the episode — the sources its pages point to (wv_note_relations, target_type
+// 'source'), the sources its clips are cut from (wv_source_units unit_type 'clip', meta.episode), and the sources that
+// name it (wv_sources meta.episodes) — and the episode's own pages ("Our docs"). Nothing else in the library.
+// Why it is here, for this episode: the source's meta.uses[<episode>] (one line), else its creator.
+// All shaping happens here; the app only draws sections and cards.
+
+export interface RefSourceRow {
+  id: string; title: string; source_type: string; url: string | null; published_year: number | null;
+  meta_json: string | null; role: string | null; clips: number;
+}
+export interface RefPageRow { id: string; title: string; key: string | null; subtitle: string | null; icon: string | null; kind: string | null; seq: number; minutes: number; link: string }
+
+export interface RefCard {
+  id: string; title: string; by: string | null; line: string | null; why: string | null;
+  thumb: string | null; url: string | null; icon: string; badge: string | null;
+}
+export interface RefSection { key: string; title: string; icon: string; layout: 'video' | 'row'; items: RefCard[] }
+export interface RefChip { key: string; title: string; count: number }
+export interface ReferencesHub { episode: string; title: string; lede: string | null; chips: RefChip[]; sections: RefSection[] }
+
+/** The kinds of section, in the order the hub shows them; each source type falls into one. */
+const SECTIONS: Array<{ key: string; title: string; icon: string; layout: 'video' | 'row'; types: string[] }> = [
+  { key: 'video', title: 'Videos', icon: 'play.rectangle.fill', layout: 'video', types: ['video', 'film', 'talk', 'lecture'] },
+  { key: 'podcast', title: 'Podcasts', icon: 'mic.fill', layout: 'row', types: ['podcast', 'audio'] },
+  { key: 'book', title: 'Books and texts', icon: 'books.vertical.fill', layout: 'row', types: ['book', 'diwan', 'scripture', 'document'] },
+  { key: 'article', title: 'Articles', icon: 'doc.richtext', layout: 'row', types: ['article'] },
+  { key: 'link', title: 'Links', icon: 'link', layout: 'row', types: [] },
+];
+const DOCS = { key: 'doc', title: 'Our docs', icon: 'doc.text.fill' };
+
+const parse = (s: string | null): Record<string, unknown> => { try { const v = JSON.parse(s ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** A YouTube video's id, from its meta or its link. */
+export function youtubeId(meta: Record<string, unknown>, url: string | null): string | null {
+  const id = str(meta.video_id);
+  if (id) return id;
+  const m = url?.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+
+function sourceCard(r: RefSourceRow, episode: string): RefCard {
+  const m = parse(r.meta_json);
+  const yt = youtubeId(m, r.url);
+  const uses = m.uses && typeof m.uses === 'object' ? str((m.uses as Record<string, unknown>)[episode]) : null;
+  const by = str(m.creator) ?? str(m.author) ?? str(m.channel);
+  const mins = num(m.duration_min);
+  const year = r.published_year ?? (str(m.date)?.slice(0, 4) ? Number(str(m.date)!.slice(0, 4)) : null);
+  const line = [str(m.channel) && str(m.channel) !== by ? str(m.channel) : null, year ? String(year) : null,
+    mins ? `${mins} min` : null, r.clips ? `${r.clips} ${r.clips === 1 ? 'clip' : 'clips'}` : null].filter(Boolean).join(' · ') || null;
+  return {
+    id: r.id, title: r.title, by, line, why: uses,
+    thumb: yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : null,
+    url: r.url ?? (yt ? `https://www.youtube.com/watch?v=${yt}` : null),
+    icon: SECTIONS.find((s) => s.types.includes(r.source_type))?.icon ?? 'link',
+    badge: r.clips ? 'Played in the episode' : null,
+  };
+}
+
+/** The hub: one section per kind that has something, our own pages last; chips count each, "All" first. */
+export function referencesHub(episode: string, sources: RefSourceRow[], pages: RefPageRow[], hubPage: { title: string; lede: string | null } | null): ReferencesHub {
+  const seen = new Set<string>();
+  const unique = sources.filter((s) => (seen.has(s.id) ? false : (seen.add(s.id), true)));
+  const sections: RefSection[] = [];
+  for (const sec of SECTIONS) {
+    const rows = unique.filter((s) => (sec.types.length ? sec.types.includes(s.source_type) : !SECTIONS.some((x) => x.types.includes(s.source_type))));
+    if (!rows.length) continue;
+    // what the episode plays first, then by year
+    rows.sort((a, b) => b.clips - a.clips || (a.published_year ?? 9999) - (b.published_year ?? 9999) || a.title.localeCompare(b.title));
+    sections.push({ key: sec.key, title: sec.title, icon: sec.icon, layout: sec.layout, items: rows.map((r) => sourceCard(r, episode)) });
+  }
+  const docs = [...pages].sort((a, b) => a.seq - b.seq || a.title.localeCompare(b.title));
+  if (docs.length) {
+    sections.push({ ...DOCS, layout: 'row', items: docs.map((p) => ({
+      id: p.id, title: p.title, by: null, line: [p.kind, `${p.minutes} min`].filter(Boolean).join(' · '), why: p.subtitle,
+      thumb: null, url: p.link, icon: p.icon ?? DOCS.icon, badge: null })) });
+  }
+  const total = sections.reduce((a, s) => a + s.items.length, 0);
+  return {
+    episode, title: hubPage?.title ?? 'References', lede: hubPage?.lede ?? null,
+    chips: [{ key: 'all', title: 'All', count: total }, ...sections.map((s) => ({ key: s.key, title: s.title, count: s.items.length }))],
+    sections,
+  };
+}
