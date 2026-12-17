@@ -1,6 +1,6 @@
-// ── The 100-day challenge (owner 2026-12-17): four things a day — the five prayers (full, or farḍ only), exercise,
-// the meal logged with Claude, and Qurʾān — on a grid of 100 numbered days, a row of ten in each colour (as on the
-// owner's lock screen). A day is ticked when all four are done.
+// ── The 100-day challenge (owner 2026-12-17): fixing four habits — Salah (full, or farḍ only), Qurʾān, exercise, the
+// meal — each its own chain over 100 days. Claude logs all four; the app only shows and audits them (every day carries
+// what was logged, entry by entry), and sends the steps.
 //
 //   (in) GET  /core/body/focus?view=today     answers with `challenge` when the plan's body_mode row has one
 //        POST /core/body/quran {done?}        today's Qurʾān ticked (done:false unticks it)
@@ -23,8 +23,10 @@ export type Challenge = { start: string; days?: number; title?: string };
 export const ROW_TINTS = ['#C8342B', '#B92D2A', '#D97A1E', '#3F9A2E', '#1F6B2A', '#1E5468', '#2340B8', '#2A2C9E', '#6A2FA0', '#C9A227'];
 
 /** Prayers, exercise, meal, Qurʾān for one day: what is done, and the words for each. */
-export function pillars(ps: FocusPrayer[], exercised: { minutes: number; kind: string } | null, meal: { kcal: number } | null,
-                        quran: boolean, kcalGoal: number | null = null) {
+export function pillars(ps: FocusPrayer[], exercised: { minutes: number; kind: string; items?: Entry[] } | null,
+                        meal: { kcal: number; items?: Entry[] } | null, quran: boolean | Entry[], kcalGoal: number | null = null,
+                        exGoal = 30) {
+  const read = Array.isArray(quran) ? quran : quran ? [{ text: 'Read' }] : [];
   const goal = kcalGoal ? ` of ${kcalGoal.toLocaleString('en-GB')} kcal` : ' kcal';
   const prayed = ps.filter((p) => p.prayed).length;
   const full = ps.filter((p) => p.rating === 'full').length;
@@ -33,57 +35,78 @@ export function pillars(ps: FocusPrayer[], exercised: { minutes: number; kind: s
   // (owner 2026-12-17: "All data via Claude except steps") — the app only shows them, and sends the steps.
   return [
     { key: 'prayer', label: 'Salah', icon: 'moon.stars.fill', done: prayed >= of,
-      line: prayed ? `${prayed} of ${of}${full ? ` · ${full} full` : ''}` : `0 of ${of} · tell Claude`,
-      action: null,
+      line: `${prayed} of ${of}${full ? ` · ${full} in full` : ''}`,
+      action: null, meter: null,
+      // the audit: each prayer as logged
+      entries: ps.map((p) => ({ text: `${p.label} · ${p.prayed ? (p.rating === 'full' ? 'in full' : 'farḍ only') : p.state === 'missed' ? 'missed'
+          : p.state === 'not_yet' ? 'not yet' : 'open'}`, sub: p.prayed && p.status === 'qada' ? 'made up' : p.time_label || null })),
       // each prayer as the log sheet lists it: its time, and whether it can be logged now (its time has come, not yet logged)
       dots: ps.map((p) => ({ key: p.key, label: p.label, way: p.prayed ? (p.rating === 'full' ? 'full' : 'fard') : p.state === 'missed' ? 'missed' : null,
         time: p.time_label || null, can: !p.prayed && p.state !== 'not_yet' && p.state !== 'passed',
         note: p.prayed ? (p.rating === 'full' ? 'Prayed in full' : 'Prayed · farḍ only') : p.state === 'not_yet' ? `Not yet · ${p.time_label}`
           : p.state === 'missed' ? 'Missed · make it up' : p.state === 'in_progress' ? 'Praying now' : 'Open now' })) },
-    { key: 'quran', label: 'Qurʾān', icon: 'book.fill', done: quran,
-      line: quran ? 'Read today' : 'Tell Claude', action: null },
+    { key: 'quran', label: 'Qurʾān', icon: 'book.fill', done: read.length > 0,
+      line: read.length ? read[0]!.text : 'Not yet', action: null, entries: read, meter: null },
     { key: 'exercise', label: 'Exercise', icon: 'figure.walk', done: !!exercised, action: null,
-      line: exercised ? `${exercised.minutes} min ${exercised.kind === 'walk' ? 'walk' : exercised.kind}` : 'Tell Claude' },
+      line: exercised ? `${exercised.minutes} min ${exercised.kind === 'walk' ? 'walk' : exercised.kind}` : 'Not yet',
+      entries: exercised?.items ?? [], meter: { value: exercised?.minutes ?? 0, goal: exGoal, unit: 'min' } },
     { key: 'meal', label: 'Meal', icon: 'fork.knife', done: !!meal, action: null,
-      line: meal ? (meal.kcal ? `${meal.kcal.toLocaleString('en-GB')}${goal}` : 'Logged with Claude')
-        : kcalGoal ? `0${goal} · send Claude a photo` : 'Send Claude a photo' },
+      line: meal ? (meal.kcal ? `${meal.kcal.toLocaleString('en-GB')}${goal}` : 'Logged') : 'Not yet',
+      entries: meal?.items ?? [], meter: kcalGoal ? { value: meal?.kcal ?? 0, goal: kcalGoal, unit: 'kcal' } : null },
   ];
 }
 
-type Ledger = { ex: Map<string, { minutes: number; kind: string }>; meal: Map<string, { kcal: number }>; quran: Set<string>;
-                steps: Map<string, { steps: number; km: number | null }> };
+type Entry = { text: string; sub?: string | null };
+type Ledger = { ex: Map<string, { minutes: number; kind: string; items: Entry[] }>; meal: Map<string, { kcal: number; items: Entry[] }>;
+                quran: Map<string, Entry[]>; steps: Map<string, { steps: number; km: number | null }> };
 
-/** Everything logged between two days, but the prayers (those come from focusPrayers). */
-export async function ledger(env: CoreEnv, me: string, from: string, to: string): Promise<Ledger> {
+const hm = (iso: string | null, tz: string) => iso
+  ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }) : null;
+
+/** Everything logged between two days, but the prayers (those come from focusPrayers): totals, and each entry for the audit. */
+export async function ledger(env: CoreEnv, me: string, from: string, to: string, tz = 'Australia/Sydney'): Promise<Ledger> {
   const [ex, meals, qr, st] = await Promise.all([
-    query<{ on_date: string; kind: string; minutes: number | null }>(env.DB_CORE,
-      `SELECT on_date, kind, minutes FROM core_body_exercise WHERE owner_ref = ? AND on_date BETWEEN ? AND ? ORDER BY on_date`, [me, from, to]),
-    query<{ on_date: string; kcal: number }>(env.DB_CORE,
-      `SELECT on_date, SUM(kcal) AS kcal FROM core_body_meal WHERE owner_ref = ? AND on_date BETWEEN ? AND ? GROUP BY on_date`, [me, from, to]),
-    query<{ on_date: string }>(env.DB_CORE,
-      `SELECT on_date FROM core_body_routine_done WHERE owner_ref = ? AND item_key = 'quran' AND on_date BETWEEN ? AND ?`, [me, from, to]),
+    query<{ on_date: string; kind: string; title: string | null; minutes: number | null; note: string | null }>(env.DB_CORE,
+      `SELECT on_date, kind, title, minutes, note FROM core_body_exercise WHERE owner_ref = ? AND on_date BETWEEN ? AND ? ORDER BY on_date, created_at`,
+      [me, from, to]),
+    query<{ on_date: string; title: string; kcal: number; protein_g: number | null; eaten_at: string }>(env.DB_CORE,
+      `SELECT on_date, title, kcal, protein_g, eaten_at FROM core_body_meal WHERE owner_ref = ? AND on_date BETWEEN ? AND ? ORDER BY eaten_at`,
+      [me, from, to]),
+    query<{ on_date: string; note: string | null; done_at: string }>(env.DB_CORE,
+      `SELECT on_date, note, done_at FROM core_body_routine_done WHERE owner_ref = ? AND item_key = 'quran' AND on_date BETWEEN ? AND ?`, [me, from, to]),
     query<{ on_date: string; steps: number; km: number | null }>(env.DB_CORE,
       `SELECT on_date, steps, km FROM core_body_steps WHERE owner_ref = ? AND on_date BETWEEN ? AND ?`, [me, from, to]),
   ]);
-  const exOn = new Map<string, { minutes: number; kind: string }>();
+  const exOn = new Map<string, { minutes: number; kind: string; items: Entry[] }>();
   for (const e of ex) {
     const had = exOn.get(e.on_date);
-    exOn.set(e.on_date, { minutes: (had?.minutes ?? 0) + (e.minutes ?? 0), kind: had ? 'exercise' : e.kind });
+    const item = { text: `${e.title ?? e.kind} · ${e.minutes ?? 0} min`, sub: e.note };
+    exOn.set(e.on_date, { minutes: (had?.minutes ?? 0) + (e.minutes ?? 0), kind: had ? 'exercise' : e.kind, items: [...(had?.items ?? []), item] });
   }
-  return { ex: exOn, meal: new Map(meals.map((m) => [m.on_date, { kcal: Math.round(m.kcal) }])), quran: new Set(qr.map((q) => q.on_date)),
+  const mealOn = new Map<string, { kcal: number; items: Entry[] }>();
+  for (const m of meals) {
+    const had = mealOn.get(m.on_date);
+    const item = { text: `${m.title} · ${Math.round(m.kcal).toLocaleString('en-GB')} kcal`,
+                   sub: [hm(m.eaten_at, tz), m.protein_g != null ? `${Math.round(m.protein_g)} g protein` : null].filter(Boolean).join(' · ') || null };
+    mealOn.set(m.on_date, { kcal: (had?.kcal ?? 0) + Math.round(m.kcal), items: [...(had?.items ?? []), item] });
+  }
+  return { ex: exOn, meal: mealOn,
+           quran: new Map(qr.map((q) => [q.on_date, [{ text: q.note ?? 'Read', sub: hm(q.done_at, tz) }]])),
            steps: new Map(st.map((x) => [x.on_date, { steps: x.steps, km: x.km }])) };
 }
 
 /** One day's four and its steps, as the week, month and 100-day grids show it. */
-export function dayFacts(d: string, today: string, pday: string, prDays: Map<string, FocusPrayer[]>, L: Ledger) {
+export function dayFacts(d: string, today: string, pday: string, prDays: Map<string, FocusPrayer[]>, L: Ledger,
+                         kcalGoal: number | null = null, exGoal = 30) {
   const future = d > today;
-  const ps = future ? [] : pillars(prDays.get(d === today ? pday : d) ?? [], L.ex.get(d) ?? null, L.meal.get(d) ?? null, L.quran.has(d));
+  const ps = future ? [] : pillars(prDays.get(d === today ? pday : d) ?? [], L.ex.get(d) ?? null, L.meal.get(d) ?? null,
+                                   L.quran.get(d) ?? [], kcalGoal, exGoal);
   const score = ps.filter((p) => p.done).length;
   const prayer = ps[0];
   return {
     score, done: score === 4,
     state: future ? 'future' : score === 4 ? 'done' : d === today ? 'today' : score ? 'partial' : 'missed',
-    four: ps.map((p) => ({ key: p.key, label: p.label, done: p.done, line: p.line })),
+    four: ps.map((p) => ({ key: p.key, label: p.label, done: p.done, line: p.line, entries: p.entries })),
     prayed: prayer?.dots?.filter((x) => x.way === 'full' || x.way === 'fard').length ?? 0,
     full: prayer?.dots?.filter((x) => x.way === 'full').length ?? 0,
     steps: L.steps.get(d)?.steps ?? null,
@@ -105,13 +128,29 @@ export function summary(facts: Array<ReturnType<typeof dayFacts> & { future: boo
   ];
 }
 
+/** Each habit's chain over the days so far: its run now, its best run, how many days it was kept. */
+export function habits(days: Array<{ future: boolean; four: Array<{ key: string; label: string; done: boolean }> }>, withChain: boolean) {
+  const past = days.filter((d) => !d.future);
+  const keys = past[past.length - 1]?.four ?? [];
+  return keys.map(({ key, label }) => {
+    const chain = past.map((d) => !!d.four.find((x) => x.key === key)?.done);
+    let streak = 0;
+    for (let i = chain[chain.length - 1] ? chain.length - 1 : chain.length - 2; i >= 0 && chain[i]; i--) streak++;
+    let best = 0, cur = 0;
+    for (const c of chain) { cur = c ? cur + 1 : 0; best = Math.max(best, cur); }
+    const count = chain.filter(Boolean).length;
+    return { key, label, streak, best, count, of: chain.length, line: `${count} of ${chain.length} days${streak > 1 ? ` · ${streak} in a row` : ''}`,
+             chain: withChain ? chain : null };
+  });
+}
+
 /** The challenge as the app draws it: today's number, the four pillars, and the grid of days. */
 export async function challengeView(env: CoreEnv, me: string, ch: Challenge, today: string, pday: string,
                                     prDays: Map<string, FocusPrayer[]>, stepGoal = 8000, lite = false,
-                                    kcalGoal: number | null = null) {
+                                    kcalGoal: number | null = null, tz = 'Australia/Sydney', exGoal = 30) {
   const total = ch.days && ch.days > 0 && ch.days <= 366 ? ch.days : 100;
   const end = addDays(ch.start, total - 1);
-  const L = await ledger(env, me, ch.start, end);
+  const L = await ledger(env, me, ch.start, end, tz);
   const days = Array.from({ length: total }, (_, i) => {
     const d = addDays(ch.start, i);
     // a tapped day shows its four (with their lines), its prayers and its steps
@@ -119,7 +158,7 @@ export async function challengeView(env: CoreEnv, me: string, ch: Challenge, tod
     return { n: i + 1, date: d, tint: ROW_TINTS[Math.floor(i / 10) % ROW_TINTS.length]!, today: d === today, future: d > today,
              label: new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }),
              prayers: ps.map((p) => ({ key: p.key, label: p.label, state: p.state, rating: p.rating })),
-             ...dayFacts(d, today, pday, prDays, L) };
+             ...dayFacts(d, today, pday, prDays, L, kcalGoal, exGoal) };
   });
   const dayN = today < ch.start ? 0 : Math.min(total, days.findIndex((x) => x.date === today) + 1 || total);
   const done = days.filter((x) => x.done).length;
@@ -128,10 +167,14 @@ export async function challengeView(env: CoreEnv, me: string, ch: Challenge, tod
   let best = 0, cur = 0;
   for (const x of days) { cur = x.done ? cur + 1 : 0; best = Math.max(best, cur); }
   const todays = today >= ch.start && today <= end
-    ? pillars(prDays.get(pday) ?? [], L.ex.get(today) ?? null, L.meal.get(today) ?? null, L.quran.has(today), kcalGoal) : [];
+    ? pillars(prDays.get(pday) ?? [], L.ex.get(today) ?? null, L.meal.get(today) ?? null, L.quran.get(today) ?? [], kcalGoal, exGoal) : [];
+  const todayLabel = new Date(`${today}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   return {
     title: ch.title ?? `${total} days`, start: ch.start, end, of: total, day: dayN,
-    headline: dayN ? `Day ${dayN} of ${total}` : `Starts ${ch.start}`,
+    headline: dayN ? `Day ${dayN} of ${total} · ${todayLabel}` : `Starts ${ch.start}`,
+    hint: 'Tell Claude what you did — Claude logs it',
+    // the four, each its own chain: Today gets the runs and counts, 100 Days the chains too
+    habits: habits(days, !lite),
     line: [`${done} day${done === 1 ? '' : 's'} complete`, run ? `${run} in a row` : null].filter(Boolean).join(' · '),
     done, run, best, left: Math.max(0, total - dayN), progress: Math.round((dayN / total) * 1000) / 1000,
     // Today (lite) needs no grid and no summary: the 100 Days tab reads them

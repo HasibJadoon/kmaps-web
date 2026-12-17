@@ -398,6 +398,9 @@ export function bodyRoutes(router: Router<CoreEnv>) {
     const days = (Array.isArray(b.days) ? b.days.slice(0, 400) : []).filter((d: Record<string, unknown>) =>
       typeof d?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date as string) && typeof d.steps === 'number')
       .map((d: Record<string, unknown>) => ({ date: d.date, steps: Math.max(0, Math.round(d.steps as number)), km: typeof d.km === 'number' ? d.km : null }));
+    // on the 100-day challenge, nothing from before its start (owner 2026-12-17: a fresh start)
+    const start = (await profileMode(env, ctx.userId)).mode?.challenge?.start;
+    if (start) days.splice(0, days.length, ...days.filter((d: { date: unknown }) => String(d.date) >= start));
     if (days.length) {
       await execute(env.DB_CORE, `INSERT INTO core_body_steps (owner_ref, on_date, steps, km)
           SELECT ?, json_extract(value, '$.date'), json_extract(value, '$.steps'), json_extract(value, '$.km') FROM json_each(?) WHERE true

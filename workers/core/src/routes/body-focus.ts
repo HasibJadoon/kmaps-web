@@ -15,7 +15,7 @@ import { readJsonObject } from '../../../shared/src/validate';
 import type { CoreEnv } from '../env';
 import { addDays, dayOf, profileMode, type Mode } from './body-mode';
 import { focusPrayers, type FocusPrayer } from './body-prayer';
-import { challengeView, dayFacts, ledger, summary } from './body-challenge';
+import { challengeView, dayFacts, habits, ledger, summary } from './body-challenge';
 
 type Profile = { owner_ref: string; start_kg: number | null; start_date: string | null; goal_kg: number | null;
                  target_date: string | null; tz: string | null; kcal_target?: number | null };
@@ -189,7 +189,7 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
     times_missing: pr.times_missing, reckoning: pr.reckoning,
   };
   if (view === 'days') {
-    return { ...base, challenge: mode?.challenge?.start ? await challengeView(env, me, mode.challenge, today, pday, pr.days, stepGoal) : null };
+    return { ...base, challenge: mode?.challenge?.start ? await challengeView(env, me, mode.challenge, today, pday, pr.days, stepGoal, false, profile.kcal_target ?? null, tz, walk?.minutes ?? 30) : null };
   }
   if (view === 'today') {
     // the oldest farḍ still owed (missed since the fresh start), to make up before anything new
@@ -207,9 +207,9 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
     // the iPhone's steps (Apple Health), sent up by the app: today against the goal, and the last seven days.
     // Everything else Today needs is read at the same time.
     const [L, meal, challenge] = await Promise.all([
-      ledger(env, me, addDays(today, -6), today),
+      ledger(env, me, addDays(today, -6), today, tz),
       todayMeal(env, me, today, link),
-      mode?.challenge?.start ? challengeView(env, me, mode.challenge, today, pday, pr.days, stepGoal, true, profile.kcal_target ?? null) : null,
+      mode?.challenge?.start ? challengeView(env, me, mode.challenge, today, pday, pr.days, stepGoal, true, profile.kcal_target ?? null, tz, walk?.minutes ?? 30) : null,
     ]);
     const stToday = L.steps.get(today);
     const steps = {
@@ -231,7 +231,7 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
     };
   }
   const weightOn = new Map(weights.map((w) => [w.on_date, w.kg]));
-  const L = mode?.challenge ? await ledger(env, me, from, to) : null;
+  const L = mode?.challenge ? await ledger(env, me, from, to, tz) : null;
   const weeks: Array<{ start: string; days: Array<Record<string, unknown>> }> = [];
   for (let s = from; s <= to; s = addDays(s, 7)) {
     weeks.push({ start: s, days: Array.from({ length: 7 }, (_, i) => {
@@ -244,12 +244,13 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
         prayers: ps.map((p) => ({ key: p.key, label: p.label, state: p.state, rating: p.rating })),
         prayed: ps.filter((p) => p.prayed).length,
         walk: walked.has(d), kg: weightOn.get(d) ?? null,
-        ...(L ? dayFacts(d, today, pday, pr.days, L) : {}),
+        ...(L ? dayFacts(d, today, pday, pr.days, L, profile.kcal_target ?? null, walk?.minutes ?? 30) : {}),
       };
     }) });
   }
   const inRange = weeks.flatMap((w) => w.days).filter((x) => x.in_range) as unknown as Parameters<typeof summary>[0];
-  return { ...base, weeks, summary: L ? summary(inRange, stepGoal) : null };
+  return { ...base, weeks, summary: L ? summary(inRange, stepGoal) : null,
+           habits: L ? habits(inRange.filter((x) => x.four?.length), true) : null };
 }
 
 export function bodyFocusRoutes(router: Router<CoreEnv>, link: (env: CoreEnv, id: string) => Promise<string>) {
