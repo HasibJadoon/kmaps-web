@@ -424,3 +424,9 @@ test('an episode walks the same six steps, topic to recording, for any subject',
   assert.deepEqual(s.map((x) => [x.key, x.done]), [['topic', true], ['research', true], ['discussions', true], ['analysis', false], ['flow', false], ['record', false]]);
   assert.equal(episodeSteps([])[0].done, false);
 });
+
+test("the episode's own Master the flow note marks the master flow done", () => {
+  const s = episodeSteps([], [{ kind: 'question' }, { kind: 'master' }, { kind: 'deck' }]);
+  assert.deepEqual(s.map((x) => [x.key, x.done, x.count]).slice(0, 5),
+    [['topic', true, null], ['research', true, 1], ['discussions', false, null], ['analysis', false, null], ['flow', true, null]]);
+});

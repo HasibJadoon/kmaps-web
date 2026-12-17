@@ -367,15 +367,17 @@ async function wvPages(req: Request, env: ContentEnv, episode: string): Promise<
  *  research, log discussions, Claude's analysis, master flow, discuss on the master flow until fluent, then record"),
  *  each done or not by what is filed to the episode. */
 export interface EpisodeStep { n: number; key: string; title: string; hint: string; done: boolean; count: number | null }
-export function episodeSteps(pages: WvPage[]): EpisodeStep[] {
+export function episodeSteps(pages: WvPage[], own: { kind: string }[] = []): EpisodeStep[] {
   const has = (re: RegExp) => pages.filter((p) => re.test(`${p.id} ${p.kind}`));
+  // the episode's own Research notes count too: its Question bank and sources are research, "Master the flow" (kind master) the flow
+  const ownResearch = own.filter((i) => !['master', 'deck'].includes(i.kind));
   const talks = pages.filter((p) => p.discussion);
   const analysed = talks.filter((p) => p.discussion?.analysed);
-  const research = pages.filter((p) => !p.discussion && !/:(topic|master-flow|prep-sheet|talking-points|record)/.test(p.id));
-  const flow = has(/:(master-flow|prep-sheet)\b|Master flow/i);
+  const research = [...pages.filter((p) => !p.discussion && !/:(topic|master-flow|prep-sheet|talking-points|record)/.test(p.id)), ...ownResearch];
+  const flow = [...has(/:(master-flow|prep-sheet)\b|Master flow/i), ...own.filter((i) => i.kind === 'master')];
   const recorded = has(/:record\b|Recorded/i);
   return [
-    { n: 1, key: 'topic', title: 'Topic', hint: 'What the episode asks, and the passages or texts it reads', done: pages.length > 0, count: null },
+    { n: 1, key: 'topic', title: 'Topic', hint: 'What the episode asks, and the passages or texts it reads', done: pages.length + own.length > 0, count: null },
     { n: 2, key: 'research', title: 'Research', hint: 'Sources, references, clips and notes', done: research.length > 0, count: research.length || null },
     { n: 3, key: 'discussions', title: 'Discussions', hint: 'Each raw talk, logged with its text', done: talks.length > 0, count: talks.length || null },
     { n: 4, key: 'analysis', title: "Claude's analysis", hint: 'Weak points, the flow of the arguments, what to keep', done: talks.length > 0 && analysed.length === talks.length, count: analysed.length || null },
@@ -594,7 +596,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const wvRaw = flat && !f.kind && f.episode ? await wvPages(req, env, f.episode) : [];
     const wv = wvRaw.map((p) => pageItem(p, f.episode!, v, scope?.key ?? null));
     // the episode's six steps, topic to recording, for any episode picked
-    const epSteps = flat && !f.kind && f.episode && f.episode !== NONE ? episodeSteps(wvRaw) : null;
+    const epSteps = flat && !f.kind && f.episode && f.episode !== NONE ? episodeSteps(wvRaw, all.filter((i) => i.episode === f.episode && !i.parent)) : null;
     // an episode's cards in their places (Master · Resources · Questions), then its other notes as they were
     // on its episode's screen a card is named by what it is ("Questions", not "Questions · Framework and Lenses")
     const notes = [...wv, ...own, ...aside.map((i) => ({ ...i, drill: i.children > 0 }))].sort((a, b) => (a.card ?? 1e6) - (b.card ?? 1e6))
