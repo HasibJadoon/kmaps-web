@@ -20,7 +20,10 @@ test('nothing done: each pillar says what to do', () => {
   assert.ok(ps.every((x) => !x.done));
   assert.equal(ps[0]!.dots![0]!.way, 'missed');
   assert.equal(ps[1]!.action, 'exercise');
-  assert.equal(ps[2]!.line, 'Send Claude a photo');
+  assert.equal(ps[2]!.action, 'meal');
+  assert.equal(ps[0]!.action, 'prayers');
+  assert.equal(ps[0]!.dots![0]!.can, true);
+  assert.equal(ps[0]!.dots![0]!.note, 'Missed · make it up');
 });
 
 test('ten row colours, one a row of ten', () => assert.equal(ROW_TINTS.length, 10));
