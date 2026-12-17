@@ -194,6 +194,8 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
     const nowMs = pr.now.getTime();
     const now = nowOf(todays, walk, walked.has(today), owed, nowMs);
     if (now.ends_at) now.countdown = `until ${hhmm(now.ends_at, tz)}`;
+    // on the challenge everything is logged through Claude: Now only says what is next, with no button
+    if (mode?.challenge?.start) now.action = null;
     // the iPhone's steps (Apple Health), sent up by the app: today against the goal, and the last seven days.
     // Everything else Today needs is read at the same time.
     const [L, meal, challenge] = await Promise.all([

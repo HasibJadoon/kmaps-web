@@ -4,14 +4,13 @@
 //
 //   (in) GET  /core/body/focus?view=today     answers with `challenge` when the plan's body_mode row has one
 //        POST /core/body/quran {done?}        today's Qurʾān ticked (done:false unticks it)
-//        POST /core/body/exercise {kind, minutes}   any exercise, any number a day
 //
 // The challenge lives in the plan's body_mode row: `challenge: {start, days, title}` — no new table. Qurʾān ticks sit in
 // core_body_routine_done (item_key 'quran'), the per-day carrier the focus routine no longer uses for moves.
 
 import type { Router } from '../../../shared/src/router';
-import { ok, err } from '../../../shared/src/response';
-import { query, queryOne, execute } from '../../../shared/src/db';
+import { ok } from '../../../shared/src/response';
+import { query, execute } from '../../../shared/src/db';
 import { requireAuth } from '../../../shared/src/auth';
 import { readJsonObject } from '../../../shared/src/validate';
 import type { CoreEnv } from '../env';
@@ -29,21 +28,21 @@ export function pillars(ps: FocusPrayer[], exercised: { minutes: number; kind: s
   const prayed = ps.filter((p) => p.prayed).length;
   const full = ps.filter((p) => p.rating === 'full').length;
   const of = ps.length || 5;
-  // Salah, Qurʾān, exercise, meal (owner's order)
+  // Salah, Qurʾān, exercise, meal (owner's order). All four are logged through Claude, never in the app
+  // (owner 2026-12-17: "All data via Claude except steps") — the app only shows them, and sends the steps.
   return [
     { key: 'prayer', label: 'Salah', icon: 'moon.stars.fill', done: prayed >= of,
-      line: prayed ? `${prayed} of ${of}${full ? ` · ${full} full` : ''}` : `0 of ${of}`,
-      action: 'prayers',
+      line: prayed ? `${prayed} of ${of}${full ? ` · ${full} full` : ''}` : `0 of ${of} · tell Claude`,
+      action: null,
       // each prayer as the log sheet lists it: its time, and whether it can be logged now (its time has come, not yet logged)
       dots: ps.map((p) => ({ key: p.key, label: p.label, way: p.prayed ? (p.rating === 'full' ? 'full' : 'fard') : p.state === 'missed' ? 'missed' : null,
         time: p.time_label || null, can: !p.prayed && p.state !== 'not_yet' && p.state !== 'passed',
         note: p.prayed ? (p.rating === 'full' ? 'Prayed in full' : 'Prayed · farḍ only') : p.state === 'not_yet' ? `Not yet · ${p.time_label}`
           : p.state === 'missed' ? 'Missed · make it up' : p.state === 'in_progress' ? 'Praying now' : 'Open now' })) },
     { key: 'quran', label: 'Qurʾān', icon: 'book.fill', done: quran,
-      line: quran ? 'Read today' : 'Tap when you have read', action: 'quran' },
-    { key: 'exercise', label: 'Exercise', icon: 'figure.walk', done: !!exercised, action: 'exercise',
-      line: exercised ? `${exercised.minutes} min ${exercised.kind === 'walk' ? 'walk' : exercised.kind} · tap to add` : 'Tap to log' },
-    // the meal is logged with Claude only (owner 2026-12-17: "Meal via Claude, not via app")
+      line: quran ? 'Read today' : 'Tell Claude', action: null },
+    { key: 'exercise', label: 'Exercise', icon: 'figure.walk', done: !!exercised, action: null,
+      line: exercised ? `${exercised.minutes} min ${exercised.kind === 'walk' ? 'walk' : exercised.kind}` : 'Tell Claude' },
     { key: 'meal', label: 'Meal', icon: 'fork.knife', done: !!meal, action: null,
       line: meal ? (meal.kcal ? `${meal.kcal} kcal · with Claude` : 'Logged with Claude') : 'Send Claude a photo' },
   ];
@@ -131,15 +130,7 @@ export async function challengeView(env: CoreEnv, me: string, ch: Challenge, tod
     // Today (lite) needs no grid and no summary: the 100 Days tab reads them
     today: todays, today_score: todays.filter((p) => p.done).length, days: lite ? [] : days,
     summary: lite ? null : summary(days, stepGoal),
-    log: lite ? await logSheet(env) : null,
   };
-}
-
-/** What the log sheets offer: the exercise kinds (core_app_label body_exercise) and the usual minutes. */
-async function logSheet(env: CoreEnv) {
-  const kinds = await query<{ key: string; label: string; icon: string | null }>(env.DB_CORE,
-    `SELECT key, label, icon FROM core_app_label WHERE scope = 'body_exercise' ORDER BY sort`);
-  return { kinds: kinds.map((k) => ({ key: k.key, label: k.label, icon: k.icon ?? 'figure.mixed.cardio' })), minutes: [10, 15, 20, 30, 45, 60] };
 }
 
 export function bodyChallengeRoutes(router: Router<CoreEnv>) {
@@ -155,22 +146,5 @@ export function bodyChallengeRoutes(router: Router<CoreEnv>) {
       await execute(env.DB_CORE, `INSERT OR IGNORE INTO core_body_routine_done (owner_ref, on_date, item_key) VALUES (?, ?, 'quran')`, [ctx.userId, today]);
     }
     return ok({ date: today, quran: b.done !== false });
-  });
-
-  // any exercise, any number a day: {kind, minutes}
-  router.post('/core/body/exercise', async (req, env) => {
-    const ctx = await requireAuth(req, env.JWT_SECRET);
-    if (ctx instanceof Response) return ctx;
-    const b = await readJsonObject(req) ?? {};
-    const kind = String(b.kind ?? '');
-    const k = await queryOne<{ label: string }>(env.DB_CORE, `SELECT label FROM core_app_label WHERE scope = 'body_exercise' AND key = ?`, [kind]);
-    if (!k) return err('bad_request', 'No such exercise');
-    const minutes = Number(b.minutes);
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 600) return err('bad_request', 'Minutes 1–600');
-    const { tz } = await profileMode(env, ctx.userId);
-    const today = dayOf(new Date(), tz);
-    await execute(env.DB_CORE, `INSERT INTO core_body_exercise (id, owner_ref, on_date, kind, title, minutes) VALUES (?, ?, ?, ?, ?, ?)`,
-      [crypto.randomUUID(), ctx.userId, today, kind, k.label, minutes]);
-    return ok({ date: today, kind, minutes });
   });
 }

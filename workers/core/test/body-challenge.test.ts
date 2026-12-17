@@ -19,10 +19,9 @@ test('nothing done: each pillar says what to do', () => {
   const ps = pillars([p('fajr', false, null, 'missed'), p('dhuhr', false)], null, null, false);
   assert.ok(ps.every((x) => !x.done));
   assert.equal(ps[0]!.dots![0]!.way, 'missed');
-  assert.equal(ps[2]!.action, 'exercise');
+  assert.ok(ps.every((x) => x.action === null));
   assert.equal(ps[3]!.action, null);
   assert.equal(ps[3]!.line, 'Send Claude a photo');
-  assert.equal(ps[0]!.action, 'prayers');
   assert.equal(ps[0]!.dots![0]!.can, true);
   assert.equal(ps[0]!.dots![0]!.note, 'Missed · make it up');
 });
