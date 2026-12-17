@@ -18,7 +18,7 @@ import { focusPrayers, type FocusPrayer } from './body-prayer';
 import { challengeView, dayFacts, ledger, summary } from './body-challenge';
 
 type Profile = { owner_ref: string; start_kg: number | null; start_date: string | null; goal_kg: number | null;
-                 target_date: string | null; tz: string | null };
+                 target_date: string | null; tz: string | null; kcal_target?: number | null };
 
 /** With a challenge: how the prayer was prayed — with its sunnah, or the farḍ alone (owner 2026-12-17). */
 export const WAYS = [
@@ -83,6 +83,14 @@ export function nowOf(prayers: FocusPrayer[], walk: Mode['walk'], walked: boolea
   return { kind: 'rest', key: null, label: 'All done for today', action: null, countdown: null, ends_at: null };
 }
 
+function pace(current: number, goal: number, target: string | null) {
+  if (!target) return null;
+  const weeks = (Date.parse(`${target}T00:00:00Z`) - Date.now()) / (7 * 86_400_000);
+  if (weeks <= 0) return null;
+  const w = Math.round(((current - goal) / weeks) * 10) / 10;
+  return w > 1 ? `About ${w} kg a week is fast — a doctor should know the plan.` : null;
+}
+
 function weightGoal(p: Profile, weights: Array<{ on_date: string; kg: number }>) {
   if (p.start_kg == null || p.goal_kg == null) return null;
   const current = weights.length ? weights[weights.length - 1]!.kg : p.start_kg;
@@ -91,10 +99,10 @@ function weightGoal(p: Profile, weights: Array<{ on_date: string; kg: number }>)
   const toGo = Math.max(0, Math.round((current - p.goal_kg) * 10) / 10);
   return {
     current, start: p.start_kg, goal: p.goal_kg, to_go: toGo, progress: Math.round(progress * 1000) / 1000,
-    line: `${current} kg · ${toGo} kg to go`,
+    line: `${current} → ${p.goal_kg} kg · ${toGo} to go`,
     target_date: p.target_date,
-    // 36 kg in six months is faster than the usual 0.5–1 kg a week: said gently, every time
-    note: 'About 1.4 kg a week is fast — a doctor should know the plan.',
+    // the pace still needed, from today to the target date; past 1 kg a week it is said gently, every time
+    note: pace(current, p.goal_kg, p.target_date),
     weighed_on: weights.length ? weights[weights.length - 1]!.on_date : null,
   };
 }
@@ -132,7 +140,7 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
                                 link: (id: string) => Promise<string>) {
   const [{ tz, mode }, profile] = await Promise.all([
     profileMode(env, me),
-    queryOne<Profile>(env.DB_CORE, `SELECT owner_ref, start_kg, start_date, goal_kg, target_date, tz FROM core_body_profile WHERE owner_ref = ?`, [me]),
+    queryOne<Profile>(env.DB_CORE, `SELECT owner_ref, start_kg, start_date, goal_kg, target_date, tz, kcal_target FROM core_body_profile WHERE owner_ref = ?`, [me]),
   ]);
   if (!profile) return null;
   const today = dayOf(new Date(), tz);
@@ -201,7 +209,7 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
     const [L, meal, challenge] = await Promise.all([
       ledger(env, me, addDays(today, -6), today),
       todayMeal(env, me, today, link),
-      mode?.challenge?.start ? challengeView(env, me, mode.challenge, today, pday, pr.days, stepGoal, true) : null,
+      mode?.challenge?.start ? challengeView(env, me, mode.challenge, today, pday, pr.days, stepGoal, true, profile.kcal_target ?? null) : null,
     ]);
     const stToday = L.steps.get(today);
     const steps = {

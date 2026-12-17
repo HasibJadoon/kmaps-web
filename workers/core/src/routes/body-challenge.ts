@@ -24,7 +24,8 @@ export const ROW_TINTS = ['#C8342B', '#B92D2A', '#D97A1E', '#3F9A2E', '#1F6B2A',
 
 /** Prayers, exercise, meal, Qurʾān for one day: what is done, and the words for each. */
 export function pillars(ps: FocusPrayer[], exercised: { minutes: number; kind: string } | null, meal: { kcal: number } | null,
-                        quran: boolean) {
+                        quran: boolean, kcalGoal: number | null = null) {
+  const goal = kcalGoal ? ` of ${kcalGoal.toLocaleString('en-GB')} kcal` : ' kcal';
   const prayed = ps.filter((p) => p.prayed).length;
   const full = ps.filter((p) => p.rating === 'full').length;
   const of = ps.length || 5;
@@ -44,7 +45,8 @@ export function pillars(ps: FocusPrayer[], exercised: { minutes: number; kind: s
     { key: 'exercise', label: 'Exercise', icon: 'figure.walk', done: !!exercised, action: null,
       line: exercised ? `${exercised.minutes} min ${exercised.kind === 'walk' ? 'walk' : exercised.kind}` : 'Tell Claude' },
     { key: 'meal', label: 'Meal', icon: 'fork.knife', done: !!meal, action: null,
-      line: meal ? (meal.kcal ? `${meal.kcal} kcal · with Claude` : 'Logged with Claude') : 'Send Claude a photo' },
+      line: meal ? (meal.kcal ? `${meal.kcal.toLocaleString('en-GB')}${goal}` : 'Logged with Claude')
+        : kcalGoal ? `0${goal} · send Claude a photo` : 'Send Claude a photo' },
   ];
 }
 
@@ -105,7 +107,8 @@ export function summary(facts: Array<ReturnType<typeof dayFacts> & { future: boo
 
 /** The challenge as the app draws it: today's number, the four pillars, and the grid of days. */
 export async function challengeView(env: CoreEnv, me: string, ch: Challenge, today: string, pday: string,
-                                    prDays: Map<string, FocusPrayer[]>, stepGoal = 8000, lite = false) {
+                                    prDays: Map<string, FocusPrayer[]>, stepGoal = 8000, lite = false,
+                                    kcalGoal: number | null = null) {
   const total = ch.days && ch.days > 0 && ch.days <= 366 ? ch.days : 100;
   const end = addDays(ch.start, total - 1);
   const L = await ledger(env, me, ch.start, end);
@@ -121,7 +124,7 @@ export async function challengeView(env: CoreEnv, me: string, ch: Challenge, tod
   let best = 0, cur = 0;
   for (const x of days) { cur = x.done ? cur + 1 : 0; best = Math.max(best, cur); }
   const todays = today >= ch.start && today <= end
-    ? pillars(prDays.get(pday) ?? [], L.ex.get(today) ?? null, L.meal.get(today) ?? null, L.quran.has(today)) : [];
+    ? pillars(prDays.get(pday) ?? [], L.ex.get(today) ?? null, L.meal.get(today) ?? null, L.quran.has(today), kcalGoal) : [];
   return {
     title: ch.title ?? `${total} days`, start: ch.start, end, of: total, day: dayN,
     headline: dayN ? `Day ${dayN} of ${total}` : `Starts ${ch.start}`,
