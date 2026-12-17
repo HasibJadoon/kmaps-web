@@ -125,7 +125,8 @@ export function episodeResearchRoutes(router: Router<WorldviewEnv>) {
     const clipMap = clipsBySource(clipRows);
     for (const s of sources) s.clip_list = clipMap.get(s.id) ?? [];
     const cards = pageRows.map((r) => card(r, new Map(), new Map(), user));
-    const pages: RefPageRow[] = cards.map((c) => ({ id: c.id, title: c.title, key: c.key, subtitle: c.subtitle, icon: c.icon, kind: c.kind, seq: c.seq, minutes: c.minutes, link: c.link }));
+    const talkOf = new Map(pageRows.map((r) => [r.id, parse(r.meta_json).discussion]));
+    const pages: RefPageRow[] = cards.map((c) => ({ id: c.id, title: c.title, key: c.key, subtitle: c.subtitle, icon: c.icon, kind: c.kind, seq: c.seq, minutes: c.minutes, link: c.link, discussion: talkOf.get(c.id) }));
     // the hub's own words: the page that opens it (its title, and its first line)
     const own = cards.find((c) => c.opens?.includes('/references')) ?? null;
     return ok(referencesHub(ref, sources, pages, own ? { title: own.title, lede: own.lede } : null));

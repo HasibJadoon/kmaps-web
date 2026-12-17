@@ -1,7 +1,7 @@
 // An episode's references hub: only what is filed to it, one section per kind, videos as YouTube cards, our pages last.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { referencesHub, youtubeId, clipsBySource } from '../src/lib/episode-references';
+import { referencesHub, youtubeId, clipsBySource, discussionOf, clockOf } from '../src/lib/episode-references';
 
 const src = (id: string, type: string, extra: Record<string, unknown> = {}, clips = 0, year: number | null = null) =>
   ({ id, title: id, source_type: type, url: null, published_year: year, meta_json: JSON.stringify(extra), role: null, clips });
@@ -57,4 +57,33 @@ test('a video carries the clips this episode plays, in key order; books are card
   assert.equal(hub.sections[0].items[0].clips!.length, 2);
   assert.equal(hub.sections[1].layout, 'card');
   assert.equal(hub.sections[1].items[0].clips, undefined);
+});
+
+test('our recorded discussion comes first: its R2 recording, each argument from–to with points and issues, off-plan stretches', () => {
+  const d = {
+    audio: 'https://backend.k-maps.com/api/wv/audio/studio/dz-wv/001/raw.m4a', seconds: 4519.4, lang: 'ur',
+    arguments: [
+      { n: '2', title: 'Lens', who: 'Hasib asks Ali', ask: 'Where?', from: 153, to: 292, status: 'covered', said: 'layers',
+        points: [{ id: 'M2.1', text: 'layers', said: true, at: 270 }], issues: [] },
+      { n: '1', title: 'Framework', who: 'Ali asks Hasib', ask: 'What?', from: 24, to: 150, status: 'partly', said: 'vacuum',
+        points: [{ id: 'M1.1', text: 'a', said: true, at: 50 }, { id: 'M1.2', text: 'b', said: false, at: null }],
+        issues: [{ kind: 'fix', text: 'date it', at: 61 }, { kind: 'drift', text: 'recap', at: null }] },
+    ],
+    off: [{ from: 673, to: 868, topic: 'history' }],
+  };
+  const hub = referencesHub('EP:x', [src('v1', 'video', { video_id: 'abc' })],
+    [{ ...page('talk', 2), discussion: d }, page('res', 3)], null);
+  assert.deepEqual(hub.sections.map((s) => s.key), ['talk', 'video', 'doc']);
+  const t = hub.sections[0];
+  assert.equal(t.layout, 'talk');
+  const disc = t.items[0].discussion!;
+  assert.deepEqual(disc.arguments.map((a) => [a.n, a.span]), [['1', '00:24–02:30'], ['2', '02:33–04:52']]);
+  assert.equal(disc.arguments[0].status_label, 'Partly covered');
+  assert.equal(disc.arguments[0].tally, '1 of 2 points said · 2 issues');
+  assert.deepEqual(disc.arguments[0].issues[0].at, { at: 61, label: '01:01' });
+  assert.equal(disc.off[0].span, '11:13–14:28');
+  assert.equal(disc.line, '75 min · 2 arguments · 2 issues · 1 off the plan');
+  assert.deepEqual(hub.sections[2].items.map((i) => i.id), ['res']);
+  assert.equal(discussionOf({ seconds: 3 }), null);
+  assert.equal(clockOf(3725), '1:02:05');
 });

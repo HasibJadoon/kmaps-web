@@ -19,7 +19,21 @@ export interface RefSourceRow {
 export interface RefClip { key: string | null; title: string; use: string | null; youtube: string; start: number; end: number; seconds: number }
 /** A clip unit's row, as read from D1. */
 export interface RefClipRow { source_id: string; title: string; meta_json: string | null }
-export interface RefPageRow { id: string; title: string; key: string | null; subtitle: string | null; icon: string | null; kind: string | null; seq: number; minutes: number; link: string }
+export interface RefPageRow { id: string; title: string; key: string | null; subtitle: string | null; icon: string | null; kind: string | null; seq: number; minutes: number; link: string
+  /** A recorded discussion's data (its page's meta.discussion, scripts/studio/master_flow.py discussion()). */
+  discussion?: unknown }
+
+/** A moment in a talk: its second and how it reads ("12:05"). */
+export interface TalkAt { at: number; label: string }
+export interface TalkPoint { id: string; text: string; said: boolean; at: TalkAt | null }
+export interface TalkIssue { kind: 'fix' | 'drift'; label: string; text: string; at: TalkAt | null }
+export interface TalkArgument {
+  n: string; title: string; who: string; ask: string; from: number; to: number; span: string;
+  status: string; status_label: string; said: string; points: TalkPoint[]; issues: TalkIssue[]; tally: string;
+}
+export interface TalkOff { from: number; to: number | null; span: string; topic: string }
+/** A recorded discussion as the hub plays it: the recording (R2), each argument from–to, the stretches off the plan. */
+export interface RefDiscussion { audio: string; seconds: number; lang: string | null; arguments: TalkArgument[]; off: TalkOff[]; line: string }
 
 export interface RefCard {
   id: string; title: string; by: string | null; line: string | null; why: string | null;
@@ -28,8 +42,10 @@ export interface RefCard {
   web?: string | null;
   /** A video's clips this episode plays, each playable in the hub. */
   clips?: RefClip[];
+  /** A recorded discussion of ours: its player, timeline and arguments. */
+  discussion?: RefDiscussion;
 }
-export interface RefSection { key: string; title: string; icon: string; layout: 'video' | 'card' | 'row'; items: RefCard[] }
+export interface RefSection { key: string; title: string; icon: string; layout: 'video' | 'card' | 'row' | 'talk'; items: RefCard[] }
 export interface RefChip { key: string; title: string; count: number }
 export interface ReferencesHub { episode: string; title: string; lede: string | null; chips: RefChip[]; sections: RefSection[] }
 
@@ -42,6 +58,47 @@ const SECTIONS: Array<{ key: string; title: string; icon: string; layout: 'video
   { key: 'link', title: 'Links', icon: 'link', layout: 'row', types: [] },
 ];
 const DOCS = { key: 'doc', title: 'Our docs', icon: 'doc.text.fill' };
+const TALKS = { key: 'talk', title: 'Our discussions', icon: 'waveform' };
+
+/** 754 → "12:34", 3725 → "1:02:05". */
+export function clockOf(s: number): string {
+  const t = Math.max(0, Math.round(s)); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60;
+  const p = (n: number) => String(n).padStart(2, '0');
+  return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`;
+}
+const STATUS: Record<string, string> = { covered: 'Covered', partly: 'Partly covered', missing: 'Not yet said' };
+const at = (v: unknown): TalkAt | null => { const n = num(v); return n === null ? null : { at: n, label: clockOf(n) }; };
+
+/** A page's meta.discussion → what the hub draws; null when it is not a usable talk. */
+export function discussionOf(raw: unknown): RefDiscussion | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Record<string, unknown>;
+  const audio = str(d.audio); const seconds = num(d.seconds);
+  if (!audio || seconds === null) return null;
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') as Record<string, unknown>[] : []);
+  const args: TalkArgument[] = list(d.arguments).flatMap((a) => {
+    const from = num(a.from), to = num(a.to);
+    if (from === null || to === null) return [];
+    const points = list(a.points).map((p) => ({ id: str(p.id) ?? '', text: str(p.text) ?? '', said: p.said === true, at: at(p.at) }));
+    const issues = list(a.issues).map((i) => ({ kind: (i.kind === 'drift' ? 'drift' : 'fix') as 'fix' | 'drift',
+      label: i.kind === 'drift' ? 'Drift' : 'Fix before the retake', text: str(i.text) ?? '', at: at(i.at) }));
+    const said = points.filter((p) => p.said).length;
+    const status = str(a.status) ?? 'partly';
+    return [{ n: str(a.n) ?? '', title: str(a.title) ?? '', who: str(a.who) ?? '', ask: str(a.ask) ?? '', from, to,
+      span: `${clockOf(from)}–${clockOf(to)}`, status, status_label: STATUS[status] ?? status, said: str(a.said) ?? '',
+      points, issues,
+      tally: [points.length ? `${said} of ${points.length} points said` : null,
+              issues.length ? `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'}` : null].filter(Boolean).join(' · ') }];
+  }).sort((a, b) => a.from - b.from);
+  const off: TalkOff[] = list(d.off).flatMap((o) => {
+    const from = num(o.from); const to = num(o.to);
+    return from === null ? [] : [{ from, to, span: to !== null ? `${clockOf(from)}–${clockOf(to)}` : clockOf(from), topic: str(o.topic) ?? '' }];
+  });
+  const issues = args.reduce((n, a) => n + a.issues.length, 0);
+  const line = [`${Math.round(seconds / 60)} min`, `${args.length} arguments`, issues ? `${issues} issues` : null,
+    off.length ? `${off.length} off the plan` : null].filter(Boolean).join(' · ');
+  return { audio, seconds, lang: str(d.lang), arguments: args, off, line };
+}
 
 const parse = (s: string | null): Record<string, unknown> => { try { const v = JSON.parse(s ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -110,7 +167,15 @@ export function referencesHub(episode: string, sources: RefSourceRow[], pages: R
     rows.sort((a, b) => b.clips - a.clips || (a.published_year ?? 9999) - (b.published_year ?? 9999) || a.title.localeCompare(b.title));
     sections.push({ key: sec.key, title: sec.title, icon: sec.icon, layout: sec.layout, items: rows.map((r) => sourceCard(r, episode)) });
   }
-  const docs = [...pages].sort((a, b) => a.seq - b.seq || a.title.localeCompare(b.title));
+  // our recorded discussions first: each its player, its timeline and its arguments; the rest of our pages after
+  const talks = pages.flatMap((p) => { const d = discussionOf(p.discussion); return d ? [{ p, d }] : []; });
+  if (talks.length) {
+    sections.unshift({ ...TALKS, layout: 'talk', items: talks.map(({ p, d }) => ({
+      id: p.id, title: p.title, by: null, line: d.line, why: null, thumb: null, url: p.link, icon: TALKS.icon, badge: 'Read the text',
+      discussion: d })) });
+  }
+  const talkIds = new Set(talks.map((t) => t.p.id));
+  const docs = pages.filter((p) => !talkIds.has(p.id)).sort((a, b) => a.seq - b.seq || a.title.localeCompare(b.title));
   if (docs.length) {
     sections.push({ ...DOCS, layout: 'row', items: docs.map((p) => ({
       id: p.id, title: p.title, by: null, line: [p.kind, `${p.minutes} min`].filter(Boolean).join(' · '), why: p.subtitle,
