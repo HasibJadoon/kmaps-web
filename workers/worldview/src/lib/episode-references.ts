@@ -12,7 +12,13 @@ export interface RefSourceRow {
   meta_json: string | null; role: string | null; clips: number;
   /** Its talk in the library, when its script is loaded (a wv_corpus_units id): it opens in the talk reader. */
   talk?: string | null;
+  /** The clips of it this episode plays (wv_source_units unit_type 'clip'), in order. */
+  clip_list?: RefClip[];
 }
+/** One clip, as the hub plays it: a stretch of a YouTube video. */
+export interface RefClip { key: string | null; title: string; use: string | null; youtube: string; start: number; end: number; seconds: number }
+/** A clip unit's row, as read from D1. */
+export interface RefClipRow { source_id: string; title: string; meta_json: string | null }
 export interface RefPageRow { id: string; title: string; key: string | null; subtitle: string | null; icon: string | null; kind: string | null; seq: number; minutes: number; link: string }
 
 export interface RefCard {
@@ -20,16 +26,18 @@ export interface RefCard {
   thumb: string | null; url: string | null; icon: string; badge: string | null;
   /** Where it opens outside the app (YouTube), for a host that cannot open `url` itself. */
   web?: string | null;
+  /** A video's clips this episode plays, each playable in the hub. */
+  clips?: RefClip[];
 }
-export interface RefSection { key: string; title: string; icon: string; layout: 'video' | 'row'; items: RefCard[] }
+export interface RefSection { key: string; title: string; icon: string; layout: 'video' | 'card' | 'row'; items: RefCard[] }
 export interface RefChip { key: string; title: string; count: number }
 export interface ReferencesHub { episode: string; title: string; lede: string | null; chips: RefChip[]; sections: RefSection[] }
 
 /** The kinds of section, in the order the hub shows them; each source type falls into one. */
-const SECTIONS: Array<{ key: string; title: string; icon: string; layout: 'video' | 'row'; types: string[] }> = [
+const SECTIONS: Array<{ key: string; title: string; icon: string; layout: 'video' | 'card' | 'row'; types: string[] }> = [
   { key: 'video', title: 'Videos', icon: 'play.rectangle.fill', layout: 'video', types: ['video', 'film', 'talk', 'lecture'] },
   { key: 'podcast', title: 'Podcasts', icon: 'mic.fill', layout: 'row', types: ['podcast', 'audio'] },
-  { key: 'book', title: 'Books and texts', icon: 'books.vertical.fill', layout: 'row', types: ['book', 'diwan', 'scripture', 'document'] },
+  { key: 'book', title: 'Books and texts', icon: 'books.vertical.fill', layout: 'card', types: ['book', 'diwan', 'scripture', 'document'] },
   { key: 'article', title: 'Articles', icon: 'doc.richtext', layout: 'row', types: ['article'] },
   { key: 'link', title: 'Links', icon: 'link', layout: 'row', types: [] },
 ];
@@ -38,6 +46,27 @@ const DOCS = { key: 'doc', title: 'Our docs', icon: 'doc.text.fill' };
 const parse = (s: string | null): Record<string, unknown> => { try { const v = JSON.parse(s ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** "07:58" or "1:02:03" → seconds, else null. */
+const clock = (v: unknown): number | null => {
+  const t = str(v); if (!t || !/^\d+(:\d{1,2}){1,2}$/.test(t)) return null;
+  return t.split(':').reduce((a, p) => a * 60 + Number(p), 0);
+};
+
+/** Clip units → the clips each source plays, keyed by source, in order of their key then start. */
+export function clipsBySource(rows: RefClipRow[]): Map<string, RefClip[]> {
+  const out = new Map<string, RefClip[]>();
+  for (const r of rows) {
+    const m = parse(r.meta_json);
+    const youtube = str(m.youtube); const start = clock(m.from); const end = clock(m.to);
+    if (!youtube || start === null || end === null || end <= start) continue;
+    const list = out.get(r.source_id) ?? [];
+    list.push({ key: str(m.key), title: r.title, use: str(m.use), youtube, start, end, seconds: end - start });
+    out.set(r.source_id, list);
+  }
+  for (const list of out.values()) list.sort((a, b) => (a.key ?? '').localeCompare(b.key ?? '') || a.start - b.start);
+  return out;
+}
 
 /** A YouTube video's id, from its meta or its link. */
 export function youtubeId(meta: Record<string, unknown>, url: string | null): string | null {
@@ -65,6 +94,7 @@ function sourceCard(r: RefSourceRow, episode: string): RefCard {
     web,
     icon: SECTIONS.find((s) => s.types.includes(r.source_type))?.icon ?? 'link',
     badge: r.talk ? 'Player and script' : r.clips ? 'Played in the episode' : null,
+    ...(r.clip_list?.length ? { clips: r.clip_list } : {}),
   };
 }
 

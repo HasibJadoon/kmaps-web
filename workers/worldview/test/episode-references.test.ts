@@ -1,7 +1,7 @@
 // An episode's references hub: only what is filed to it, one section per kind, videos as YouTube cards, our pages last.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { referencesHub, youtubeId } from '../src/lib/episode-references';
+import { referencesHub, youtubeId, clipsBySource } from '../src/lib/episode-references';
 
 const src = (id: string, type: string, extra: Record<string, unknown> = {}, clips = 0, year: number | null = null) =>
   ({ id, title: id, source_type: type, url: null, published_year: year, meta_json: JSON.stringify(extra), role: null, clips });
@@ -43,4 +43,18 @@ test('a video whose script is loaded opens in the talk reader, YouTube kept as t
   assert.equal(c.url, 'com.kmaps.app://wv/unit/corp%3At');
   assert.equal(c.web, 'https://www.youtube.com/watch?v=o3klxw1mNV8');
   assert.equal(c.badge, 'Player and script');
+});
+
+test('a video carries the clips this episode plays, in key order; books are cards', () => {
+  const clips = clipsBySource([
+    { source_id: 'v1', title: 'Clip 1B · hero', meta_json: JSON.stringify({ key: '1B', from: '10:18', to: '12:48', youtube: 'abc', use: 'main clip' }) },
+    { source_id: 'v1', title: 'Clip 1A · eat', meta_json: JSON.stringify({ key: '1A', from: '07:58', to: '10:02', youtube: 'abc' }) },
+    { source_id: 'v1', title: 'broken', meta_json: JSON.stringify({ key: '1C', from: 'x', to: '10:02', youtube: 'abc' }) },
+  ]);
+  assert.deepEqual(clips.get('v1')!.map((c) => [c.key, c.start, c.end, c.seconds]), [['1A', 478, 602, 124], ['1B', 618, 768, 150]]);
+  assert.equal(clips.get('v1')![1].use, 'main clip');
+  const hub = referencesHub('EP:x', [{ ...src('v1', 'video', { video_id: 'abc' }, 2), clip_list: clips.get('v1') }, src('b1', 'book')], [], null);
+  assert.equal(hub.sections[0].items[0].clips!.length, 2);
+  assert.equal(hub.sections[1].layout, 'card');
+  assert.equal(hub.sections[1].items[0].clips, undefined);
 });

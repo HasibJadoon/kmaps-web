@@ -16,7 +16,7 @@ import { ok, notFound, unauthorized } from '../../../shared/src/response';
 import { query, queryOne } from '../../../shared/src/db';
 import type { WorldviewEnv } from '../env';
 import { dual } from './prefix';
-import { referencesHub, type RefSourceRow, type RefPageRow } from '../lib/episode-references';
+import { referencesHub, clipsBySource, type RefSourceRow, type RefPageRow, type RefClipRow } from '../lib/episode-references';
 
 interface PageRow { id: string; title: string; body_md: string | null; chars?: number; core_user_ref: string | null; core_ws_ref: string | null;
   meta_json: string | null; updated_at: string | null }
@@ -118,6 +118,12 @@ export function episodeResearchRoutes(router: Router<WorldviewEnv>) {
                  FROM wv_scriptural_corpora c WHERE json_extract(c.meta_json, '$.wv_source_id') = s.id
                   AND json_extract(c.meta_json, '$.video.id') IS NOT NULL LIMIT 1) AS talk
          FROM filed f JOIN wv_sources s ON s.id = f.id GROUP BY s.id`, [...ids, ref, ref, ref]);
+    // the clips this episode plays, each under its video so the hub plays them in place
+    const clipRows = await query<RefClipRow>(env.DB_WV,
+      `SELECT u.source_id, u.title, u.meta_json FROM wv_source_units u
+        WHERE u.unit_type = 'clip' AND json_extract(u.meta_json, '$.episode') = ?`, [ref]);
+    const clipMap = clipsBySource(clipRows);
+    for (const s of sources) s.clip_list = clipMap.get(s.id) ?? [];
     const cards = pageRows.map((r) => card(r, new Map(), new Map(), user));
     const pages: RefPageRow[] = cards.map((c) => ({ id: c.id, title: c.title, key: c.key, subtitle: c.subtitle, icon: c.icon, kind: c.kind, seq: c.seq, minutes: c.minutes, link: c.link }));
     // the hub's own words: the page that opens it (its title, and its first line)
