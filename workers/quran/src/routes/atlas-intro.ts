@@ -13,14 +13,16 @@ import type { Label } from '../lib/labels';
 //
 // A room's destination is data: qr_study_label (scope 'room') extra_json.destination —
 //   {kind:'surahs'} | {kind:'lexicon'} | {kind:'tafsir', skills?} | {kind:'practice', skills, prefixes?}
+//   | {kind:'link', url} (a place elsewhere in the app, pushed as a page: the Research room → com.kmaps.app://research?scope=quran)
 // — its skills checked against the skill labels, and every skill whose key starts with one of its
 // prefixes added (the grammar room's 'gt_' family), so a new skill joins its room by its key alone.
 
-export type RoomDestination = { kind: string; skills?: string[] };
+export type RoomDestination = { kind: string; skills?: string[]; url?: string };
 
 export function roomDestination(room: Label, skills: Label[] | undefined): RoomDestination | null {
-  const d = room.extra?.destination as { kind?: string; skills?: string[]; prefixes?: string[] } | undefined;
+  const d = room.extra?.destination as { kind?: string; skills?: string[]; prefixes?: string[]; url?: string } | undefined;
   if (!d?.kind) return null;
+  if (d.kind === 'link') return typeof d.url === 'string' ? { kind: 'link', url: d.url } : null;
   const keys = (skills ?? []).map((s) => s.key);
   const want = [...(d.skills ?? []).filter((k) => keys.includes(k)),
                 ...keys.filter((k) => (d.prefixes ?? []).some((p) => k.startsWith(p)))];
