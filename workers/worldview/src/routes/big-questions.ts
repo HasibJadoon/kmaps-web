@@ -33,6 +33,9 @@ interface ReaderDocument {
 }
 
 const readerLink = (id: string) => `com.kmaps.app://reader/wv/reader/big-question/${encodeURIComponent(id)}`;
+const comparisonLink = (id: string) => `com.kmaps.app://reader/wv/reader/comparison/${encodeURIComponent(id)}`;
+const unitLink = (unit: string, at?: string) =>
+  `com.kmaps.app://wv/unit/${encodeURIComponent(unit)}${at ? `/${encodeURIComponent(at)}` : ''}`;
 const minutesOf = (body: string) => Math.max(1, Math.round(body.split(/\s+/).filter(Boolean).length / 200));
 const titleCase = (s: string) => s.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
@@ -65,16 +68,7 @@ export function bigQuestionRoutes(router: Router<WorldviewEnv>) {
     const rest = questions.filter((q) => q !== main);
     const parts: string[] = [];
     if (main) parts.push(`> **Main question**\n>\n> ${main.question_text.trim()}`);
-    // the write-up names other topics as [[id]]: each becomes a link that opens in the same reader
-    const named = [...new Set([...(t.description_md ?? '').matchAll(/\[\[([^\]|]+)\]\]/g)].map((m) => m[1]!.trim()))];
-    const titles = new Map(children.map((c) => [c.id, c.title]));
-    const missing = named.filter((n) => !titles.has(n));
-    if (missing.length) {
-      for (const r of await query<{ id: string; title: string }>(env.DB_WV,
-        `SELECT id, title FROM wv_topics WHERE id IN (${missing.map(() => '?').join(', ')})`, missing)) titles.set(r.id, r.title);
-    }
-    const text = (t.description_md ?? '').replace(/\[\[([^\]|]+)\]\]/g, (_m, ref: string) =>
-      titles.has(ref.trim()) ? `[${titles.get(ref.trim())}](${readerLink(ref.trim())})` : ref);
+    const { text, named } = await linkify(env, t.description_md ?? '', new Map(children.map((c) => [c.id, c.title])));
     if (text.trim()) parts.push(text.trim());
     if (rest.length) parts.push(`## ${rest.length === 1 ? 'Another question' : 'More questions'}\n\n${rest.map((q) => `- ${q.question_text.trim()}`).join('\n')}`);
     const unnamed = children.filter((c) => !named.includes(c.id));
@@ -90,6 +84,81 @@ export function bigQuestionRoutes(router: Router<WorldviewEnv>) {
     };
     return ok(doc);
   });
+
+  // One comparison as the one reader reads it: what it sets side by side, then each account in turn with its answer
+  // on every axis (a phone is too narrow for the whole grid as one table).
+  dual(router, 'get', '/reader/comparison/:id', async (_req, env, { id }) => {
+    const c = await queryOne<{ id: string; title: string; description_md: string | null; meta_json: string | null }>(env.DB_WV,
+      `SELECT id, title, description_md, meta_json FROM wv_comparisons WHERE id = ? OR slug = ?`, [id, id]);
+    if (!c) return notFound(`comparison ${id}`);
+    const [axes, rows, cells] = await Promise.all([
+      query<{ id: string; axis_label: string }>(env.DB_WV,
+        `SELECT id, axis_label FROM wv_comparison_axes WHERE comparison_id = ? ORDER BY sort_order, id`, [c.id]),
+      query<{ id: string; row_label: string }>(env.DB_WV,
+        `SELECT id, row_label FROM wv_comparison_rows WHERE comparison_id = ? ORDER BY sort_order, id`, [c.id]),
+      query<{ row_id: string; axis_id: string; cell_text: string | null; tension_note: string | null }>(env.DB_WV,
+        `SELECT row_id, axis_id, cell_text, tension_note FROM wv_comparison_cells WHERE comparison_id = ?`, [c.id]),
+    ]);
+    const cell = new Map(cells.map((x) => [`${x.row_id}|${x.axis_id}`, x]));
+    // the topic it belongs to heads the page, as the topic's own trail does
+    let topicId: string | null = null;
+    try { topicId = (JSON.parse(c.meta_json ?? '{}') as { topic_id?: string }).topic_id ?? null; } catch { /* no topic */ }
+    const topic = topicId ? await queryOne<{ id: string; title: string }>(env.DB_WV, `SELECT id, title FROM wv_topics WHERE id = ?`, [topicId]) : null;
+    const parts: string[] = [];
+    const { text } = await linkify(env, c.description_md ?? '', new Map());
+    if (text.trim()) parts.push(text.trim());
+    for (const r of rows) {
+      const lines = axes.flatMap((a) => {
+        const x = cell.get(`${r.id}|${a.id}`);
+        if (!x?.cell_text?.trim()) return [];
+        return [`- **${a.axis_label}:** ${x.cell_text.trim()}${x.tension_note?.trim() ? ` (${x.tension_note.trim()})` : ''}`];
+      });
+      if (!lines.length) continue;
+      parts.push(`### ${r.row_label}\n\n${lines.join('\n')}`);
+    }
+    const body = parts.join('\n\n');
+    const doc: ReaderDocument = {
+      docId: c.id, slug: null, title: c.title, titleAr: null,
+      kicker: ['Big questions', ...(topic ? [topic.title] : [])].join(' › '),
+      badge: null, facts: null, tags: [], minutes: minutesOf(body), body,
+    };
+    return ok(doc);
+  });
+}
+
+/** A write-up names other pages as [[id]] or [[id|words]]: a topic, a comparison, a passage of a text kept in WV
+ *  (wv-corp-…:Genesis.1.1) or a whole text (wv-corp-plato-timaeus). Each becomes a link under its own name; an id
+ *  that names nothing is dropped to its words, never shown raw. */
+async function linkify(env: WorldviewEnv, md: string, known: Map<string, string>) {
+  const re = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+  const named = [...new Set([...md.matchAll(re)].map((m) => m[1]!.trim()))];
+  const links = new Map<string, { title: string; url: string }>();
+  for (const [id, title] of known) links.set(id, { title, url: readerLink(id) });
+  const ask = named.filter((n) => !links.has(n));
+  if (ask.length) {
+    const qs = ask.map(() => '?').join(', ');
+    const [topics, comps, blocks, units] = await Promise.all([
+      query<{ id: string; title: string }>(env.DB_WV, `SELECT id, title FROM wv_topics WHERE id IN (${qs})`, ask),
+      query<{ id: string; title: string }>(env.DB_WV, `SELECT id, title FROM wv_comparisons WHERE id IN (${qs})`, ask),
+      query<{ id: string; unit: string | null; cite: string }>(env.DB_WV,
+        `SELECT id, corpus_unit_id AS unit, cite_raw AS cite FROM wv_corpus_block WHERE id IN (${qs})`, ask),
+      // a whole text opens at its first part
+      query<{ id: string; title: string; unit: string | null }>(env.DB_WV,
+        `SELECT c.id, c.title, (SELECT u.id FROM wv_corpus_units u WHERE u.corpus_id = c.id AND u.parent_id IS NULL
+                                  ORDER BY u.unit_index, u.id LIMIT 1) AS unit
+           FROM wv_scriptural_corpora c WHERE c.id IN (${qs})`, ask),
+    ]);
+    for (const r of topics) links.set(r.id, { title: r.title, url: readerLink(r.id) });
+    for (const r of comps) links.set(r.id, { title: r.title, url: comparisonLink(r.id) });
+    for (const r of blocks) if (r.unit) links.set(r.id, { title: r.cite, url: unitLink(r.unit, r.id) });
+    for (const r of units) if (r.unit) links.set(r.id, { title: r.title, url: unitLink(r.unit) });
+  }
+  const text = md.replace(re, (_m, ref: string, words?: string) => {
+    const l = links.get(ref.trim());
+    const label = words?.trim() || l?.title || '';
+    return l ? `[${label}](${l.url})` : label;
+  });
+  return { text, named };
 }
 
 async function topicPage(env: WorldviewEnv, id: string) {

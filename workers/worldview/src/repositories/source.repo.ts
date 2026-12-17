@@ -106,7 +106,7 @@ export interface UnitPatch {
 // `author` is derived, not stored: the corpus grew with the poet under
 // different keys — a creator for the Persian books, a poet for the dīwāns —
 // and the shelf wants one name to group by.
-const SRC_COLS = `
+export const SRC_COLS = `
   id, slug, title, title_ar, source_type, source_domain,
   tradition_id, language, published_year, publisher, doi, url,
   description_md, created_at, updated_at, person_ref,

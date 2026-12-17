@@ -84,6 +84,13 @@ async function loadAtlas(env: WorldviewEnv) {
       // a group: a timeline within the timeline
       if (r.kind === 'group') {
         const members = kids(r.id).map(item).filter((x) => x != null);
+        // a group of one screen is that screen: it opens straight onto it, in the group's own words, instead of a
+        // room that only repeats its name
+        // — and a group of any one thing is that thing (Ages ▸ The prophets holds only Muḥammad ﷺ): a page that only
+        // repeats a name is never put between the reader and the one thing it holds
+        const only = members.length === 1 ? (members[0] as { kind?: string; tagline?: string | null }) : null;
+        if (only?.kind === 'way') return { ...only, title: r.title, title_ar: r.title_ar, tagline: r.tagline ?? only.tagline };
+        if (only) return only;
         return { ...base, title: r.title, title_ar: r.title_ar, tagline: r.tagline, span: r.span, items: members };
       }
       // a planned strand carries only a note of its researched detail here — whether it has one, and
@@ -134,6 +141,8 @@ async function loadAtlas(env: WorldviewEnv) {
           }
         }
         if (!list.length) return null;
+        // a group holding one thing in this age is that thing (Late Antiquity ▸ The prophets is Muḥammad ﷺ)
+        if (list.length === 1) return list[0];
         list.sort((a, b) => (a.era_from ?? 0) - (b.era_from ?? 0));
         const leaves = flat(list);
         const sp = shelfSpan({ ...src, span: null } as AtlasRow, leaves);
@@ -223,9 +232,13 @@ async function buildAtlas(env: WorldviewEnv): Promise<Built> {
     const items = (parent: string) => kids(parent).map(item).filter((x) => x != null);
 
     const rooms = rows.filter((r) => r.kind === 'room').map((room) => {
-      const shelves = kids(room.id).map((s) => {
-        const its = meta(s).view ? ageView(s) : items(s.id);
-        // a shelf with a way is that one screen (Faiths ▸ Big questions): it opens straight onto it, with no timeline
+      const shelves = kids(room.id).map((shelf) => {
+        let s = shelf;
+        let its = meta(s).view ? ageView(s) : items(s.id);
+        // a shelf whose only item is one screen is that screen (Faiths ▸ Traditions)
+        const lone = !s.way && its.length === 1 ? (its[0] as { kind?: string; way?: string | null }) : null;
+        if (lone?.kind === 'way' && lone.way) { s = { ...s, way: lone.way }; its = []; }
+        // a shelf with a way is that one screen (Faiths ▸ Traditions): it opens straight onto it, with no timeline
         return { id: s.id, title: s.title, title_ar: s.title_ar, tagline: s.tagline, layout: s.layout ?? null, way: s.way ?? null,
                  ...shelfSpan(s, its), items: its };
       });
@@ -233,6 +246,8 @@ async function buildAtlas(env: WorldviewEnv): Promise<Built> {
       return {
         id: room.id, title: room.title, title_ar: room.title_ar, tagline: room.tagline,
         color: room.color ?? '#D8B657', icon: room.icon ?? 'circle', layout: room.layout ?? 'shelves',
+        // a room that is one screen (Big questions) opens straight onto it
+        way: room.way ?? (shelves.length === 1 && shelves[0].way ? shelves[0].way : null),
         counts: {
           live: all.filter((i) => i.kind === 'arc').length,
           planned: all.filter((i) => i.kind === 'planned').length,
@@ -302,7 +317,10 @@ function shelfCard(s: Shelf, withItems: boolean) {
     ...s,
     count: inner.length,
     live: inner.filter((i) => i.kind === 'arc').length,
-    preview: inner.slice(0, 3).map((i) => i.title),
+    // what stands on the timeline — a way (a screen of the app) is not a dated thing
+    dated: inner.filter((i) => i.kind !== 'way').length,
+    // a title that only repeats the shelf's own name says nothing
+    preview: inner.filter((i) => i.title !== s.title).slice(0, 3).map((i) => i.title),
     items: withItems ? s.items : [],
   };
 }
@@ -429,7 +447,7 @@ const fold = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\
 
 export function atlasRoutes(router: Router<WorldviewEnv>) {
   // The whole tree — for older app builds and the Global Terms fields.
-  dual(router, 'get', '/atlas', async (_req, env) => ok(await cached(env, 'atlas:v5', () => buildAtlas(env))));
+  dual(router, 'get', '/atlas', async (_req, env) => ok(await cached(env, 'atlas:v8', () => buildAtlas(env))));
 
   // The home: the rooms, with their counts; no shelves.
   // Each slice is kept on its own too, so a fresh isolate reads a few KB,
@@ -445,7 +463,7 @@ export function atlasRoutes(router: Router<WorldviewEnv>) {
     return ((await p) as { rooms: Room[] }).rooms;
   };
 
-  dual(router, 'get', '/atlas/home', async (_req, env) => ok(await cached(env, 'home:v5', async () => ({
+  dual(router, 'get', '/atlas/home', async (_req, env) => ok(await cached(env, 'home:v6', async () => ({
     rooms: (await tree(env)).map((r) => ({ ...r, shelf_count: r.shelves.length, shelves: [] })),
   }))));
 
@@ -478,7 +496,7 @@ export function atlasRoutes(router: Router<WorldviewEnv>) {
   dual(router, 'get', '/atlas/search', async (req, env) => {
     const q = fold(new URL(req.url).searchParams.get('q')).trim();
     if (!q) return ok({ rooms: [], shelves: [], items: [] });
-    const { rooms } = (await cached(env, 'atlas:v5', () => buildAtlas(env))) as { rooms: Room[] };
+    const { rooms } = (await cached(env, 'atlas:v8', () => buildAtlas(env))) as { rooms: Room[] };
     const hit = (...xs: unknown[]) => xs.some((x) => fold(x).includes(q));
     const where = (r: Room) => ({ id: r.id, title: r.title, color: r.color });
     const seen = new Set<string>();
@@ -499,6 +517,14 @@ export function atlasRoutes(router: Router<WorldviewEnv>) {
     }
     out.items = out.items.slice(0, 80);
     return ok(out);
+  });
+
+  // One planned strand as the one reader reads it (kmaps-ios KMReader): its summary, then its people as a hub and its
+  // works as a timeline (the reader's own infographics, drawn as they scroll in), its themes, what the library holds
+  // on it and where to read more. Every leaf of the Atlas opens here, in the same reader as everything else.
+  dual(router, 'get', '/reader/atlas/:id', async (_req, env, { id }) => {
+    const doc = await atlasReader(env, decodeURIComponent(id));
+    return doc ? ok(doc) : notFound(`Atlas strand ${id}`);
   });
 
   // One strand's researched detail: summary, figures, works, themes, sources.
@@ -556,4 +582,90 @@ export function atlasRoutes(router: Router<WorldviewEnv>) {
     const one = (await centuries(env)).find((x) => x.century === c);
     return one ? ok(one) : notFound('Atlas century');
   });
+}
+
+// ── One strand as a reader document ────────────────────────────────────────────
+
+interface StrandDetail {
+  summary?: string; span_checked?: string; themes?: string[];
+  figures?: { name: string; name_ar?: string | null; dates?: string | null; role?: string | null }[];
+  works?: { title: string; title_ar?: string | null; author?: string | null; date?: string | null }[];
+  sources?: { title: string; url?: string | null }[];
+}
+
+const wvLink = (kind: string, ...parts: string[]) => `com.kmaps.app://wv/${kind}/${parts.map(encodeURIComponent).join('/')}`;
+const one = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+const fence = (g: unknown) => '```graphic\n' + JSON.stringify(g) + '\n```';
+
+async function atlasReader(env: WorldviewEnv, id: string) {
+  const r = (await query<AtlasRow>(env.DB_WV, `SELECT * FROM wv_atlas WHERE id = ? AND kind = 'planned'`, [id]))[0];
+  if (!r) return null;
+  let d: StrandDetail & { phase_ref?: string } = {};
+  try { d = r.meta_json ? JSON.parse(r.meta_json) : {}; } catch { d = {}; }
+  const trail = await query<{ title: string }>(env.DB_WV,
+    `WITH RECURSIVE up(id, title, parent_id, depth) AS (
+       SELECT id, title, parent_id, 0 FROM wv_atlas WHERE id = ?
+       UNION ALL SELECT a.id, a.title, a.parent_id, up.depth + 1 FROM wv_atlas a JOIN up ON a.id = up.parent_id WHERE up.depth < 8)
+     SELECT title FROM up WHERE depth > 0 ORDER BY depth DESC`, [id]);
+  const parts: string[] = [];
+  if (one(d.summary)) parts.push(d.summary!.trim());
+
+  // the arc it is read in, when there is one (a list line, so the reader makes it a link)
+  if (r.arc_id) {
+    const arc = (await arcCards(env.DB_WV)).find((c) => c.id === r.arc_id) as (ArcCardOut & { phases?: { id: string; title: string }[] }) | undefined;
+    if (arc) {
+      const ph = d.phase_ref ? arc.phases?.find((x) => x.id === d.phase_ref) : undefined;
+      parts.push(ph ? `- **Read it in the arc** → [${arc.title} · ${ph.title}](${wvLink('arc', arc.id, ph.id)})`
+                    : `- **Read it as an arc** → [${arc.title}](${wvLink('arc', arc.id)})`);
+    }
+  }
+  if (one(d.span_checked)) parts.push(`## When\n\n> ${one(d.span_checked)}`);
+
+  const figures = (d.figures ?? []).filter((f) => one(f.name));
+  if (figures.length) {
+    const line = (f: (typeof figures)[number]) => [one(f.role), one(f.dates)].filter(Boolean).join(' · ');
+    parts.push(`## People\n\n` + (figures.length <= 8
+      ? fence({ kind: 'hub', term: r.title, term_ar: r.title_ar ?? undefined,
+                items: figures.map((f) => ({ icon: 'person.fill', en: one(f.name), ar: one(f.name_ar) || undefined })) }) + '\n\n'
+      : '') + figures.map((f) => `- **${one(f.name)}**${one(f.name_ar) ? ` (${one(f.name_ar)})` : ''}${line(f) ? ` — ${line(f)}` : ''}`).join('\n'));
+  }
+  const works = (d.works ?? []).filter((w) => one(w.title));
+  if (works.length) {
+    const short = (s: string) => (s.length > 22 ? s.slice(0, s.lastIndexOf(' ', 22) > 8 ? s.lastIndexOf(' ', 22) : 22) + '…' : s);
+    parts.push(`## Works\n\n` + (works.length <= 12
+      ? fence({ kind: 'timeline', items: works.map((w) => ({ icon: 'book.closed.fill', label: one(w.date) ? short(one(w.date)) : undefined,
+                                                            en: one(w.title) })) }) + '\n\n'
+      : '') + works.map((w) => `- *${one(w.title)}*${one(w.author) ? ` — ${one(w.author)}` : ''}${one(w.date) ? ` · ${one(w.date)}` : ''}`).join('\n'));
+  }
+  const themes = (d.themes ?? []).map(one).filter(Boolean);
+  if (themes.length) parts.push(`## Themes\n\n${themes.map((t) => `- ${t}`).join('\n')}`);
+
+  // what the library holds on it: its own texts first, then the ones that name it most; the whole list by link
+  const key = id.split('.').pop() ?? '';
+  if (key) {
+    const lib = await memo(env, 'corpus', `atlas-sources:v4:${id}`, () => strandSources(env, id, key)) as
+      { total: number; sources: { title: string; unit_id: string | null; url: string | null; person: string | null; date: string | null;
+                                  literature: string | null; mentions: number }[] };
+    if (lib.total) {
+      const top = [...lib.sources].sort((a, b) => (a.literature === 'primary' ? 0 : 1) - (b.literature === 'primary' ? 0 : 1)
+        || b.mentions - a.mentions).slice(0, 10);
+      const rows = top.map((x) => {
+        const href = x.unit_id ? wvLink('unit', x.unit_id) : x.url;
+        const meta = [one(x.person), one(x.date)].filter(Boolean).join(' · ');
+        return `- ${href ? `[${one(x.title)}](${href})` : one(x.title)}${meta ? ` — ${meta}` : ''}`;
+      });
+      if (lib.total > top.length) rows.push(`- [All ${lib.total} on file, by author, topic and stance](${wvLink('strand', id, r.title)})`);
+      parts.push(`## In the library\n\n${rows.join('\n')}`);
+    }
+  }
+  const further = (d.sources ?? []).filter((x) => one(x.title) && x.url);
+  if (further.length) parts.push(`## Read more\n\n${further.map((x) => `- [${one(x.title)}](${x.url})`).join('\n')}`);
+
+  const body = parts.join('\n\n');
+  return {
+    docId: r.id, slug: null, title: r.title, titleAr: r.title_ar,
+    kicker: trail.map((t) => t.title).join(' › ') || null,
+    badge: r.span ?? null, facts: null, tags: [],
+    minutes: Math.max(1, Math.round(body.split(/\s+/).filter(Boolean).length / 200)), body,
+  };
 }

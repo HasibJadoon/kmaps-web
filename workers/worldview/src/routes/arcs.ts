@@ -134,7 +134,7 @@ function shapePhase(u: UnitRow, meta: ArcMeta, counts?: { works: number; passage
 interface BlockRow {
   id: string; corpus_id: string; corpus_unit_id: string; cite_raw: string; cite_end_raw: string | null;
   text_orig: string | null; text_en: string | null; source_url: string | null; meta_json: string | null;
-  block_type: string | null; direction: string | null; lang: string | null;
+  block_type: string | null; direction: string | null; lang: string | null; cite_scheme?: string | null;
 }
 interface LinkRow {
   id: string; entity_id: string; al_concept_ref: string; link_type: string; note: string | null; quote: string | null;
@@ -144,6 +144,9 @@ interface LinkRow {
 /** "1.1" + "1.32" → "1.1–32"; "1.1.1" + "1.1.12" → "1.1.1–12"; across books "1.600–2.10". */
 function citeLabel(a: string, b: string | null) {
   if (!b || b === a) return a;
+  // "Genesis 1:1" to "Genesis 1:31" reads "Genesis 1:1–31"; to "Genesis 2:3", "Genesis 1:1–2:3"
+  const ma = a.match(/^(.*?)(\d+):(\d+)$/), mb = b.match(/^(.*?)(\d+):(\d+)$/);
+  if (ma && mb && ma[1] === mb[1]) return ma[2] === mb[2] ? `${a}–${mb[3]}` : `${a}–${mb[2]}:${mb[3]}`;
   const pa = a.split('.'), pb = b.split('.');
   if (pa.length !== pb.length) return `${a}–${b}`;
   let i = 0;
@@ -236,7 +239,8 @@ export async function arcCards(db: D1Database): Promise<ArcCardOut[]> {
 
 type BlockMeta = {
   // w: a talk's word timings — [start, end] per space-separated word of t, on the video's clock (talk_word_times.py)
-  lines?: Array<{ n: string; t: string; s?: string; w?: number[][] }>; en_alt?: string; footnotes?: string[];
+  // p: a paragraph opens at this line; h: a section heading stands before it (scripture, from the edition's USFM)
+  lines?: Array<{ n: string; t: string; s?: string; w?: number[][]; p?: boolean; h?: string }>; en_alt?: string; footnotes?: string[];
   section?: number | string; time?: { label: string; url: string | null; start?: number };
   // global WV terms said in the passage: the line, and the UTF-16 offset and length of the words
   terms?: Array<{ id: string; line: number; at: number; len: number }>;
@@ -269,7 +273,14 @@ function voicesOf(bm: BlockMeta, lines: Array<{ t: string }>, timings: boolean) 
 
 type UnitCore = { id: string; work: string; title: string; phase: string | null; labels: unknown;
                   about: unknown; video: unknown; audio: unknown; key_terms: unknown; talks: unknown;
-                  prev: unknown; next: unknown; passages: Array<Record<string, unknown>> };
+                  prev: unknown; next: unknown; passages: Array<Record<string, unknown>>;
+                  /** A book read a window at a time: how many passages it has, where the next window starts
+                   *  (null at the end) and the whole book's span — only when a window was asked for. */
+                  total?: number; next_from?: number | null; span?: string };
+
+/** About this much text in one window of a book (a few Bible chapters) — the first screen comes at once,
+ *  the rest as the reader scrolls. At least one passage, however long. */
+const WINDOW_BYTES = 40_000;
 
 /** A section of a transcript, as the unit's meta_json lists it. */
 type SectionMeta = { n: number | string; title: string; summary?: string | null; talking_points?: string[];
@@ -289,7 +300,8 @@ function headingOf(bm: { section?: number | string }, lines: Array<{ t: string }
 }
 
 /** A book's passages, the same for every reader (no links, no proposals). */
-async function buildUnit(db: D1Database, unit: string, lean: boolean): Promise<UnitCore | null> {
+async function buildUnit(db: D1Database, unit: string, lean: boolean,
+                         from: number | null = null, through: string | null = null): Promise<UnitCore | null> {
   const u = await queryOne<{ id: string; corpus_id: string; title: string; unit_index: number; meta_json: string | null; work: string; work_meta: string | null }>(db,
     `SELECT u.id, u.corpus_id, u.title, u.unit_index, u.meta_json, c.title AS work, c.meta_json AS work_meta
        FROM wv_corpus_units u JOIN wv_scriptural_corpora c ON c.id = u.corpus_id WHERE u.id = ?`, [unit]);
@@ -303,11 +315,28 @@ async function buildUnit(db: D1Database, unit: string, lean: boolean): Promise<U
   const arc = phase ? await queryOne<{ meta_json: string | null }>(db,
     `SELECT s.meta_json FROM wv_sources s JOIN wv_source_units su ON su.source_id = s.id WHERE su.id = ?`, [phase]) : null;
   const meta = parse<ArcMeta>(arc?.meta_json, {});
+  // a window of the book: from passage `from`, about WINDOW_BYTES of it, reaching at least to `through`.
+  // A talk comes whole (its video and script run as one).
+  let win: { offset: number; limit: number; total: number; next: number | null; span: string } | null = null;
+  if (from != null && !wm.video) {
+    const sizes = await query<{ id: string; cite_raw: string; cite_end_raw: string | null; n: number }>(db,
+      `SELECT id, cite_raw, cite_end_raw,
+              length(ifnull(text_orig, '')) + length(ifnull(text_en, '')) + length(ifnull(meta_json, '')) AS n
+         FROM wv_corpus_block WHERE corpus_unit_id = ? ORDER BY display_order, cite_sort`, [unit]);
+    const start = Math.min(from, sizes.length);
+    const until = through ? sizes.findIndex((x) => x.id === through) : -1;
+    let end = start, bytes = 0;
+    while (end < sizes.length && (end === start || end <= until || bytes + sizes[end].n <= WINDOW_BYTES)) bytes += sizes[end++].n;
+    const first = sizes[0], last = sizes[sizes.length - 1];
+    win = { offset: start, limit: end - start, total: sizes.length, next: end < sizes.length ? end : null,
+            span: first && last ? citeLabel(first.cite_raw, last.cite_end_raw ?? last.cite_raw) : '' };
+  }
   const [blocks, siblings] = await Promise.all([
     query<BlockRow>(db,
-      `SELECT id, corpus_id, corpus_unit_id, cite_raw, cite_end_raw, text_orig, text_en, source_url, meta_json,
+      `SELECT id, corpus_id, corpus_unit_id, cite_raw, cite_end_raw, cite_scheme, text_orig, text_en, source_url, meta_json,
               block_type, direction, lang
-         FROM wv_corpus_block WHERE corpus_unit_id = ? ORDER BY display_order`, [unit]),
+         FROM wv_corpus_block WHERE corpus_unit_id = ? ORDER BY display_order, cite_sort${win ? ' LIMIT ? OFFSET ?' : ''}`,
+      win ? [unit, win.limit, win.offset] : [unit]),
     query<{ id: string; title: string }>(db,
       `SELECT id, title FROM wv_corpus_units WHERE corpus_id = ? AND unit_index IN (?, ?) ORDER BY unit_index`,
       [u.corpus_id, u.unit_index - 1, u.unit_index + 1]),
@@ -340,6 +369,7 @@ async function buildUnit(db: D1Database, unit: string, lean: boolean): Promise<U
     // the talk as audio (R2, served by /wv/audio/:key+), on the video's clock: path is relative to /api/wv
     audio: wm.audio?.key ? { path: `audio/${wm.audio.key}`, duration: wm.audio.duration } : null,
     key_terms, talks,
+    ...(win ? { total: win.total, next_from: win.next, span: win.span } : {}),
     prev: siblings.find((s) => s.id !== u.id && s.id < u.id) ?? null,
     next: siblings.find((s) => s.id !== u.id && s.id > u.id) ?? null,
     passages: blocks.map((b, bi) => {
@@ -356,6 +386,10 @@ async function buildUnit(db: D1Database, unit: string, lean: boolean): Promise<U
         ...(bm.terms?.length ? { terms: bm.terms.map((t) => ({ ...t, name: termName.get(t.id) ?? t.id })) } : {}),
         // prose numbers every section; verse every fifth line
         prose: b.block_type === 'prose', rtl: b.direction === 'rtl', lang: b.lang,
+        // scripture cited by chapter and verse runs as one paragraph with its verse numbers in it;
+        // poetry cited by line keeps a line to a line
+        ...(b.block_type === 'verse' && /\.verse$/.test(b.cite_scheme ?? '') && b.direction !== 'rtl'
+          ? { flow: true, chapter: b.cite_raw.match(/(\d+):\d+$/)?.[1] ?? null } : {}),
         lines, en: b.text_en, en_alt: bm.en_alt ?? null, url: b.source_url,
         footnotes: bm.footnotes ?? [],
         // `audio` is the one an older app plays (English first); `voices` carries both
@@ -530,10 +564,17 @@ export function arcRoutes(router: Router<WorldviewEnv>) {
   // is about to read, from /corpus/blocks/:id/voice. Without it, the older
   // shape, `audio` included.
   dual(router, 'get', '/corpus/units/:unit', async (req, env, { unit }) => {
-    const lean = new URL(req.url).searchParams.get('lean') === '1';
+    const sp = new URL(req.url).searchParams;
+    const lean = sp.get('lean') === '1';
+    // ?from=N: one window of the book (next_from says where the next starts); ?through=<passage> stretches
+    // it to reach that passage (opening at a place, or reloading what was already read). Without it, the whole book.
+    const fromQ = sp.get('from');
+    const from = fromQ && /^\d+$/.test(fromQ) ? Number(fromQ) : null;
+    const through = from != null ? sp.get('through') : null;
     type Kept = UnitCore & { links: Record<string, LinkRow[]>; proposals: Record<string, unknown[]> };
-    const kept = await memo<Kept | null>(env, 'corpus', `unit:${unit}:${lean ? 'lean' : 'full'}:v7`, async () => {
-      const core = await buildUnit(env.DB_WV, unit, lean);
+    const key = `unit:${unit}:${lean ? 'lean' : 'full'}:${from ?? 'all'}:${through ?? ''}:v9`;
+    const kept = await memo<Kept | null>(env, 'corpus', key, async () => {
+      const core = await buildUnit(env.DB_WV, unit, lean, from, through);
       if (!core) return null;
       const ids = core.passages.map((p) => p.id as string);
       const [links, proposals] = await Promise.all([linksFor(env.DB_WV, ids), proposalsFor(env.DB_WV, ids)]);

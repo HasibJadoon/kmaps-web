@@ -1,8 +1,9 @@
 import type { Router } from '../../../shared/src/router';
-import { ok } from '../../../shared/src/response';
+import { ok, notFound } from '../../../shared/src/response';
 import { query } from '../../../shared/src/db';
 import type { WorldviewEnv } from '../env';
 import { dual } from './prefix';
+import { SRC_COLS } from '../repositories/source.repo';
 
 // Questions & claims, and the traditions, as the Atlas opens them.
 //
@@ -140,5 +141,93 @@ export function debateRoutes(router: Router<WorldviewEnv>) {
           claims: claims.filter((x) => x.tradition_id === t.id).map((x) => ({ id: x.id, title: x.title, type: x.claim_type })),
         })),
     });
+  });
+
+  // ── The traditions, light and paged ───────────────────────────────────────────────────────────────────────────
+  // /tradition-shelf sent every tradition with every book under it (292 books in one answer). These three read in
+  // steps instead: the index (groups, children nested under their parent, counts only), one tradition's page (its
+  // words, claims and topics, and how many books of each kind), and its books one kind and one page at a time.
+
+  // GET /tradition-groups — kinds of tradition in reading order; in each, the traditions with something on file
+  // (children under their parent) and, apart, the names of those with nothing read yet.
+  dual(router, 'get', '/tradition-groups', async (_req, env) => {
+    const db = env.DB_WV;
+    const rows = await query<TraditionRow & { sources: number; topics: number; claims: number }>(db,
+      `SELECT t.id, t.slug, t.title, t.title_ar, t.tradition_type, t.parent_id, t.founded_period, t.geographic_origin,
+              NULL AS core_beliefs, t.description_md,
+              (SELECT count(*) FROM wv_sources s WHERE s.tradition_id = t.id) AS sources,
+              (SELECT count(*) FROM wv_topics x WHERE x.tradition_id = t.id) AS topics,
+              (SELECT count(*) FROM wv_claims c WHERE c.tradition_id = t.id) AS claims
+         FROM wv_traditions t ORDER BY t.title`);
+    const filled = (r: (typeof rows)[number]) => r.sources + r.topics + r.claims > 0 || !!r.description_md;
+    const node = (r: (typeof rows)[number]): unknown => ({
+      id: r.id, slug: r.slug, title: r.title, title_ar: r.title_ar,
+      period: r.founded_period, origin: r.geographic_origin,
+      sources: r.sources, topics: r.topics, claims: r.claims,
+      children: rows.filter((c) => c.parent_id === r.id && filled(c)).map(node),
+    });
+    const order = ['religion', 'mysticism', 'philosophy', 'era', 'movement', 'ideology', 'discipline'];
+    const rank = (t: string) => { const i = order.indexOf(t); return i < 0 ? order.length : i; };
+    const types = [...new Set(rows.map((r) => r.tradition_type ?? 'other'))].sort((a, b) => rank(a) - rank(b));
+    const known = new Set(rows.map((r) => r.id));
+    const groups = types.map((type) => {
+      const mine = rows.filter((r) => (r.tradition_type ?? 'other') === type);
+      // a child sits under its parent; it heads its own row only when the parent is not in the store
+      const roots = mine.filter((r) => filled(r) && !(r.parent_id && known.has(r.parent_id)));
+      return {
+        type,
+        traditions: roots.sort((a, b) => (b.sources + b.topics + b.claims) - (a.sources + a.topics + a.claims)
+          || a.title.localeCompare(b.title)).map(node),
+        waiting: mine.filter((r) => !filled(r)).map((r) => ({ id: r.id, title: r.title })),
+      };
+    });
+    return ok({ total: rows.length, filled: rows.filter(filled).length, groups });
+  });
+
+  // GET /tradition-page/:id — one tradition (id or slug): its words, where it sits, its claims and topics, and its
+  // books counted by kind (the books themselves come a page at a time from /sources below).
+  dual(router, 'get', '/tradition-page/:id', async (_req, env, { id }) => {
+    const db = env.DB_WV;
+    const t = (await query<TraditionRow>(db,
+      `SELECT id, slug, title, title_ar, tradition_type, parent_id, founded_period, geographic_origin, core_beliefs,
+              description_md FROM wv_traditions WHERE id = ? OR slug = ? LIMIT 1`, [id, id]))[0];
+    if (!t) return notFound(`tradition ${id}`);
+    const [parent, children, kinds, topics, claims] = await Promise.all([
+      t.parent_id ? query<{ id: string; title: string }>(db, `SELECT id, title FROM wv_traditions WHERE id = ?`, [t.parent_id]) : [],
+      query<{ id: string; title: string; sources: number }>(db,
+        `SELECT t.id, t.title, (SELECT count(*) FROM wv_sources s WHERE s.tradition_id = t.id) AS sources
+           FROM wv_traditions t WHERE t.parent_id = ? ORDER BY t.title`, [t.id]),
+      query<{ kind: string; count: number }>(db,
+        `SELECT ifnull(source_type, 'other') AS kind, count(*) AS count FROM wv_sources WHERE tradition_id = ?
+          GROUP BY 1 ORDER BY 2 DESC, 1`, [t.id]),
+      query<{ id: string; title: string }>(db, `SELECT id, title FROM wv_topics WHERE tradition_id = ? ORDER BY title`, [t.id]),
+      query<{ id: string; title: string; type: string | null }>(db,
+        `SELECT id, title, claim_type AS type FROM wv_claims WHERE tradition_id = ? ORDER BY title`, [t.id]),
+    ]);
+    return ok({
+      id: t.id, slug: t.slug, title: t.title, title_ar: t.title_ar, type: t.tradition_type ?? 'other',
+      period: t.founded_period, origin: t.geographic_origin, beliefs: t.core_beliefs, description: t.description_md,
+      parent: parent[0] ?? null, children, kinds, topics, claims,
+    });
+  });
+
+  // GET /tradition-page/:id/sources?kind=book&page=1 — one kind of its books, a page at a time (newest kept order:
+  // by year, then title), each in the library's own shape.
+  dual(router, 'get', '/tradition-page/:id/sources', async (req, env, { id }) => {
+    const url = new URL(req.url);
+    const kind = url.searchParams.get('kind');
+    const per = 25;
+    const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
+    const where = `tradition_id = (SELECT id FROM wv_traditions WHERE id = ?1 OR slug = ?1 LIMIT 1)`
+      + (kind ? ` AND ifnull(source_type, 'other') = ?2` : '');
+    const args = kind ? [id, kind] : [id];
+    const [count, sources] = await Promise.all([
+      query<{ n: number }>(env.DB_WV, `SELECT count(*) AS n FROM wv_sources WHERE ${where}`, args),
+      query<Record<string, unknown>>(env.DB_WV,
+        `SELECT ${SRC_COLS} FROM wv_sources WHERE ${where}
+          ORDER BY published_year IS NULL, published_year, title LIMIT ${per} OFFSET ${(page - 1) * per}`, args),
+    ]);
+    const total = count[0]?.n ?? 0;
+    return ok({ kind, page, pages: Math.max(1, Math.ceil(total / per)), total, sources });
   });
 }

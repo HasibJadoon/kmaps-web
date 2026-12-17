@@ -114,7 +114,12 @@ export function positionRoutes(router: Router<WorldviewEnv>) {
     return ok({
       surah: Number(surah), ayahFrom, ayahTo,
       scopeRef: `${surah}:${ayahFrom}-${ayahTo}`,
-      pairs: rows,
+      // a summary that only repeats its title says nothing: it is sent empty, so the reader sees each line once
+      pairs: rows.map((r) => ({
+        ...r,
+        claim_summary: r.claim_summary?.trim() === r.claim.trim() ? null : r.claim_summary,
+        counter_summary: r.counter_summary?.trim() === r.counter.trim() ? null : r.counter_summary,
+      })),
 
       sides: { claim: 'Qurʾānic reading', counter: 'Secular reading' },
     });

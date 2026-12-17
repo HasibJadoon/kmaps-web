@@ -57,7 +57,9 @@ const VERSION_SQL: Record<Family, string> = {
                  (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_node_edges) || '|' ||
                  (SELECT ifnull(max(rowid), 0) FROM wv_map_features) || '|' ||
                  (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_traditions) || '|' ||
-                 (SELECT ifnull(max(rowid), 0) FROM wv_domains) AS v`,
+                 (SELECT ifnull(max(rowid), 0) FROM wv_domains) || '|' ||
+                 (SELECT count(*) || ':' || ifnull(max(updated_at), '') FROM wv_comparisons) || '|' ||
+                 (SELECT count(*) || ':' || ifnull(max(updated_at), '') FROM wv_comparison_cells) AS v`,
 };
 
 const FRESH_MS = 60_000;               // served without asking D1
@@ -70,6 +72,10 @@ interface Entry { version: string; body: string; checked: number }
 const MEM = new Map<string, Entry>();
 let memSize = 0;
 const INFLIGHT = new Map<string, Promise<string>>();
+/** Builds running in this isolate. While one runs, a memo it reads is never served stale: an outer answer (a path)
+ *  rebuilt from a stale inner one (a slice) would be kept under the new version with the old body until the hour
+ *  turned. Counted per isolate, so another request's read may also wait for a check meanwhile — slower, never wrong. */
+let building = 0;
 
 function remember(k: string, e: Entry): void {
   const old = MEM.get(k);
@@ -146,7 +152,8 @@ function refresh(env: WorldviewEnv, family: Family, k: string, kept: Entry | nul
     } catch { /* no cache table: build */ }
     if (body === null) {
       if (seen) seen.layer = 'built';
-      body = await build();
+      building++;
+      try { body = await build(); } finally { building--; }
       const write = execute(env.DB_WV,
         `INSERT OR REPLACE INTO wv_atlas_cache (key, version, body, built_at) VALUES (?, ?, ?, datetime('now'))`,
         [k, ver, body]).catch(() => { /* serving it matters more than keeping it */ });
@@ -197,7 +204,7 @@ export async function memoText(env: WorldviewEnv, family: Family, key: string, b
     if (fromEdge || fromD1) remember(k, kept);
     const age = Date.now() - kept.checked;
     if (age < FRESH_MS) { if (seen) seen.layer = fromD1 ? 'd1' : fromEdge ? 'edge' : 'mem'; return kept.body; }
-    if (age < STALE_MS && env.CTX) {
+    if (age < STALE_MS && env.CTX && building === 0) {
       env.CTX.waitUntil(refresh(env, family, k, kept, build).catch(() => { /* next reader retries */ }));
       if (seen) seen.layer = 'stale';
       return kept.body;
@@ -225,8 +232,11 @@ const CACHEABLE: Array<[RegExp, Family]> = [
   [/^\/timeline\/[^/]+$/, 'store'],
   [/^\/debates$/, 'store'],
   [/^\/big-questions(\/[^/]+)?$/, 'store'],
-  [/^\/reader\/big-question\/[^/]+$/, 'store'],
+  [/^\/reader\/(big-question|comparison)\/[^/]+$/, 'store'],
+  [/^\/reader\/atlas\/[^/]+$/, 'atlas'],
   [/^\/tradition-shelf$/, 'store'],
+  [/^\/tradition-groups$/, 'store'],
+  [/^\/tradition-page\/[^/]+(\/sources)?$/, 'store'],   // wv_traditions + wv_sources/topics/claims
   [/^\/rhetoric\/(cards|terms|devices|facets)$/, 'store'],
   [/^\/rhetoric\/terms\/[^/]+(\/cards)?$/, 'store'],
   [/^\/terms(\/tree|\/kinds)?$/, 'store'],
@@ -249,6 +259,7 @@ const CACHEABLE: Array<[RegExp, Family]> = [
   [/^\/comparisons(\/[^/]+)?$/, 'store'],
   [/^\/atlas\/sources$/, 'corpus'],
   [/^\/ui$/, 'ui'],
+  [/^\/positions\/contrast\/\d+\/\d+(-\d+)?$/, 'store'],   // wv_nodes + wv_node_edges, both in the store version
 ];
 
 function route(url: URL): { family: Family; key: string } | null {
