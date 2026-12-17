@@ -5,7 +5,6 @@
 //   (in) GET  /core/body/focus?view=today     answers with `challenge` when the plan's body_mode row has one
 //        POST /core/body/quran {done?}        today's Qurʾān ticked (done:false unticks it)
 //        POST /core/body/exercise {kind, minutes}   any exercise, any number a day
-//        POST /core/body/meal {title, kcal?}  a meal noted by hand (Claude adds kcal later)
 //
 // The challenge lives in the plan's body_mode row: `challenge: {start, days, title}` — no new table. Qurʾān ticks sit in
 // core_body_routine_done (item_key 'quran'), the per-day carrier the focus routine no longer uses for moves.
@@ -30,8 +29,9 @@ export function pillars(ps: FocusPrayer[], exercised: { minutes: number; kind: s
   const prayed = ps.filter((p) => p.prayed).length;
   const full = ps.filter((p) => p.rating === 'full').length;
   const of = ps.length || 5;
+  // Salah, Qurʾān, exercise, meal (owner's order)
   return [
-    { key: 'prayer', label: 'Prayers', icon: 'moon.stars.fill', done: prayed >= of,
+    { key: 'prayer', label: 'Salah', icon: 'moon.stars.fill', done: prayed >= of,
       line: prayed ? `${prayed} of ${of}${full ? ` · ${full} full` : ''}` : `0 of ${of}`,
       action: 'prayers',
       // each prayer as the log sheet lists it: its time, and whether it can be logged now (its time has come, not yet logged)
@@ -39,12 +39,13 @@ export function pillars(ps: FocusPrayer[], exercised: { minutes: number; kind: s
         time: p.time_label || null, can: !p.prayed && p.state !== 'not_yet' && p.state !== 'passed',
         note: p.prayed ? (p.rating === 'full' ? 'Prayed in full' : 'Prayed · farḍ only') : p.state === 'not_yet' ? `Not yet · ${p.time_label}`
           : p.state === 'missed' ? 'Missed · make it up' : p.state === 'in_progress' ? 'Praying now' : 'Open now' })) },
-    { key: 'exercise', label: 'Exercise', icon: 'figure.walk', done: !!exercised, action: 'exercise',
-      line: exercised ? `${exercised.minutes} min ${exercised.kind === 'walk' ? 'walk' : exercised.kind} · tap to add` : 'Tap to log' },
-    { key: 'meal', label: 'Meal log', icon: 'fork.knife', done: !!meal, action: 'meal',
-      line: meal ? (meal.kcal ? `${meal.kcal} kcal` : 'Logged · Claude adds kcal') : 'Tap to log · or send Claude a photo' },
     { key: 'quran', label: 'Qurʾān', icon: 'book.fill', done: quran,
       line: quran ? 'Read today' : 'Tap when you have read', action: 'quran' },
+    { key: 'exercise', label: 'Exercise', icon: 'figure.walk', done: !!exercised, action: 'exercise',
+      line: exercised ? `${exercised.minutes} min ${exercised.kind === 'walk' ? 'walk' : exercised.kind} · tap to add` : 'Tap to log' },
+    // the meal is logged with Claude only (owner 2026-12-17: "Meal via Claude, not via app")
+    { key: 'meal', label: 'Meal', icon: 'fork.knife', done: !!meal, action: null,
+      line: meal ? (meal.kcal ? `${meal.kcal} kcal · with Claude` : 'Logged with Claude') : 'Send Claude a photo' },
   ];
 }
 
@@ -99,13 +100,13 @@ export function summary(facts: Array<ReturnType<typeof dayFacts> & { future: boo
       note: `${past.reduce((a, f) => a + f.full, 0)} in full` },
     { key: 'steps', label: 'Steps a day', value: avg != null ? avg.toLocaleString('en-GB') : '—', of: stepGoal.toLocaleString('en-GB'),
       note: `${stepDays.filter((f) => (f.steps ?? 0) >= stepGoal).length} days at goal` },
-    { key: 'quran', label: 'Qurʾān', value: `${past.filter((f) => f.four[3]?.done).length}`, of: `${past.length}` },
+    { key: 'quran', label: 'Qurʾān', value: `${past.filter((f) => f.four.find((x) => x.key === 'quran')?.done).length}`, of: `${past.length}` },
   ];
 }
 
 /** The challenge as the app draws it: today's number, the four pillars, and the grid of days. */
 export async function challengeView(env: CoreEnv, me: string, ch: Challenge, today: string, pday: string,
-                                    prDays: Map<string, FocusPrayer[]>, stepGoal = 8000) {
+                                    prDays: Map<string, FocusPrayer[]>, stepGoal = 8000, lite = false) {
   const total = ch.days && ch.days > 0 && ch.days <= 366 ? ch.days : 100;
   const end = addDays(ch.start, total - 1);
   const L = await ledger(env, me, ch.start, end);
@@ -127,9 +128,10 @@ export async function challengeView(env: CoreEnv, me: string, ch: Challenge, tod
     headline: dayN ? `Day ${dayN} of ${total}` : `Starts ${ch.start}`,
     line: [`${done} day${done === 1 ? '' : 's'} complete`, run ? `${run} in a row` : null].filter(Boolean).join(' · '),
     done, run, best, left: Math.max(0, total - dayN), progress: Math.round((dayN / total) * 1000) / 1000,
-    today: todays, today_score: todays.filter((p) => p.done).length, days,
-    summary: summary(days, stepGoal),
-    log: await logSheet(env),
+    // Today (lite) needs no grid and no summary: the 100 Days tab reads them
+    today: todays, today_score: todays.filter((p) => p.done).length, days: lite ? [] : days,
+    summary: lite ? null : summary(days, stepGoal),
+    log: lite ? await logSheet(env) : null,
   };
 }
 
@@ -170,20 +172,5 @@ export function bodyChallengeRoutes(router: Router<CoreEnv>) {
     await execute(env.DB_CORE, `INSERT INTO core_body_exercise (id, owner_ref, on_date, kind, title, minutes) VALUES (?, ?, ?, ?, ?, ?)`,
       [crypto.randomUUID(), ctx.userId, today, kind, k.label, minutes]);
     return ok({ date: today, kind, minutes });
-  });
-
-  // a meal noted by hand: {title, kcal?}; Claude fills the kcal and nutrients later from the photo or the words
-  router.post('/core/body/meal', async (req, env) => {
-    const ctx = await requireAuth(req, env.JWT_SECRET);
-    if (ctx instanceof Response) return ctx;
-    const b = await readJsonObject(req) ?? {};
-    const title = String(b.title ?? '').trim().slice(0, 200);
-    if (!title) return err('bad_request', 'What did you eat?');
-    const kcal = Number.isInteger(b.kcal) && (b.kcal as number) >= 0 && (b.kcal as number) < 10000 ? b.kcal as number : 0;
-    const { tz } = await profileMode(env, ctx.userId);
-    const today = dayOf(new Date(), tz);
-    await execute(env.DB_CORE, `INSERT INTO core_body_meal (id, owner_ref, eaten_at, on_date, title, kcal, note) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [crypto.randomUUID(), ctx.userId, new Date().toISOString(), today, title, kcal, kcal ? null : 'Noted in the app · kcal to come']);
-    return ok({ date: today, title });
   });
 }

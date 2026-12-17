@@ -117,6 +117,11 @@ export function bodyRoutes(router: Router<CoreEnv>) {
     const ctx = await requireAuth(req, env.JWT_SECRET);
     if (ctx instanceof Response) return ctx;
     const me = ctx.userId;
+    // ?probe=1: only which screen this plan has (the app asks this first, so it can open My day at once)
+    if (new URL(req.url).searchParams.get('probe')) {
+      const { mode } = await profileMode(env, me);
+      return ok({ mode: mode?.focus ? 'focus' : mode ? 'child' : 'standard' });
+    }
     const [labels, profile] = await Promise.all([
       query<Label>(env.DB_CORE, `SELECT scope, key, parent, label, label_ar, detail, icon, color, sort, extra_json FROM core_app_label
                                   WHERE scope IN ('body_ui', 'body_prayer', 'body_exercise', 'body_nutrient', 'body_macro', 'body_weight') ORDER BY scope, sort`),

@@ -157,7 +157,7 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
   const stepGoal = mode?.steps?.goal ?? 8000;
   const histFrom = addDays(today, -400);
   const [pr, weights, walks] = await Promise.all([
-    focusPrayers(env, me, view === 'today' ? [addDays(today, -60), mode?.challenge?.start ?? today].sort()[0]! : from,
+    focusPrayers(env, me, view === 'today' ? [addDays(today, -60), mode?.reckon_since ?? mode?.challenge?.start ?? addDays(today, -60)].sort()[1]! : from,
       view === 'today' || view === 'days' ? addDays(today, 1) : to),
     query<{ on_date: string; kg: number }>(env.DB_CORE, `SELECT on_date, kg FROM core_body_weight WHERE owner_ref = ? ORDER BY on_date`, [me]),
     query<{ on_date: string }>(env.DB_CORE, `SELECT DISTINCT on_date FROM core_body_exercise WHERE owner_ref = ? AND on_date >= ?`,
@@ -194,8 +194,13 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
     const nowMs = pr.now.getTime();
     const now = nowOf(todays, walk, walked.has(today), owed, nowMs);
     if (now.ends_at) now.countdown = `until ${hhmm(now.ends_at, tz)}`;
-    // the iPhone's steps (Apple Health), sent up by the app: today against the goal, and the last seven days
-    const L = await ledger(env, me, addDays(today, -6), today);
+    // the iPhone's steps (Apple Health), sent up by the app: today against the goal, and the last seven days.
+    // Everything else Today needs is read at the same time.
+    const [L, meal, challenge] = await Promise.all([
+      ledger(env, me, addDays(today, -6), today),
+      todayMeal(env, me, today, link),
+      mode?.challenge?.start ? challengeView(env, me, mode.challenge, today, pday, pr.days, stepGoal, true) : null,
+    ]);
     const stToday = L.steps.get(today);
     const steps = {
       today: stToday?.steps ?? 0, goal: stepGoal, km: stToday?.km ?? null,
@@ -209,10 +214,10 @@ export async function focusView(env: CoreEnv, me: string, view: 'today' | 'week'
     return {
       ...base, date: pday, date_label: dayLabel(pday),
       now, day: dayLine(todays, walk, walked.has(today)),
-      meal: await todayMeal(env, me, today, link),
+      meal,
       meal_empty: 'Not logged yet · send Claude a photo',
       steps,
-      challenge: mode?.challenge?.start ? await challengeView(env, me, mode.challenge, today, pday, pr.days, stepGoal) : null,
+      challenge,
     };
   }
   const weightOn = new Map(weights.map((w) => [w.on_date, w.kg]));

@@ -9,7 +9,7 @@ const p = (key: string, prayed: boolean, rating: FocusPrayer['rating'] = null, s
 test('a day is four pillars: prayers, exercise, meal, Qurʾān', () => {
   const five = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].map((k, i) => p(k, true, i < 2 ? 'full' : 'fard'));
   const ps = pillars(five, { minutes: 30, kind: 'walk' }, { kcal: 900 }, true);
-  assert.deepEqual(ps.map((x) => x.key), ['prayer', 'exercise', 'meal', 'quran']);
+  assert.deepEqual(ps.map((x) => x.key), ['prayer', 'quran', 'exercise', 'meal']);
   assert.ok(ps.every((x) => x.done));
   assert.equal(ps[0]!.line, '5 of 5 · 2 full');
   assert.deepEqual(ps[0]!.dots!.map((d) => d.way), ['full', 'full', 'fard', 'fard', 'fard']);
@@ -19,8 +19,9 @@ test('nothing done: each pillar says what to do', () => {
   const ps = pillars([p('fajr', false, null, 'missed'), p('dhuhr', false)], null, null, false);
   assert.ok(ps.every((x) => !x.done));
   assert.equal(ps[0]!.dots![0]!.way, 'missed');
-  assert.equal(ps[1]!.action, 'exercise');
-  assert.equal(ps[2]!.action, 'meal');
+  assert.equal(ps[2]!.action, 'exercise');
+  assert.equal(ps[3]!.action, null);
+  assert.equal(ps[3]!.line, 'Send Claude a photo');
   assert.equal(ps[0]!.action, 'prayers');
   assert.equal(ps[0]!.dots![0]!.can, true);
   assert.equal(ps[0]!.dots![0]!.note, 'Missed · make it up');
