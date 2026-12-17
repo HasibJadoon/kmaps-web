@@ -415,3 +415,12 @@ test('a workspace named in two scripts shows its Latin name in the narrow cell; 
   assert.equal(shortName('Cybernetics — Hasib & Arham'), 'Cybernetics — Hasib & Arham');
   assert.equal(shortName('دو زاویہ'), 'دو زاویہ');
 });
+
+import { episodeSteps } from '../src/routes/research';
+test('an episode walks the same six steps, topic to recording, for any subject', () => {
+  const p = (id: string, kind: string, discussion?: { analysed: boolean }) => ({ id, kind, discussion } as never);
+  const s = episodeSteps([p('qr-page:dz-qr:001:topic', 'Topic'), p('qr-page:dz-qr:001:research', 'Research'),
+    p('qr-page:dz-qr:001:talk-2026-12-20', 'Discussion', { analysed: false })]);
+  assert.deepEqual(s.map((x) => [x.key, x.done]), [['topic', true], ['research', true], ['discussions', true], ['analysis', false], ['flow', false], ['record', false]]);
+  assert.equal(episodeSteps([])[0].done, false);
+});

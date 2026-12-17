@@ -31,6 +31,11 @@ service = "km-studio-worker"
 binding = "WORLDVIEW"
 service = "km-worldview-worker"
 
+# A Qurʾān episode's research pages live in the Qurʾān's own database (/qr/research/…), the same structure.
+[[services]]
+binding = "QURAN"
+service = "km-quran-worker"
+
 # Deck search finds by root through AL's root table (/al/lookup/roots): جدل, ج د ل, jdl, a word of the root.
 [[services]]
 binding = "AR_LINGUISTICS"

@@ -12,6 +12,9 @@ export interface ContentEnv {
   /** km-worldview-worker: an episode's research pages, kept in Worldview's own database (Research lists them). */
   WORLDVIEW?: Fetcher;
 
+  /** km-quran-worker: a Qurʾān episode's research pages, kept in the Qurʾān's own database (qr_episode_page). */
+  QURAN?: Fetcher;
+
   /** km-ar-linguistics-worker: deck search finds by root through its root table (/al/lookup/roots). */
   AR_LINGUISTICS?: Fetcher;
 

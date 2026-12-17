@@ -343,18 +343,47 @@ function pinCards(pins: KindRow[], all: ResearchItem[], shelves: KindRow[], leav
 interface WvPage { id: string; title: string; subtitle: string | null; lede: string | null; icon: string; kind: string;
   authorId: string; authorName: string; mine: boolean; sharedWith: string | null; updatedAt: string; minutes: number; seq?: number;
   /** A page that is a screen of its own (the References hub) names where it opens. */
-  opens?: string | null }
+  opens?: string | null;
+  /** A recorded discussion, and whether Claude has read it. */
+  discussion?: { analysed: boolean } }
 const WV_PAGE = /^wv-page:/;
+const QR_PAGE = /^qr-page:/;
+/** Where an episode's research is kept, by its series: a Qurʾān episode in the Qurʾān's database, the rest in
+ *  Worldview's (owner 2026-12-18: "same structure for both"). */
+const pagesHome = (env: ContentEnv, episode: string): { fetcher: Fetcher | undefined; base: string } =>
+  /^EP:dz-qr:/.test(episode) ? { fetcher: env.QURAN, base: 'https://km-quran/qr' } : { fetcher: env.WORLDVIEW, base: 'https://km-worldview/wv' };
 async function wvPages(req: Request, env: ContentEnv, episode: string): Promise<WvPage[]> {
-  if (!env.WORLDVIEW) return [];
+  const home = pagesHome(env, episode);
+  if (!home.fetcher) return [];
   try {
-    const r = await env.WORLDVIEW.fetch(new Request(`https://km-worldview/wv/research/episode/${encodeURIComponent(episode)}`,
+    const r = await home.fetcher.fetch(new Request(`${home.base}/research/episode/${encodeURIComponent(episode)}`,
       { headers: { Authorization: req.headers.get('Authorization') ?? '', 'X-KM-User-Id': req.headers.get('X-KM-User-Id') ?? '' } }));
     if (!r.ok) return [];
     const body = (await r.json()) as { data?: { pages?: WvPage[] } };
     return Array.isArray(body.data?.pages) ? body.data!.pages! : [];
   } catch { return []; }
 }
+/** The episode's way from topic to recording, the same six steps for every subject (owner 2026-12-18: "Select topic,
+ *  research, log discussions, Claude's analysis, master flow, discuss on the master flow until fluent, then record"),
+ *  each done or not by what is filed to the episode. */
+export interface EpisodeStep { n: number; key: string; title: string; hint: string; done: boolean; count: number | null }
+export function episodeSteps(pages: WvPage[]): EpisodeStep[] {
+  const has = (re: RegExp) => pages.filter((p) => re.test(`${p.id} ${p.kind}`));
+  const talks = pages.filter((p) => p.discussion);
+  const analysed = talks.filter((p) => p.discussion?.analysed);
+  const research = pages.filter((p) => !p.discussion && !/:(topic|master-flow|prep-sheet|talking-points|record)/.test(p.id));
+  const flow = has(/:(master-flow|prep-sheet)\b|Master flow/i);
+  const recorded = has(/:record\b|Recorded/i);
+  return [
+    { n: 1, key: 'topic', title: 'Topic', hint: 'What the episode asks, and the passages or texts it reads', done: pages.length > 0, count: null },
+    { n: 2, key: 'research', title: 'Research', hint: 'Sources, references, clips and notes', done: research.length > 0, count: research.length || null },
+    { n: 3, key: 'discussions', title: 'Discussions', hint: 'Each raw talk, logged with its text', done: talks.length > 0, count: talks.length || null },
+    { n: 4, key: 'analysis', title: "Claude's analysis", hint: 'Weak points, the flow of the arguments, what to keep', done: talks.length > 0 && analysed.length === talks.length, count: analysed.length || null },
+    { n: 5, key: 'flow', title: 'Master flow', hint: 'The questions in order, with what to say', done: flow.length > 0, count: null },
+    { n: 6, key: 'record', title: 'Practise, then record', hint: 'Talk the master flow until fluent, then record', done: recorded.length > 0, count: null },
+  ];
+}
+
 function pageItem(p: WvPage, episode: string, v: Vocab, domain: string | null): ResearchItem {
   const ep = v.eps.find((e) => e.ref === episode) ?? null;
   const ser = ep ? v.series.find((s) => s.id === ep.series) ?? null : null;
@@ -368,7 +397,7 @@ function pageItem(p: WvPage, episode: string, v: Vocab, domain: string | null): 
     line: [ep?.title, `${p.minutes} min`].filter(Boolean).join(' · '),
     facts: [{ key: 'owner', label: 'Belongs to', value: p.mine ? 'Me' : p.authorName, icon: 'person' },
       ...(p.sharedWith ? [{ key: 'workspace', label: 'Workspace', value: shortName(p.sharedWith), icon: 'person.2' }] : []),
-      { key: 'kept', label: 'Kept in', value: 'Worldview', icon: 'globe' }],
+      /^EP:dz-qr:/.test(episode) ? { key: 'kept', label: 'Kept in', value: 'Qurʾān', icon: 'book' } : { key: 'kept', label: 'Kept in', value: 'Worldview', icon: 'globe' }],
     refs: [], parts: null, drill: false, parent: null, card: typeof p.seq === 'number' ? p.seq : null,
     ...(p.opens ? { opens: p.opens } : {}),
   };
@@ -562,7 +591,10 @@ export function researchRoutes(router: Router<ContentEnv>) {
       .map((i) => (minimal && !asBanks ? { ...i, drill: i.children > 0 } : i));
     const own = others.length ? (await itemsFor(env, user, circles, v, { ids: others.map((i) => i.id) })).map((i) => ({ ...i, drill: i.children > 0 })) : [];
     // an episode's place: its pages kept in Worldview come first (the preparation sheet, the talking points, the hub, …)
-    const wv = flat && !f.kind && f.episode ? (await wvPages(req, env, f.episode)).map((p) => pageItem(p, f.episode!, v, scope?.key ?? null)) : [];
+    const wvRaw = flat && !f.kind && f.episode ? await wvPages(req, env, f.episode) : [];
+    const wv = wvRaw.map((p) => pageItem(p, f.episode!, v, scope?.key ?? null));
+    // the episode's six steps, topic to recording, for any episode picked
+    const epSteps = flat && !f.kind && f.episode && f.episode !== NONE ? episodeSteps(wvRaw) : null;
     // an episode's cards in their places (Master · Resources · Questions), then its other notes as they were
     // on its episode's screen a card is named by what it is ("Questions", not "Questions · Framework and Lenses")
     const notes = [...wv, ...own, ...aside.map((i) => ({ ...i, drill: i.children > 0 }))].sort((a, b) => (a.card ?? 1e6) - (b.card ?? 1e6))
@@ -695,6 +727,10 @@ export function researchRoutes(router: Router<ContentEnv>) {
       minimal,
       // minimal: a place's other notes, under its questions
       notes,
+      // an episode's way from topic to recording (episodeSteps)
+      steps: epSteps,
+      // the episode in Studio, to go back to it
+      studio: epSteps && f.episode ? `com.kmaps.app://studio/episode/${encodeURIComponent(f.episode)}` : null,
       cards: pins.length ? pinCards(pins, all, shelves, leaves, v, scope!.key, pinPages) : table ? [] : [
         ...(place ? shelves.map((x) => {
           const held = all.filter((i) => inPlace(i) && i.kind === x.key);
@@ -718,9 +754,10 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const user = req.headers.get('X-KM-User-Id');
     if (!user) return unauthorized('Sign in required');
     // an episode's page kept in Worldview: Worldview reads it out, as the caller may see it
-    if (WV_PAGE.test(id)) {
-      if (!env.WORLDVIEW) return notFound(`page ${id}`);
-      return env.WORLDVIEW.fetch(new Request(`https://km-worldview/wv/research/page/${encodeURIComponent(id)}`,
+    if (WV_PAGE.test(id) || QR_PAGE.test(id)) {
+      const [fetcher, base] = QR_PAGE.test(id) ? [env.QURAN, 'https://km-quran/qr'] : [env.WORLDVIEW, 'https://km-worldview/wv'];
+      if (!fetcher) return notFound(`page ${id}`);
+      return fetcher.fetch(new Request(`${base}/research/page/${encodeURIComponent(id)}`,
         { headers: { Authorization: req.headers.get('Authorization') ?? '', 'X-KM-User-Id': user } }));
     }
     const circles = await circlesOf(req, env);
