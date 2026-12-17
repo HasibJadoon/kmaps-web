@@ -83,7 +83,7 @@ export function dayFacts(d: string, today: string, pday: string, prDays: Map<str
   return {
     score, done: score === 4,
     state: future ? 'future' : score === 4 ? 'done' : d === today ? 'today' : score ? 'partial' : 'missed',
-    four: ps.map((p) => ({ key: p.key, done: p.done })),
+    four: ps.map((p) => ({ key: p.key, label: p.label, done: p.done, line: p.line })),
     prayed: prayer?.dots?.filter((x) => x.way === 'full' || x.way === 'fard').length ?? 0,
     full: prayer?.dots?.filter((x) => x.way === 'full').length ?? 0,
     steps: L.steps.get(d)?.steps ?? null,
@@ -114,7 +114,11 @@ export async function challengeView(env: CoreEnv, me: string, ch: Challenge, tod
   const L = await ledger(env, me, ch.start, end);
   const days = Array.from({ length: total }, (_, i) => {
     const d = addDays(ch.start, i);
+    // a tapped day shows its four (with their lines), its prayers and its steps
+    const ps = d <= today ? (prDays.get(d === today ? pday : d) ?? []) : [];
     return { n: i + 1, date: d, tint: ROW_TINTS[Math.floor(i / 10) % ROW_TINTS.length]!, today: d === today, future: d > today,
+             label: new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }),
+             prayers: ps.map((p) => ({ key: p.key, label: p.label, state: p.state, rating: p.rating })),
              ...dayFacts(d, today, pday, prDays, L) };
   });
   const dayN = today < ch.start ? 0 : Math.min(total, days.findIndex((x) => x.date === today) + 1 || total);
