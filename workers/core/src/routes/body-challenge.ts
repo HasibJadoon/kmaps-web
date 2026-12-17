@@ -17,7 +17,7 @@ import type { CoreEnv } from '../env';
 import { addDays, dayOf, profileMode } from './body-mode';
 import type { FocusPrayer } from './body-prayer';
 
-export type Challenge = { start: string; days?: number; title?: string };
+export type Challenge = { start: string; days?: number; title?: string; weigh_every?: number };
 
 /** One colour a row of ten: red, red, orange, green, deep green, teal, blue, indigo, violet, gold. */
 export const ROW_TINTS = ['#C8342B', '#B92D2A', '#D97A1E', '#3F9A2E', '#1F6B2A', '#1E5468', '#2340B8', '#2A2C9E', '#6A2FA0', '#C9A227'];
@@ -58,14 +58,14 @@ export function pillars(ps: FocusPrayer[], exercised: { minutes: number; kind: s
 
 type Entry = { text: string; sub?: string | null };
 type Ledger = { ex: Map<string, { minutes: number; kind: string; items: Entry[] }>; meal: Map<string, { kcal: number; items: Entry[] }>;
-                quran: Map<string, Entry[]>; steps: Map<string, { steps: number; km: number | null }> };
+                quran: Map<string, Entry[]>; steps: Map<string, { steps: number; km: number | null }>; kg: Map<string, number> };
 
 const hm = (iso: string | null, tz: string) => iso
   ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }) : null;
 
 /** Everything logged between two days, but the prayers (those come from focusPrayers): totals, and each entry for the audit. */
 export async function ledger(env: CoreEnv, me: string, from: string, to: string, tz = 'Australia/Sydney'): Promise<Ledger> {
-  const [ex, meals, qr, st] = await Promise.all([
+  const [ex, meals, qr, st, wt] = await Promise.all([
     query<{ on_date: string; kind: string; title: string | null; minutes: number | null; note: string | null }>(env.DB_CORE,
       `SELECT on_date, kind, title, minutes, note FROM core_body_exercise WHERE owner_ref = ? AND on_date BETWEEN ? AND ? ORDER BY on_date, created_at`,
       [me, from, to]),
@@ -76,6 +76,8 @@ export async function ledger(env: CoreEnv, me: string, from: string, to: string,
       `SELECT on_date, note, done_at FROM core_body_routine_done WHERE owner_ref = ? AND item_key = 'quran' AND on_date BETWEEN ? AND ?`, [me, from, to]),
     query<{ on_date: string; steps: number; km: number | null }>(env.DB_CORE,
       `SELECT on_date, steps, km FROM core_body_steps WHERE owner_ref = ? AND on_date BETWEEN ? AND ?`, [me, from, to]),
+    query<{ on_date: string; kg: number }>(env.DB_CORE,
+      `SELECT on_date, kg FROM core_body_weight WHERE owner_ref = ? AND on_date BETWEEN ? AND ?`, [me, from, to]),
   ]);
   const exOn = new Map<string, { minutes: number; kind: string; items: Entry[] }>();
   for (const e of ex) {
@@ -92,7 +94,7 @@ export async function ledger(env: CoreEnv, me: string, from: string, to: string,
   }
   return { ex: exOn, meal: mealOn,
            quran: new Map(qr.map((q) => [q.on_date, [{ text: q.note ?? 'Read', sub: hm(q.done_at, tz) }]])),
-           steps: new Map(st.map((x) => [x.on_date, { steps: x.steps, km: x.km }])) };
+           steps: new Map(st.map((x) => [x.on_date, { steps: x.steps, km: x.km }])), kg: new Map(wt.map((w) => [w.on_date, w.kg])) };
 }
 
 /** One day's four and its steps, as the week, month and 100-day grids show it. */
@@ -110,6 +112,7 @@ export function dayFacts(d: string, today: string, pday: string, prDays: Map<str
     prayed: prayer?.dots?.filter((x) => x.way === 'full' || x.way === 'fard').length ?? 0,
     full: prayer?.dots?.filter((x) => x.way === 'full').length ?? 0,
     steps: L.steps.get(d)?.steps ?? null,
+    kg: L.kg.get(d) ?? null,
   };
 }
 
@@ -151,12 +154,15 @@ export async function challengeView(env: CoreEnv, me: string, ch: Challenge, tod
   const total = ch.days && ch.days > 0 && ch.days <= 366 ? ch.days : 100;
   const end = addDays(ch.start, total - 1);
   const L = await ledger(env, me, ch.start, end, tz);
+  // the weigh-in: every 7th day from the start (the challenge's weigh_every), its kg on the day it was logged
+  const every = ch.weigh_every && ch.weigh_every > 0 ? ch.weigh_every : 7;
   const days = Array.from({ length: total }, (_, i) => {
     const d = addDays(ch.start, i);
     // a tapped day shows its four (with their lines), its prayers and its steps
     const ps = d <= today ? (prDays.get(d === today ? pday : d) ?? []) : [];
     return { n: i + 1, date: d, tint: ROW_TINTS[Math.floor(i / 10) % ROW_TINTS.length]!, today: d === today, future: d > today,
              label: new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }),
+             weigh: i % every === 0,
              prayers: ps.map((p) => ({ key: p.key, label: p.label, state: p.state, rating: p.rating })),
              ...dayFacts(d, today, pday, prDays, L, kcalGoal, exGoal) };
   });
@@ -168,11 +174,19 @@ export async function challengeView(env: CoreEnv, me: string, ch: Challenge, tod
   for (const x of days) { cur = x.done ? cur + 1 : 0; best = Math.max(best, cur); }
   const todays = today >= ch.start && today <= end
     ? pillars(prDays.get(pday) ?? [], L.ex.get(today) ?? null, L.meal.get(today) ?? null, L.quran.get(today) ?? [], kcalGoal, exGoal) : [];
+  const nextWeigh = days.find((x) => x.weigh && x.date >= today);
+  const weighToday = nextWeigh?.date === today;
+  const weigh = nextWeigh ? {
+    every, today: weighToday, logged: weighToday && L.kg.has(today), date: nextWeigh.date,
+    line: weighToday ? (L.kg.has(today) ? `Weighed today · ${L.kg.get(today)} kg` : 'Weigh-in today · tell Claude your weight')
+      : `Next weigh-in ${nextWeigh.label} · day ${nextWeigh.n}`,
+  } : null;
   const todayLabel = new Date(`${today}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   return {
     title: ch.title ?? `${total} days`, start: ch.start, end, of: total, day: dayN,
     headline: dayN ? `Day ${dayN} of ${total} · ${todayLabel}` : `Starts ${ch.start}`,
     hint: 'Tell Claude what you did — Claude logs it',
+    weigh,
     // the four, each its own chain: Today gets the runs and counts, 100 Days the chains too
     habits: habits(days, !lite),
     line: [`${done} day${done === 1 ? '' : 's'} complete`, run ? `${run} in a row` : null].filter(Boolean).join(' · '),
