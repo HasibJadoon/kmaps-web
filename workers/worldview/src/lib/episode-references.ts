@@ -33,7 +33,15 @@ export interface TalkArgument {
 }
 export interface TalkOff { from: number; to: number | null; span: string; topic: string }
 /** A recorded discussion as the hub plays it: the recording (R2), each argument from–to, the stretches off the plan. */
-export interface RefDiscussion { audio: string; seconds: number; lang: string | null; arguments: TalkArgument[]; off: TalkOff[]; line: string }
+/** Claude's reading of the talk: a verdict, its weak and strong moments (each where it is), how it moved, the order to keep. */
+export interface TalkAnalysis {
+  by: string; verdict: string[];
+  weak: Array<{ at: TalkAt | null; kind: string; title: string; said: string; why: string; fix: string }>;
+  strong: Array<{ at: TalkAt | null; title: string; said: string }>;
+  flow: Array<{ from: number; to: number; span: string; kind: 'on' | 'off' | 'jump'; label: string; note: string }>;
+  order: string[];
+}
+export interface RefDiscussion { audio: string; seconds: number; lang: string | null; arguments: TalkArgument[]; off: TalkOff[]; line: string; analysis: TalkAnalysis | null }
 
 export interface RefCard {
   id: string; title: string; by: string | null; line: string | null; why: string | null;
@@ -97,7 +105,29 @@ export function discussionOf(raw: unknown): RefDiscussion | null {
   const issues = args.reduce((n, a) => n + a.issues.length, 0);
   const line = [`${Math.round(seconds / 60)} min`, `${args.length} arguments`, issues ? `${issues} issues` : null,
     off.length ? `${off.length} off the plan` : null].filter(Boolean).join(' · ');
-  return { audio, seconds, lang: str(d.lang), arguments: args, off, line };
+  return { audio, seconds, lang: str(d.lang), arguments: args, off, line, analysis: analysisOf(d.analysis) };
+}
+
+/** Claude's analysis as the hub draws it (meta.discussion.analysis), times read as clocks; null when there is none. */
+export function analysisOf(raw: unknown): TalkAnalysis | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const a = raw as Record<string, unknown>;
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') as Record<string, unknown>[] : []);
+  const texts = (v: unknown) => (Array.isArray(v) ? v.map(str).filter((x): x is string => !!x) : []);
+  const flow = list(a.flow).flatMap((f) => {
+    const from = num(f.from), to = num(f.to);
+    if (from === null || to === null) return [];
+    const kind = f.kind === 'off' || f.kind === 'jump' ? f.kind : 'on';
+    return [{ from, to, span: `${clockOf(from)}–${clockOf(to)}`, kind: kind as 'on' | 'off' | 'jump', label: str(f.label) ?? '', note: str(f.note) ?? '' }];
+  }).sort((x, y) => x.from - y.from);
+  const out: TalkAnalysis = {
+    by: str(a.by) ?? 'Claude', verdict: texts(a.verdict),
+    weak: list(a.weak).map((w) => ({ at: at(w.at), kind: str(w.kind) ?? '', title: str(w.title) ?? '', said: str(w.said) ?? '',
+      why: str(w.why) ?? '', fix: str(w.fix) ?? '' })).sort((x, y) => (x.at?.at ?? 0) - (y.at?.at ?? 0)),
+    strong: list(a.strong).map((w) => ({ at: at(w.at), title: str(w.title) ?? '', said: str(w.said) ?? '' })),
+    flow, order: texts(a.order),
+  };
+  return out.verdict.length || out.weak.length || out.flow.length ? out : null;
 }
 
 const parse = (s: string | null): Record<string, unknown> => { try { const v = JSON.parse(s ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };

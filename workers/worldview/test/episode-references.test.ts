@@ -70,6 +70,8 @@ test('our recorded discussion comes first: its R2 recording, each argument from�
         issues: [{ kind: 'fix', text: 'date it', at: 61 }, { kind: 'drift', text: 'recap', at: null }] },
     ],
     off: [{ from: 673, to: 868, topic: 'history' }],
+    analysis: { verdict: ['Read the text first.'], weak: [{ at: 1645, kind: 'wrong-fact', title: 'Science', said: 's', why: 'w', fix: 'f' }, { at: 328, title: 'Grown', said: 's', why: 'w', fix: 'f' }],
+      strong: [{ at: 958, title: 'The glass', said: 's' }], flow: [{ from: 673, to: 868, kind: 'off', label: 'History', note: 'n' }, { from: 24, to: 673, kind: 'on', label: 'Opening', note: 'n' }], order: ['A', 'B'] },
   };
   const hub = referencesHub('EP:x', [src('v1', 'video', { video_id: 'abc' })],
     [{ ...page('talk', 2), discussion: d }, page('res', 3)], null);
@@ -84,6 +86,10 @@ test('our recorded discussion comes first: its R2 recording, each argument from�
   assert.equal(disc.off[0].span, '11:13–14:28');
   assert.equal(disc.line, '75 min · 2 arguments · 2 issues · 1 off the plan');
   assert.deepEqual(hub.sections[2].items.map((i) => i.id), ['res']);
+  const an = disc.analysis!;
+  assert.deepEqual(an.weak.map((w) => w.at?.label), ['05:28', '27:25'], 'weak points in talk order, as clocks');
+  assert.deepEqual(an.flow.map((f) => [f.kind, f.span]), [['on', '00:24–11:13'], ['off', '11:13–14:28']]);
+  assert.equal(an.by, 'Claude');
   assert.equal(discussionOf({ seconds: 3 }), null);
   assert.equal(clockOf(3725), '1:02:05');
 });
