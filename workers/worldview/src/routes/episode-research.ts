@@ -67,6 +67,9 @@ function card(r: PageRow, names: Map<string, string>, wsTitles: Map<string, stri
     updatedAt: r.updated_at ?? '', minutes: r.chars ? Math.max(1, Math.round(r.chars / 1200)) : minutesOf(body), link: pageLink(r.id),
     // a page that is a screen of its own (the References hub) names where it opens; others open in the reader
     opens: str(m.opens),
+    // a recorded discussion says so, and whether Claude has read it (the episode's workflow, steps 3 and 4)
+    ...(m.discussion && typeof m.discussion === 'object'
+      ? { discussion: { analysed: !!(m.discussion as Record<string, unknown>).analysis } } : {}),
   };
 }
 
