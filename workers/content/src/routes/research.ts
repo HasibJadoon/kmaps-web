@@ -536,7 +536,11 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const table = rowsRead && f.kind === 'question'
       ? { rows: rowsRead.rows.filter((r) => ofEpisode(r.bank)), banks: new Map([...rowsRead.banks].filter(([id]) => ofEpisode(id))) } : rowsRead;
     // a place's other notes, and its cards (a question bank that is a card is one of them, not rows of the table)
-    const others = flat && !f.kind ? all.filter((i) => inPlace(i) && (i.kind !== 'question' || i.card != null)) : [];
+    // on a home cut down to picks, what is filed to a picked episode lives inside that episode's card, never beside it
+    // (owner 2026-12-19: "Why final is outside" — the Final card showed on the home as well as in Ep1)
+    const pinnedEp = new Set(home ? picked.filter((x) => x.key.startsWith('episode:')).map((x) => x.key.slice('episode:'.length)) : []);
+    const others = flat && !f.kind ? all.filter((i) => inPlace(i) && (i.kind !== 'question' || i.card != null)
+      && !(i.episode && pinnedEp.has(i.episode))) : [];
     const bank = p('bank');
     // a place: the home, a subject, a series or an episode, before a sub-domain, kind, person or search is picked
     const place = !nodeId && !f.group && !f.kind && !f.person && !f.q;
