@@ -5,6 +5,7 @@ import { queryOne } from '../../../shared/src/db';
 import type { WorldviewEnv } from '../env';
 import { PeopleRepo } from '../repositories/people.repo';
 import { dual } from './prefix';
+import { linkify } from './big-questions';
 
 export function peopleRoutes(router: Router<WorldviewEnv>) {
 
@@ -36,6 +37,54 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
 
   dual(router, 'get', '/people', list);
   dual(router, 'get', '/people/:id', detail);
+
+  // One person as the one reader reads it (owner 2026-12-19: an author in the Greek arc, linked from a Research question):
+  // the bio, the fragments or works kept for them, each passage in our own texts a link, then where we use them.
+  // meta_json: fragments [{dk, gist, in, checked}] (`in` = passage ids, comma-separated, or the book that keeps it),
+  // used_in [{ref, title}] (a Research note in km_content, opened in the same reader).
+  dual(router, 'get', '/reader/person/:id', async (_req, env, { id }) => {
+    const repo = new PeopleRepo(env.DB_WV);
+    const p = await repo.findById(id) ?? await repo.findBySlug(id);
+    if (!p) return notFound(`person ${id}`);
+    const tradition = p.tradition_id
+      ? await queryOne<{ title: string }>(env.DB_WV, `SELECT title FROM wv_traditions WHERE id = ?`, [p.tradition_id]) : null;
+    let meta: { fragments?: { dk: string; gist: string; in: string; checked?: boolean }[];
+                used_in?: (string | { ref: string; title?: string })[]; greek_name?: string } = {};
+    try { meta = JSON.parse((p.meta_json as string | null) ?? '{}'); } catch { /* no meta */ }
+    const parts: string[] = [];
+    if (p.bio_md?.trim()) parts.push(p.bio_md.trim());
+    const frags = meta.fragments ?? [];
+    if (frags.length) {
+      const ours = frags.filter((f) => f.checked);
+      const elsewhere = frags.filter((f) => !f.checked);
+      const line = (f: { dk: string; gist: string; in: string }, linked: boolean) => {
+        const where = linked
+          ? f.in.split(/,\s*/).map((x, i, all) => {
+              const ref = i === 0 ? x : `${all[0]!.split(':')[0]}:${x}`;          // "…:7.49, 7.110" → two passages
+              return `[[${ref.trim()}|${ref.split(':').pop()}]]`;
+            }).join(' · ')
+          : f.in;
+        return `- **${f.dk}** · ${f.gist} · ${where}`;
+      };
+      if (ours.length) parts.push(`## In our texts\n\n${ours.map((f) => line(f, true)).join('\n')}`);
+      if (elsewhere.length) parts.push(`## Kept elsewhere, not yet in our texts\n\n${elsewhere.map((f) => line(f, false)).join('\n')}`);
+    }
+    const used = (meta.used_in ?? []).map((u) => typeof u === 'string' ? { ref: u, title: u } : u);
+    if (used.length) {
+      parts.push(`## Used in Research\n\n${used.map((u) =>
+        `::door[${u.title ?? u.ref}](com.kmaps.app://reader/cm/research/note/${encodeURIComponent(u.ref)})`).join('\n\n')}`);
+    }
+    const { text } = await linkify(env, parts.join('\n\n'), new Map());
+    const years = (y: unknown) => typeof y === 'number' ? (y < 0 ? `${-y} BC` : `${y}`) : null;
+    const span = [years(p.birth_year), years(p.death_year)].filter(Boolean).join(' – ');
+    return ok({
+      docId: p.id, slug: p.slug, title: p.name, titleAr: p.name_ar ?? null,
+      kicker: ['People', ...(tradition ? [tradition.title] : [])].join(' › '),
+      badge: p.person_type ? p.person_type.replace(/\b\w/g, (c: string) => c.toUpperCase()) : null,
+      facts: [meta.greek_name, p.era, span ? `c. ${span}` : null, p.nationality, p.affiliation].filter(Boolean) as string[],
+      tags: [], minutes: Math.max(1, Math.round(text.split(/\s+/).filter(Boolean).length / 200)), body: text,
+    });
+  });
 
   router.get('/wv/thinkers', list);
   router.get('/wv/thinkers/:id', detail);

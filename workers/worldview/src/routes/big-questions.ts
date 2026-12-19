@@ -129,7 +129,7 @@ export function bigQuestionRoutes(router: Router<WorldviewEnv>) {
 /** A write-up names other pages as [[id]] or [[id|words]]: a topic, a comparison, a passage of a text kept in WV
  *  (wv-corp-…:Genesis.1.1) or a whole text (wv-corp-plato-timaeus). Each becomes a link under its own name; an id
  *  that names nothing is dropped to its words, never shown raw. */
-async function linkify(env: WorldviewEnv, md: string, known: Map<string, string>) {
+export async function linkify(env: WorldviewEnv, md: string, known: Map<string, string>) {
   const re = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
   const named = [...new Set([...md.matchAll(re)].map((m) => m[1]!.trim()))];
   const links = new Map<string, { title: string; url: string }>();
