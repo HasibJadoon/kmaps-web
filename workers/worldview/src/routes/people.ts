@@ -40,7 +40,7 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
 
   // One person as the one reader reads it (owner 2026-12-19: an author in the Greek arc, linked from a Research question):
   // the bio, the fragments or works kept for them, each passage in our own texts a link, then where we use them.
-  // meta_json: fragments [{dk, gist, in, checked}] (`in` = passage ids, comma-separated, or the book that keeps it),
+  // meta_json: fragments [{dk, gist, in, checked, en?, en_by?}] (en = a public-domain English rendering), read_online [{title, url, note}], (`in` = passage ids, comma-separated, or the book that keeps it),
   // used_in [{ref, title}] (a Research note in km_content, opened in the same reader).
   dual(router, 'get', '/reader/person/:id', async (_req, env, { id }) => {
     const repo = new PeopleRepo(env.DB_WV);
@@ -48,7 +48,8 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
     if (!p) return notFound(`person ${id}`);
     const tradition = p.tradition_id
       ? await queryOne<{ title: string }>(env.DB_WV, `SELECT title FROM wv_traditions WHERE id = ?`, [p.tradition_id]) : null;
-    let meta: { fragments?: { dk: string; gist: string; in: string; checked?: boolean }[];
+    let meta: { fragments?: { dk: string; gist: string; in: string; checked?: boolean; en?: string; en_by?: string }[];
+                read_online?: { title: string; url: string; note?: string }[];
                 used_in?: (string | { ref: string; title?: string })[]; greek_name?: string } = {};
     try { meta = JSON.parse((p.meta_json as string | null) ?? '{}'); } catch { /* no meta */ }
     const parts: string[] = [];
@@ -57,17 +58,20 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
     if (frags.length) {
       const ours = frags.filter((f) => f.checked);
       const elsewhere = frags.filter((f) => !f.checked);
-      const line = (f: { dk: string; gist: string; in: string }, linked: boolean) => {
+      const line = (f: { dk: string; gist: string; in: string; en?: string; en_by?: string }, linked: boolean) => {
         const where = linked
           ? f.in.split(/,\s*/).map((x, i, all) => {
               const ref = i === 0 ? x : `${all[0]!.split(':')[0]}:${x}`;          // "…:7.49, 7.110" → two passages
               return `[[${ref.trim()}|${ref.split(':').pop()}]]`;
             }).join(' · ')
           : f.in;
-        return `- **${f.dk}** · ${f.gist} · ${where}`;
+        return `- **${f.dk}** · ${f.en ? `“${f.en}”${f.en_by ? ` (${f.en_by})` : ''}` : f.gist} · ${where}`;
       };
       if (ours.length) parts.push(`## In our texts\n\n${ours.map((f) => line(f, true)).join('\n')}`);
       if (elsewhere.length) parts.push(`## Kept elsewhere, not yet in our texts\n\n${elsewhere.map((f) => line(f, false)).join('\n')}`);
+    }
+    if (meta.read_online?.length) {
+      parts.push(`## Read in English\n\n${meta.read_online.map((r) => `- [${r.title}](${r.url})${r.note ? ` · ${r.note}` : ''}`).join('\n')}`);
     }
     const used = (meta.used_in ?? []).map((u) => typeof u === 'string' ? { ref: u, title: u } : u);
     if (used.length) {
