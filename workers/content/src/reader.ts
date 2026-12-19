@@ -7,6 +7,9 @@
 // quote, callout, step, listItem, table, ayah, horizontalRule — the content store's bilingual blocks, English in
 // content_text and Arabic in content_ar) is written out as reader markdown here.
 
+/** One line of a reading's contents: a heading in this reading (its `{#anchor}`) and its depth (1 = `##`, 2 = `###`). */
+export interface ReaderContentsItem { title: string; anchor: string; level: number }
+
 export interface ReaderDocument {
   docId: string;
   slug: string | null;
@@ -22,6 +25,22 @@ export interface ReaderDocument {
   voice?: unknown;
   voiceable?: boolean;
   tint?: string | null;
+  /** Its contents, when its headings carry anchors (headingContents); else the app lists its `##` bands. */
+  contents?: ReaderContentsItem[];
+}
+
+/** A page's contents from its own headings (owner 2026-12-19, an episode's Final doc: "TOC in parts · heading, sub
+ *  headings"): every `##` / `###` line that ends in `{#anchor}`, as level 1 / 2 — parts, and the flows under them.
+ *  A page with fewer than two anchored headings has none: the app then lists its `##` bands. */
+export function headingContents(body: string): ReaderContentsItem[] | undefined {
+  const out: ReaderContentsItem[] = [];
+  let fence = false;
+  for (const line of body.split('\n')) {
+    if (line.startsWith('```')) { fence = !fence; continue; }
+    const m = fence ? null : /^(#{2,3}) (.+?)\s*\{#([^}\s]+)\}\s*$/.exec(line);
+    if (m) out.push({ title: m[2]!.replace(/\*\*|__|\*/g, '').trim(), anchor: m[3]!, level: m[1]!.length - 1 });
+  }
+  return out.length >= 2 ? out : undefined;
 }
 
 export interface ReaderBlockRow {

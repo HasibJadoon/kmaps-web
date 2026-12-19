@@ -14,7 +14,7 @@ import { query, queryOne, executeBatch } from '../../../shared/src/db';
 import { typedId } from '../../../shared/src/ulid';
 import type { ContentEnv } from '../env';
 import { circlesOf, visibleTo, peopleOf, type Circle } from '../circles';
-import { minutesOf, type ReaderDocument } from '../reader';
+import { headingContents, minutesOf, type ReaderDocument } from '../reader';
 
 const HUB = 'research';
 /** Kinds with a card of their own on the hub's home, outside the sub-domains (Brainstorming, the Question bank): their
@@ -797,6 +797,7 @@ export function researchRoutes(router: Router<ContentEnv>) {
     const doc: ReaderDocument = {
       docId: item.id, slug: null, title: item.title, titleAr: null, kicker: item.kindTitle,
       badge: item.groupTitle ?? item.domainTitle, facts, tags: item.tags, minutes: minutesOf(body), body, tint: item.accent,
+      contents: headingContents(body),
     };
     return ok(doc);
   });
