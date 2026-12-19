@@ -1,7 +1,7 @@
 import type { Router } from '../../../shared/src/router';
 import { ok, notFound, created, badRequest, paginated } from '../../../shared/src/response';
 import { parsePagination } from '../../../shared/src/validate';
-import { queryOne } from '../../../shared/src/db';
+import { query, queryOne } from '../../../shared/src/db';
 import type { WorldviewEnv } from '../env';
 import { PeopleRepo } from '../repositories/people.repo';
 import { dual } from './prefix';
@@ -69,6 +69,38 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       };
       if (ours.length) parts.push(`## In our texts\n\n${ours.map((f) => line(f, true)).join('\n')}`);
       if (elsewhere.length) parts.push(`## Kept elsewhere, not yet in our texts\n\n${elsewhere.map((f) => line(f, false)).join('\n')}`);
+    }
+    // Videos about them: every clip whose meta names this person, the lecture before the popular film, each clip
+    // played in place (```track) with its script as cues, the book passages it rests on, and what to be careful of.
+    const clips = await query<{ id: string; title: string; page_start: number; page_end: number; source_title: string;
+      source_meta: string | null; meta_json: string | null }>(env.DB_WV,
+      `SELECT u.id, u.title, u.page_start, u.page_end, s.title AS source_title, s.meta_json AS source_meta, u.meta_json
+         FROM wv_source_units u JOIN wv_sources s ON s.id = u.source_id
+        WHERE u.unit_type = 'clip' AND json_extract(u.meta_json, '$.person') = ?
+        ORDER BY json_extract(s.meta_json, '$.literature') = 'popular', s.id, u.unit_index`, [p.id]);
+    if (clips.length) {
+      const out: string[] = ['## Videos'];
+      let at = '';
+      for (const c of clips) {
+        let m: { youtube?: string; use?: string; careful?: string; cues?: [number, string][];
+                 books?: { dk: string; en?: string; en_by?: string; passage?: string; where?: string }[] } = {};
+        let sm: { creator?: string; kind?: string; reliability?: string; date?: string } = {};
+        try { m = JSON.parse(c.meta_json ?? '{}'); sm = JSON.parse(c.source_meta ?? '{}'); } catch { /* bare clip */ }
+        if (!m.youtube) continue;
+        if (c.source_title !== at) {
+          at = c.source_title;
+          out.push(`### ${c.source_title}\n\n${[sm.creator, sm.kind, sm.date?.slice(0, 4)].filter(Boolean).join(' · ')}${sm.reliability ? `\n\n*${sm.reliability}*` : ''}`);
+        }
+        const track = { youtube: m.youtube, start: c.page_start, end: c.page_end, seconds: c.page_end - c.page_start, label: c.title, lang: 'en' };
+        const lines = [`**${c.title}**`, m.use ?? '', '```track\n' + JSON.stringify(track) + '\n```',
+          (m.cues ?? []).map(([o, t]) => `::cue[${Number(o).toFixed(1)}] ${t}`).join('\n')];
+        if (m.careful) lines.push(`> **Be careful:** ${m.careful}`);
+        if (m.books?.length) {
+          lines.push(`**In the books**\n\n${m.books.map((b) => `- **${b.dk}** · ${b.en ? `“${b.en}”${b.en_by ? ` (${b.en_by})` : ''}` : ''} · ${b.passage ? `[[${b.passage}|${b.where ?? b.passage}]]` : (b.where ?? '')}`).join('\n')}`);
+        }
+        out.push(lines.filter(Boolean).join('\n\n'));
+      }
+      if (out.length > 1) parts.push(out.join('\n\n'));
     }
     if (meta.read_online?.length) {
       parts.push(`## Read in English\n\n${meta.read_online.map((r) => `- [${r.title}](${r.url})${r.note ? ` · ${r.note}` : ''}`).join('\n')}`);
