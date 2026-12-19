@@ -82,18 +82,21 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       const out: string[] = ['## Videos'];
       let at = '';
       for (const c of clips) {
-        let m: { youtube?: string; use?: string; careful?: string; cues?: [number, string][];
+        let m: { youtube?: string; use?: string; careful?: string; cues?: [number, string][]; talk_block?: string;
                  books?: { dk: string; en?: string; en_by?: string; passage?: string; where?: string }[] } = {};
-        let sm: { creator?: string; kind?: string; reliability?: string; date?: string } = {};
+        let sm: { creator?: string; kind?: string; reliability?: string; date?: string; corpus_id?: string } = {};
         try { m = JSON.parse(c.meta_json ?? '{}'); sm = JSON.parse(c.source_meta ?? '{}'); } catch { /* bare clip */ }
         if (!m.youtube) continue;
         if (c.source_title !== at) {
           at = c.source_title;
-          out.push(`### ${c.source_title}\n\n${[sm.creator, sm.kind, sm.date?.slice(0, 4)].filter(Boolean).join(' · ')}${sm.reliability ? `\n\n*${sm.reliability}*` : ''}`);
+          out.push(`### ${c.source_title}\n\n${[sm.creator, sm.kind, sm.date?.slice(0, 4)].filter(Boolean).join(' · ')}${sm.reliability ? `\n\n*${sm.reliability}*` : ''}`
+            // the whole video as a talk: its player over the script that follows it, as every Worldview talk plays
+            + (sm.corpus_id ? `\n\n[[${sm.corpus_id}|▶ Listen to the whole talk, with its script]]` : ''));
         }
         const track = { youtube: m.youtube, start: c.page_start, end: c.page_end, seconds: c.page_end - c.page_start, label: c.title, lang: 'en' };
         const lines = [`**${c.title}**`, m.use ?? '', '```track\n' + JSON.stringify(track) + '\n```',
           (m.cues ?? []).map(([o, t]) => `::cue[${Number(o).toFixed(1)}] ${t}`).join('\n')];
+        if (m.talk_block) lines.push(`[[${m.talk_block}|▶ Play from here in the talk]]`);
         if (m.careful) lines.push(`> **Be careful:** ${m.careful}`);
         if (m.books?.length) {
           lines.push(`**In the books**\n\n${m.books.map((b) => `- **${b.dk}** · ${b.en ? `“${b.en}”${b.en_by ? ` (${b.en_by})` : ''}` : ''} · ${b.passage ? `[[${b.passage}|${b.where ?? b.passage}]]` : (b.where ?? '')}`).join('\n')}`);
