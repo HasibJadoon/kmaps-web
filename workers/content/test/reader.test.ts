@@ -61,8 +61,8 @@ test('contents from anchored headings: parts (##) and the flows under them (###)
     + '### 1 · What is a **framework**? {#f01}\n\n**1 · Ask**\n\n### 2 · Where does the lens come from? {#f02}';
   assert.deepEqual(headingContents(md), [
     { title: '01:00 · Part 1 · What a framework is', anchor: 'part1', level: 1 },
-    { title: '1 · What is a framework?', anchor: 'f01', level: 2 },
-    { title: '2 · Where does the lens come from?', anchor: 'f02', level: 2 },
+    { title: '\u2003\u2003↳ 1 · What is a framework?', anchor: 'f01', level: 2 },
+    { title: '\u2003\u2003↳ 2 · Where does the lens come from?', anchor: 'f02', level: 2 },
   ]);
   assert.equal(headingContents('## One {#a}\n\n## Two'), undefined);
 });

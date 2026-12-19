@@ -38,7 +38,12 @@ export function headingContents(body: string): ReaderContentsItem[] | undefined 
   for (const line of body.split('\n')) {
     if (line.startsWith('```')) { fence = !fence; continue; }
     const m = fence ? null : /^(#{2,3}) (.+?)\s*\{#([^}\s]+)\}\s*$/.exec(line);
-    if (m) out.push({ title: m[2]!.replace(/\*\*|__|\*/g, '').trim(), anchor: m[3]!, level: m[1]!.length - 1 });
+    if (!m) continue;
+    const title = m[2]!.replace(/\*\*|__|\*/g, '').trim();
+    const level = m[1]!.length - 1;
+    // a flow sits clearly under its part (owner 2026-12-19: "should be indented so clearly can see"): two em spaces and
+    // an arrow, on top of the app's own indent, so the line reads as inside the part above it
+    out.push({ title: level > 1 ? `\u2003\u2003↳ ${title}` : title, anchor: m[3]!, level });
   }
   return out.length >= 2 ? out : undefined;
 }
