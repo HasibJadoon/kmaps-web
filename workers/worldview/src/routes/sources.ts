@@ -100,7 +100,11 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
       `SELECT u.id FROM wv_corpus_units u JOIN wv_scriptural_corpora c ON c.id = u.corpus_id
         WHERE json_extract(c.meta_json, '$.wv_source_id') = ? ORDER BY u.unit_index LIMIT 1`,
     ).bind(id).first<{ id: string }>();
-    return ok({ ...withSourceTypeLabel(source), units, reader_unit: reader?.id ?? null });
+    // a video with no script yet still plays, in place: its YouTube id, read off its link
+    const yt = !units.length && !reader ? String((source as { url?: string | null }).url ?? '')
+      .match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/)?.[1] : undefined;
+    return ok({ ...withSourceTypeLabel(source), units, reader_unit: reader?.id ?? null,
+      watch: yt ? { provider: 'youtube', id: yt } : null });
   });
 
   router.post('/worldview/source', async (req, env) => {
