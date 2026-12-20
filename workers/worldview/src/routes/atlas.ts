@@ -333,8 +333,8 @@ type StrandRow = {
 };
 type StrandGroup = { key: string; title: string; section: string | null; line: string | null; count: number; person_ref: string | null; ids: string[] };
 
-const PERSON_SECTION: Record<string, string> = { scholar: 'Scholars', thinker: 'Thinkers', philosopher: 'Philosophers', theologian: 'Theologians', historian: 'Historians', writer: 'Writers', poet: 'Poets' };
-const SECTION_ORDER = ['Scholars', 'Thinkers', 'Philosophers', 'Theologians', 'Historians', 'Writers', 'Poets', 'Others'];
+export const PERSON_SECTION: Record<string, string> = { scholar: 'Scholars', thinker: 'Thinkers', philosopher: 'Philosophers', theologian: 'Theologians', historian: 'Historians', writer: 'Writers', poet: 'Poets' };
+export const SECTION_ORDER = ['Scholars', 'Thinkers', 'Philosophers', 'Theologians', 'Historians', 'Writers', 'Poets', 'Others'];
 const themeTitle = (t: string) => t.split('/').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' / ');
 
 /** The sources on one strand, and five ways to read them: by author, topic (the strand's arc phases), theme,

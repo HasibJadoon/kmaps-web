@@ -5,6 +5,7 @@ import { query } from '../../../shared/src/db';
 import type { WorldviewEnv } from '../env';
 import { SourceRepo } from '../repositories/source.repo';
 import { softFail } from '../../../shared/src/soft-fail';
+import { libraryLenses, type LibraryWork, type Named, type Person } from '../lib/library-lenses';
 import { withSourceTypeLabel, withUnitTypeLabel, withNoteKindLabel, withEraShortLabel } from '../lib/value-labels';
 
 export function sourceRoutes(router: Router<WorldviewEnv>) {
@@ -35,8 +36,19 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
   // first page — 100 of 600+). Kept by the worker cache (family store) and on the device.
   for (const p of ['/wv/library', '/worldview/library']) {
     router.get(p, async (_req, env) => {
-      const rows = (await new SourceRepo(env.DB_WV).libraryIndex()).map(withSourceTypeLabel);
-      return ok({ total: rows.length, sources: rows });
+      const [rows, fields, traditions, people] = await Promise.all([
+        new SourceRepo(env.DB_WV).libraryIndex(),
+        query<Named>(env.DB_WV, `SELECT slug AS id, title, title_ar FROM wv_domains`).catch(softFail([] as Named[])),
+        query<Named>(env.DB_WV, `SELECT id, title, title_ar FROM wv_traditions`).catch(softFail([] as Named[])),
+        query<Person>(env.DB_WV, `
+          SELECT id, name_en AS name, name_ar, person_type,
+                 CASE WHEN birth_year IS NULL AND death_year IS NULL THEN NULL
+                      ELSE ifnull(birth_year, '?') || '–' || ifnull(death_year, '') END AS years
+            FROM core_person WHERE id IN (SELECT DISTINCT person_ref FROM wv_sources WHERE person_ref IS NOT NULL)`)
+          .catch(softFail([] as Person[])),
+      ]);
+      const works = rows as unknown as LibraryWork[];
+      return ok({ total: rows.length, sources: rows.map(withSourceTypeLabel), lenses: libraryLenses(works, fields, traditions, people) });
     });
   }
 

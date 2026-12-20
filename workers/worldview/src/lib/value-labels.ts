@@ -32,6 +32,14 @@ const labelOf = (map: Record<string, string>, raw: unknown, empty: string) => {
   return map[key] ?? startCase(key);
 };
 
+/** A shelf of one kind of source: its plural. */
+const SOURCE_TYPE_PLURAL: Record<string, string> = {
+  book: 'Books', article: 'Articles', essay: 'Essays', paper: 'Papers', lecture: 'Lectures', podcast: 'Podcasts',
+  video: 'Lectures & talks', website: 'Websites', document: 'Documents', scripture: 'Scripture', report: 'Reports',
+  diwan: 'Dīwāns (poetry)', artwork: 'Artworks', film: 'Films', other: 'Other sources',
+};
+export const sourceTypePlural = (t: unknown) => labelOf(SOURCE_TYPE_PLURAL, t, 'other');
+
 export const sourceTypeLabel = (t: unknown) => labelOf(SOURCE_TYPE, t, 'other');
 export const unitTypeLabel = (t: unknown) => labelOf(UNIT_TYPE, t, 'unit');
 export const noteKindLabel = (k: unknown) => labelOf(NOTE_KIND, k, 'highlight');
