@@ -8,6 +8,9 @@ import { dual } from './prefix';
 import { linkify } from './big-questions';
 import { memo } from '../cache';
 import { thinkerLenses, thinkerCard, type ThinkerRow } from '../lib/thinker-lenses';
+import { personWorks, foldTitle, type WorkNote, type LibrarySource } from '../lib/person-works';
+import { SourceRepo } from '../repositories/source.repo';
+import { withSourceTypeLabel } from '../lib/value-labels';
 
 export function peopleRoutes(router: Router<WorldviewEnv>) {
 
@@ -63,6 +66,35 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
     if (!lens || !shelf) return notFound('thinkers shelf');
     const { idx, ...card } = shelf;
     return ok({ lens: { key: lens.key, title: lens.title }, shelf: card, people: idx.map((i) => b.people[i]) });
+  });
+
+  // One person on one page: who they were (the biography as written), then every work they wrote — the library's
+  // copies open, the rest named with their year and what they are — and whether the reader holds more (fragments,
+  // videos, readings) behind a door.
+  dual(router, 'get', '/thinkers/person/:id', async (_req, env, { id }) => {
+    const repo = new PeopleRepo(env.DB_WV);
+    const p = await repo.findById(id) ?? await repo.findBySlug(id);
+    if (!p) return notFound(`person ${id}`);
+    const row = p as unknown as ThinkerRow & { person_ref?: string | null; meta_json?: string | null; tradition_id?: string | null; era?: string | null; affiliation?: string | null };
+    let meta: { works?: WorkNote[]; key_works?: string[]; fragments?: unknown[]; read_online?: unknown[]; used_in?: unknown[] } = {};
+    try { meta = JSON.parse(row.meta_json ?? '{}'); } catch { /* no meta */ }
+    const tradition = row.tradition_id
+      ? await queryOne<{ title: string }>(env.DB_WV, `SELECT title FROM wv_traditions WHERE id = ?`, [row.tradition_id]) : null;
+    const name = foldTitle(row.name);
+    const held = (await new SourceRepo(env.DB_WV).libraryIndex())
+      .filter((s) => (s.person_ref && (s.person_ref === row.id || s.person_ref === row.person_ref))
+                  || (!!name && foldTitle((s as { author?: string | null }).author) === name))
+      .map((s) => withSourceTypeLabel(s) as unknown as LibrarySource);
+    const notes: WorkNote[] = meta.works?.length ? meta.works : (meta.key_works ?? []).map((t) => ({ title: t }));
+    const works = personWorks(notes, held);
+    const clips = await queryOne<{ n: number }>(env.DB_WV,
+      `SELECT count(*) AS n FROM wv_source_units WHERE unit_type = 'clip' AND json_extract(meta_json, '$.person') = ?`, [row.id]);
+    return ok({
+      person: { ...thinkerCard(row), tradition: tradition?.title ?? null, era: row.era ?? null, affiliation: row.affiliation ?? null },
+      bio: row.bio_md?.trim() || null,
+      works, works_held: works.filter((w) => w.source).length,
+      more: !!(meta.fragments?.length || meta.read_online?.length || meta.used_in?.length || clips?.n),
+    });
   });
 
   dual(router, 'get', '/thinkers/search', async (req, env) => {
