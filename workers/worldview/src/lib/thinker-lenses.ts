@@ -30,8 +30,11 @@ const DOMAIN: Record<string, string> = {
   orientalist: 'Orientalism',
   writer: 'Literature', poet: 'Literature', essayist: 'Literature', translator: 'Literature',
   figure: 'Public life',
+  teacher: 'Scholarship & law',
+  artist: 'Art & film', director: 'Art & film',
+  body: 'Councils & bodies', channel: 'Channels',
 };
-const DOMAIN_ORDER = ['Philosophy', 'Religion & theology', 'Scholarship & law', 'History', 'Literature', 'Orientalism', 'Public life', 'Others'];
+const DOMAIN_ORDER = ['Philosophy', 'Religion & theology', 'Scholarship & law', 'History', 'Literature', 'Orientalism', 'Public life', 'Art & film', 'Councils & bodies', 'Channels', 'Others'];
 
 const startCase = (v: string) => v.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 const ordinal = (n: number) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;

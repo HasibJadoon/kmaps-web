@@ -82,8 +82,12 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
     const tradition = row.tradition_id
       ? await queryOne<{ title: string }>(env.DB_WV, `SELECT title FROM wv_traditions WHERE id = ?`, [row.tradition_id]) : null;
     const name = foldTitle(row.name);
+    // a work made by several (Sykes and Picot, a host and a guest) names each in meta.people
+    const shared = new Set((await query<{ id: string }>(env.DB_WV,
+      `SELECT s.id FROM wv_sources s, json_each(s.meta_json, '$.people') j
+        WHERE json_type(s.meta_json, '$.people') = 'array' AND json_extract(j.value, '$.id') = ?`, [row.id])).map((r) => r.id));
     const held = (await new SourceRepo(env.DB_WV).libraryIndex())
-      .filter((s) => (s.person_ref && (s.person_ref === row.id || s.person_ref === row.person_ref))
+      .filter((s) => shared.has(s.id) || (s.person_ref && (s.person_ref === row.id || s.person_ref === row.person_ref))
                   || (!!name && foldTitle((s as { author?: string | null }).author) === name))
       .map((s) => withSourceTypeLabel(s) as unknown as LibrarySource);
     const notes: WorkNote[] = meta.works?.length ? meta.works : (meta.key_works ?? []).map((t) => ({ title: t }));
@@ -96,7 +100,10 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
               json_extract(c.meta_json, '$.kind') AS kind,
               (SELECT u.id FROM wv_corpus_units u WHERE u.corpus_id = c.id ORDER BY u.unit_index LIMIT 1) AS unit
          FROM wv_scriptural_corpora c
-        WHERE json_extract(c.meta_json, '$.person') IN (?, ?) ORDER BY c.date_range, c.title`, [ref, row.id]);
+        WHERE json_extract(c.meta_json, '$.person') IN (?, ?)
+           OR (json_type(c.meta_json, '$.people') = 'array' AND EXISTS (SELECT 1 FROM json_each(c.meta_json, '$.people') j
+                WHERE json_extract(j.value, '$.id') = ?))
+        ORDER BY c.date_range, c.title`, [ref, row.id, row.id]);
     for (const t of arcTexts) {
       if (!t.unit) continue;
       const same = t.source_id ? works.find((w) => w.source?.id === t.source_id) : undefined;
