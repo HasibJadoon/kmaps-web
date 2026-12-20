@@ -1,7 +1,8 @@
-// The Library as shelves: every stored work, grouped four ways — by type, by field, by author, by tradition. Each
+// The Library as shelves: every stored work, grouped five ways — by type, field, author, tradition and century. Each
 // lens covers every work exactly once (a work with no field, author or tradition sits on that lens's last shelf), so
 // nothing on file is left off a shelf. Groups name their works by position in the `sources` list sent with them, which
 // keeps the one answer small. The app draws the shelves; all grouping, naming and ordering is done here.
+import { centuryOf, centuryTitle } from './thinker-lenses';
 import { sourceTypePlural } from './value-labels';
 import { PERSON_SECTION, SECTION_ORDER } from '../routes/atlas';
 
@@ -9,6 +10,8 @@ export interface LibraryWork {
   id: string; title: string; source_type: string | null; source_domain: string | null;
   tradition_id: string | null; person_ref: string | null; author: string | null; author_ar?: string | null;
   published_year: number | null;
+  /** The century of a work with no year (meta_json.century; negative = BC) — never a made-up year. */
+  century?: number | null;
 }
 export interface Named { id: string; title: string; title_ar: string | null; sort?: number | null }
 export interface Person { id: string; name: string; name_ar: string | null; person_type: string | null; years: string | null }
@@ -77,10 +80,19 @@ export function libraryLenses(works: LibraryWork[], fields: Named[], traditions:
     (k) => ({ ...blank, title: trad.get(k)?.title ?? startCase(k.replace(/^wv-tradition-/, '')), title_ar: trad.get(k)?.title_ar ?? null }),
     { ...blank, title: 'No tradition named' }, byCount);
 
+  // by century: its year's century, else the century the record gives it; oldest first, the undated last
+  const centuryLens = shelves(works,
+    (w) => { const c = w.published_year != null && w.published_year !== 0 ? centuryOf(w.published_year) : w.century ?? null;
+             return c == null ? null : String(c); },
+    (k) => { const c = Number(k);
+             return { ...blank, title: centuryTitle(c), line: c > 0 ? `${(c - 1) * 100 + 1}–${c * 100}` : `${-c * 100}–${(-c - 1) * 100 + 1} BC` }; },
+    { ...blank, title: 'Undated' }, (a, b) => Number(a.key) - Number(b.key));
+
   return [
     { key: 'type', title: 'By type', groups: type },
     { key: 'field', title: 'By field', groups: fieldLens },
     { key: 'author', title: 'By author', groups: author },
     { key: 'tradition', title: 'By tradition', groups: tradition },
+    { key: 'century', title: 'By century', groups: centuryLens },
   ];
 }

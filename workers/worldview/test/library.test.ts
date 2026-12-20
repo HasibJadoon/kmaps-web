@@ -58,7 +58,7 @@ test('every lens puts every work on exactly one shelf; the unnamed go on the las
     [{ id: 'religious', title: 'Religion', title_ar: 'الدين' }],
     [{ id: 'wv-tradition-islam', title: 'Islam', title_ar: 'الإسلام' }],
     [{ id: 'PN:ghazali', name: 'al-Ghazālī', name_ar: 'الغزالي', person_type: 'theologian', years: '1058–1111' }]);
-  assert.deepEqual(lenses.map((l) => l.key), ['type', 'field', 'author', 'tradition']);
+  assert.deepEqual(lenses.map((l) => l.key), ['type', 'field', 'author', 'tradition', 'century']);
   for (const l of lenses) {
     const all = l.groups.flatMap((g) => g.idx).sort();
     assert.deepEqual(all, [0, 1, 2, 3], `${l.key} covers every work once`);
