@@ -6,6 +6,8 @@ import type { WorldviewEnv } from '../env';
 import { PeopleRepo } from '../repositories/people.repo';
 import { dual } from './prefix';
 import { linkify } from './big-questions';
+import { memo } from '../cache';
+import { thinkerLenses, thinkerCard, type ThinkerRow } from '../lib/thinker-lenses';
 
 export function peopleRoutes(router: Router<WorldviewEnv>) {
 
@@ -37,6 +39,39 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
   };
 
   dual(router, 'get', '/people', list);
+
+  // The Thinkers as shelves, a slice at a time (as the Library): GET /thinkers the shelves only — by century, by
+  // domain — with counts and a preview; /thinkers/shelf?lens=&key= a shelf's people; /thinkers/search?q= on the
+  // server. Built once per version of the store (memo), each answer kept again by URL and on the phone.
+  const built = (env: WorldviewEnv) => memo(env, 'store', 'thinkers:built:v1', async () => {
+    const rows = await query<ThinkerRow>(env.DB_WV,
+      `SELECT id, name, name_ar, person_type, birth_year, death_year, nationality, bio_md FROM wv_people`);
+    return { people: rows.map(thinkerCard), lenses: thinkerLenses(rows) };
+  });
+  const fold = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f\u02bf\u02be'’]/g, '').toLowerCase();
+
+  dual(router, 'get', '/thinkers', async (_req, env) => {
+    const b = await built(env);
+    return ok({ total: b.people.length, lenses: b.lenses.map((l) => ({ ...l, groups: l.groups.map(({ idx: _i, ...g }) => g) })) });
+  });
+
+  dual(router, 'get', '/thinkers/shelf', async (req, env) => {
+    const url = new URL(req.url);
+    const b = await built(env);
+    const lens = b.lenses.find((l) => l.key === url.searchParams.get('lens'));
+    const shelf = lens?.groups.find((g) => g.key === url.searchParams.get('key'));
+    if (!lens || !shelf) return notFound('thinkers shelf');
+    const { idx, ...card } = shelf;
+    return ok({ lens: { key: lens.key, title: lens.title }, shelf: card, people: idx.map((i) => b.people[i]) });
+  });
+
+  dual(router, 'get', '/thinkers/search', async (req, env) => {
+    const q = fold(new URL(req.url).searchParams.get('q')).trim();
+    if (!q) return ok({ total: 0, people: [] });
+    const b = await built(env);
+    const hits = b.people.filter((p) => [p.name, p.name_ar, p.kind, p.place, p.years].some((x) => fold(x).includes(q)));
+    return ok({ total: hits.length, people: hits });
+  });
   dual(router, 'get', '/people/:id', detail);
 
   // One person as the one reader reads it (owner 2026-12-19: an author in the Greek arc, linked from a Research question):
