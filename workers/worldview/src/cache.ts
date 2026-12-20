@@ -216,7 +216,13 @@ export async function memoText(env: WorldviewEnv, family: Family, key: string, b
       return kept.body;
     }
   }
-  return refresh(env, family, k, kept, build, seen);
+  // A kept copy is never thrown away for a failed check: when D1 is busy (429 "overloaded") or a build fails, the
+  // reader gets what was kept rather than an error screen ("Couldn't load the texts", owner 2026-12-20).
+  const keptBody = kept?.body;
+  return refresh(env, family, k, kept, build, seen).catch((e) => {
+    if (keptBody !== undefined) { if (seen) seen.layer = 'stale'; return keptBody; }
+    throw e;
+  });
 }
 
 /** A value built once per version of its family. */
