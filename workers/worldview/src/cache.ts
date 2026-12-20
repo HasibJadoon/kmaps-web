@@ -126,9 +126,13 @@ async function epoch(family: Family): Promise<number> {
   } catch { return 0; }
 }
 
+/** The shape of the answers this code builds. A version sees the data, never the code, so an answer whose shape
+ *  changed would be served in its old shape until the hour turned: bump this with any such change. */
+const SHAPE = '2026-12-20.library-shelves';
+
 async function version(env: WorldviewEnv, family: Family): Promise<string> {
   const v = await queryOne<{ v: string }>(env.DB_WV, VERSION_SQL[family]);
-  return `${v?.v ?? ''}|${Math.floor(Date.now() / 3_600_000)}`;
+  return `${v?.v ?? ''}|${Math.floor(Date.now() / 3_600_000)}|${SHAPE}`;
 }
 
 /** Check a kept answer against its family's version; rebuild it if the data moved. */
