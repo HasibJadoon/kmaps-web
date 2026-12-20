@@ -40,7 +40,7 @@ test('the library index holds every work, labelled, and asks D1 to leave arcs ou
   // search: on the server, over every work
   const found = await router.handle(new Request('https://x/wv/library/search?q=work%2012'), { DB_WV: db } as WorldviewEnv);
   const fb = await found.json() as { data: { total: number } };
-  assert.equal(fb.data.total, 11);   // Work 12, Work 120–129
+  assert.equal(fb.data.total, 13);   // every word, any order: Work 12, 112, 120–129, 212
 });
 
 import { libraryLenses, type LibraryWork } from '../src/lib/library-lenses';
@@ -74,7 +74,7 @@ test('every lens puts every work on exactly one shelf; the unnamed go on the las
   assert.ok(author.some((g) => g.title === 'Imam Tom'));
   assert.equal(author.at(-1)?.title, 'Author not named');
   // by domain: al-Ghazālī's works under his domain; a work with no person by its field; the rest under Others
-  assert.deepEqual(lenses[0].groups.map((g) => [g.title, g.count]), [['Religion & theology', 2], ['Public life', 1], ['Others', 1]]);
+  assert.deepEqual(lenses[0].groups.map((g) => [g.title, g.count]), [['Religion & theology', 2], ['Political thought', 1], ['Others', 1]]);
   assert.equal(lenses[4].groups.at(-1)?.title, 'No tradition named');
   assert.equal(lenses[4].groups.at(-1)?.count, 3);
 });

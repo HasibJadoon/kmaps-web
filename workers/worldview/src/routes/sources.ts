@@ -39,7 +39,7 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
   // works (GET /library/shelf?lens=&key=); search asks the server (GET /library/search?q=). The whole shelving is
   // built once per version of the store and kept (memo); each answer is kept again by URL (cache.ts) and on the phone.
   // (GET /sources is paged at 100, and the Library once read only its first page — 100 of 600+.)
-  const built = (env: WorldviewEnv) => memo(env, 'store', 'library:built:v2', async () => {
+  const built = (env: WorldviewEnv) => memo(env, 'store', 'library:built:v3', async () => {
     const [rows, fields, traditions, people] = await Promise.all([
       new SourceRepo(env.DB_WV).libraryIndex(),
       query<Named>(env.DB_WV, `SELECT slug AS id, title, title_ar FROM wv_domains`).catch(softFail([] as Named[])),
@@ -51,9 +51,17 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
           FROM core_person WHERE id IN (SELECT DISTINCT person_ref FROM wv_sources WHERE person_ref IS NOT NULL)`)
         .catch(softFail([] as Person[])),
     ]);
-    return { sources: rows.map(withSourceTypeLabel), lenses: libraryLenses(rows as unknown as LibraryWork[], fields, traditions, people) };
+    // what search reads for each work: its own words, plus the names of the person behind it (Plato → The Republic)
+    const who = new Map(people.map((p) => [p.id, [p.name, p.name_ar]]));
+    const haystack = rows.map((r) => { const a = r as typeof r & { author?: string | null; author_ar?: string | null };
+      return fold([a.title, a.title_ar, a.author, a.author_ar, a.publisher, a.published_year,
+                   ...(who.get(a.person_ref ?? '') ?? [])].filter(Boolean).join(' · ')); });
+    return { sources: rows.map(withSourceTypeLabel), haystack,
+             lenses: libraryLenses(rows as unknown as LibraryWork[], fields, traditions, people) };
   });
-  const fold = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f\u02bf\u02be'’]/g, '').toLowerCase();
+  // Latin without accents or ʿ/ʾ; Arabic without vowel marks, its hamza seats and final forms made one
+  const fold = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f\u02bf\u02be'’\u064b-\u065f\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').toLowerCase();
 
   dual(router, 'get', '/library', async (_req, env) => {
     const b = await built(env);
@@ -75,9 +83,10 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
     const q = fold(new URL(req.url).searchParams.get('q')).trim();
     if (!q) return ok({ total: 0, sources: [] });
     const b = await built(env);
-    const hits = b.sources.filter((s) => { const a = s as typeof s & { author?: string | null; author_ar?: string | null };
-      return [a.title, a.title_ar, a.author, a.author_ar, a.publisher, a.source_type_label, a.published_year]
-      .some((x) => fold(x).includes(q)); });
+    // every word asked must be found (in any order) — "gray liberalism", "ghazali ihya"
+    const words = q.split(/\s+/).filter(Boolean);
+    const hits = b.sources.filter((s, i) => { const h = `${b.haystack[i]} · ${fold((s as { source_type_label?: string }).source_type_label)}`;
+      return words.every((w) => h.includes(w)); });
     return ok({ total: hits.length, sources: hits.slice(0, 200) });
   });
 

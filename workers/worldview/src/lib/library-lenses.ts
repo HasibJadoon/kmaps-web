@@ -59,15 +59,17 @@ export function libraryLenses(works: LibraryWork[], fields: Named[], traditions:
 
   // by domain: the same shelves as Thinkers by domain — the work goes where its maker stands; a work with no person
   // on file goes by the field it is filed under
+  const LIB_ORDER = ['Religion & theology', 'Political thought', ...DOMAIN_ORDER.filter((d) => d !== 'Religion & theology')];
   const FIELD_DOMAIN: Record<string, string> = {
     religious: 'Religion & theology', theology: 'Religion & theology', philosophical: 'Philosophy',
-    political: 'Public life', historical: 'History', literary: 'Literature', orientalism: 'Orientalism',
+    political: 'Political thought', historical: 'History', literary: 'Literature', orientalism: 'Orientalism',
   };
   void field;
+  // by what the work is about first; the maker's domain only where the work names no field of its own
   const domainLens = shelves(works,
-    (w) => DOMAIN[person.get(w.person_ref ?? '')?.person_type ?? ''] ?? FIELD_DOMAIN[w.source_domain ?? ''] ?? 'Others',
+    (w) => FIELD_DOMAIN[w.source_domain ?? ''] ?? DOMAIN[person.get(w.person_ref ?? '')?.person_type ?? ''] ?? 'Others',
     (k) => ({ ...blank, title: k }), { ...blank, title: 'Others' },
-    (a, b) => DOMAIN_ORDER.indexOf(a.key) - DOMAIN_ORDER.indexOf(b.key));
+    (a, b) => LIB_ORDER.indexOf(a.key) - LIB_ORDER.indexOf(b.key));
 
   // an author is the person row where the work names one, else the name the work carries
   const authorKey = (w: LibraryWork) => w.person_ref ?? (w.author ? `name:${w.author.trim().toLowerCase()}` : null);
