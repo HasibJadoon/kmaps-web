@@ -91,7 +91,8 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       `SELECT count(*) AS n FROM wv_source_units WHERE unit_type = 'clip' AND json_extract(meta_json, '$.person') = ?`, [row.id]);
     return ok({
       person: { ...thinkerCard(row), tradition: tradition?.title ?? null, era: row.era ?? null, affiliation: row.affiliation ?? null },
-      bio: row.bio_md?.trim() || null,
+      // passage links ([[ref|DL 9.18]]) read as their label on this page; the reader behind the door keeps them live
+      bio: row.bio_md?.trim().replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').replace(/\[\[([^\]]+)\]\]/g, (_m, r: string) => r.split(':').pop() ?? r) || null,
       works, works_held: works.filter((w) => w.source).length,
       more: !!(meta.fragments?.length || meta.read_online?.length || meta.used_in?.length || clips?.n),
     });
