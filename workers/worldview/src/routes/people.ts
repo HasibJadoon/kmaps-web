@@ -140,7 +140,9 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       const v = videos.get(c.source_id);
       if (v) v.n += 1; else videos.set(c.source_id, { c, n: 1, yt: cm.youtube ?? null });
     }
+    const inWorks = new Set(works.map((w) => w.source?.id).filter(Boolean));
     for (const { c, n, yt } of videos.values()) {
+      if (inWorks.has(c.source_id)) continue;   // already one tile under Works
       let sm: { creator?: string; video_id?: string } = {};
       try { sm = JSON.parse(c.source_meta ?? '{}'); } catch { /* bare source */ }
       const id = yt ?? sm.video_id;
