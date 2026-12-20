@@ -39,7 +39,7 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
   // works (GET /library/shelf?lens=&key=); search asks the server (GET /library/search?q=). The whole shelving is
   // built once per version of the store and kept (memo); each answer is kept again by URL (cache.ts) and on the phone.
   // (GET /sources is paged at 100, and the Library once read only its first page — 100 of 600+.)
-  const built = (env: WorldviewEnv) => memo(env, 'store', 'library:built:v3', async () => {
+  const built = (env: WorldviewEnv) => memo(env, 'store', 'library:built:v4', async () => {
     const [rows, fields, traditions, people] = await Promise.all([
       new SourceRepo(env.DB_WV).libraryIndex(),
       query<Named>(env.DB_WV, `SELECT slug AS id, title, title_ar FROM wv_domains`).catch(softFail([] as Named[])),
@@ -56,22 +56,35 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
     const haystack = rows.map((r) => { const a = r as typeof r & { author?: string | null; author_ar?: string | null };
       return fold([a.title, a.title_ar, a.author, a.author_ar, a.publisher, a.published_year,
                    ...(who.get(a.person_ref ?? '') ?? [])].filter(Boolean).join(' · ')); });
-    return { sources: rows.map(withSourceTypeLabel), haystack,
-             lenses: libraryLenses(rows as unknown as LibraryWork[], fields, traditions, people) };
+    const all = { sources: rows.map(withSourceTypeLabel), haystack,
+                  lenses: libraryLenses(rows as unknown as LibraryWork[], fields, traditions, people) };
+    // Podcasts & videos: the same Library, only what is watched or heard — shelved first by who made it
+    const keep = rows.map((r, i) => (['video', 'podcast', 'film'].includes(String(r.source_type)) ? i : -1)).filter((i) => i >= 0);
+    const mRows = keep.map((i) => rows[i]);
+    const mLenses = libraryLenses(mRows as unknown as LibraryWork[], fields, traditions, people);
+    const media = { sources: keep.map((i) => all.sources[i]), haystack: keep.map((i) => haystack[i]),
+                    lenses: [...mLenses.filter((l) => l.key === 'author').map((l) => ({ ...l, title: 'By maker' })),
+                             ...mLenses.filter((l) => l.key !== 'author')] };
+    return { ...all, media };
   });
+  // ?set=media: Podcasts & videos; otherwise the whole Library
+  const pick = async (env: WorldviewEnv, req: Request) => {
+    const b = await built(env);
+    return new URL(req.url).searchParams.get('set') === 'media' ? b.media : b;
+  };
   // Latin without accents or ʿ/ʾ; Arabic without vowel marks, its hamza seats and final forms made one
   const fold = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f\u02bf\u02be'’\u064b-\u065f\u0670\u0640]/g, '')
     .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').toLowerCase();
 
-  dual(router, 'get', '/library', async (_req, env) => {
-    const b = await built(env);
+  dual(router, 'get', '/library', async (req, env) => {
+    const b = await pick(env, req);
     return ok({ total: b.sources.length,
                 lenses: b.lenses.map((l) => ({ ...l, groups: l.groups.map(({ idx: _idx, ...g }) => g) })) });
   });
 
   dual(router, 'get', '/library/shelf', async (req, env) => {
     const url = new URL(req.url);
-    const b = await built(env);
+    const b = await pick(env, req);
     const lens = b.lenses.find((l) => l.key === url.searchParams.get('lens'));
     const shelf = lens?.groups.find((g) => g.key === url.searchParams.get('key'));
     if (!lens || !shelf) return notFound('library shelf');
@@ -82,7 +95,7 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
   dual(router, 'get', '/library/search', async (req, env) => {
     const q = fold(new URL(req.url).searchParams.get('q')).trim();
     if (!q) return ok({ total: 0, sources: [] });
-    const b = await built(env);
+    const b = await pick(env, req);
     // every word asked must be found (in any order) — "gray liberalism", "ghazali ihya"
     const words = q.split(/\s+/).filter(Boolean);
     const hits = b.sources.filter((s, i) => { const h = `${b.haystack[i]} · ${fold((s as { source_type_label?: string }).source_type_label)}`;
