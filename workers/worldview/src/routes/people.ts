@@ -107,6 +107,7 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       works.push({ title, title_ar: null, year: Number.isFinite(y) ? y : null,
         year_label: t.date_range ?? null, kind: t.kind ?? 'Text in the arcs', note: null, source: null, reader_unit: t.unit });
     }
+    works.sort((a, b) => (a.year ?? Infinity) - (b.year ?? Infinity));   // oldest first, the undated last
     // Everything else kept on them, each its own tile (owner 2026-12-20: "each work has its own tile — video, podcast —
     // each separate, not on one document"): every video clip, every fragment, every reading online, every Research
     // note. A tile carries the link that opens it — a passage or talk in the app, a page on the web.
