@@ -93,7 +93,14 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
     const repo   = new SourceRepo(env.DB_WV);
     const source = await repo.findById(id);
     if (!source) return notFound(`source ${id}`);
-    return ok({ ...withSourceTypeLabel(source), units: (await repo.allUnits(id)).map(withUnitTypeLabel) });
+    const units = (await repo.allUnits(id)).map(withUnitTypeLabel);
+    // A video, talk or book with no chapters of its own may live in an arc as a text with its
+    // video and script: name that reader so the page opens there instead of an empty contents list.
+    const reader = units.length ? null : await env.DB_WV.prepare(
+      `SELECT u.id FROM wv_corpus_units u JOIN wv_scriptural_corpora c ON c.id = u.corpus_id
+        WHERE json_extract(c.meta_json, '$.wv_source_id') = ? ORDER BY u.unit_index LIMIT 1`,
+    ).bind(id).first<{ id: string }>();
+    return ok({ ...withSourceTypeLabel(source), units, reader_unit: reader?.id ?? null });
   });
 
   router.post('/worldview/source', async (req, env) => {
