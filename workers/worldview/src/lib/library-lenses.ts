@@ -2,7 +2,7 @@
 // lens covers every work exactly once (a work with no field, author or tradition sits on that lens's last shelf), so
 // nothing on file is left off a shelf. Groups name their works by position in the `sources` list sent with them, which
 // keeps the one answer small. The app draws the shelves; all grouping, naming and ordering is done here.
-import { centuryOf, centuryTitle } from './thinker-lenses';
+import { centuryOf, centuryTitle, DOMAIN, DOMAIN_ORDER } from './thinker-lenses';
 import { sourceTypePlural } from './value-labels';
 import { PERSON_SECTION, SECTION_ORDER } from '../routes/atlas';
 
@@ -57,9 +57,17 @@ export function libraryLenses(works: LibraryWork[], fields: Named[], traditions:
   const type = shelves(works, (w) => w.source_type,
     (k) => ({ ...blank, title: sourceTypePlural(k) }), { ...blank, title: 'Other sources' }, byCount);
 
-  const fieldLens = shelves(works, (w) => w.source_domain,
-    (k) => ({ ...blank, title: field.get(k)?.title ?? startCase(k), title_ar: field.get(k)?.title_ar ?? null }),
-    { ...blank, title: 'No field named' }, byCount);
+  // by domain: the same shelves as Thinkers by domain — the work goes where its maker stands; a work with no person
+  // on file goes by the field it is filed under
+  const FIELD_DOMAIN: Record<string, string> = {
+    religious: 'Religion & theology', theology: 'Religion & theology', philosophical: 'Philosophy',
+    political: 'Public life', historical: 'History', literary: 'Literature', orientalism: 'Orientalism',
+  };
+  void field;
+  const domainLens = shelves(works,
+    (w) => DOMAIN[person.get(w.person_ref ?? '')?.person_type ?? ''] ?? FIELD_DOMAIN[w.source_domain ?? ''] ?? 'Others',
+    (k) => ({ ...blank, title: k }), { ...blank, title: 'Others' },
+    (a, b) => DOMAIN_ORDER.indexOf(a.key) - DOMAIN_ORDER.indexOf(b.key));
 
   // an author is the person row where the work names one, else the name the work carries
   const authorKey = (w: LibraryWork) => w.person_ref ?? (w.author ? `name:${w.author.trim().toLowerCase()}` : null);
@@ -89,10 +97,10 @@ export function libraryLenses(works: LibraryWork[], fields: Named[], traditions:
     { ...blank, title: 'Undated' }, (a, b) => Number(a.key) - Number(b.key));
 
   return [
-    { key: 'type', title: 'By type', groups: type },
-    { key: 'field', title: 'By field', groups: fieldLens },
-    { key: 'author', title: 'By author', groups: author },
-    { key: 'tradition', title: 'By tradition', groups: tradition },
+    { key: 'domain', title: 'By domain', groups: domainLens },
     { key: 'century', title: 'By century', groups: centuryLens },
+    { key: 'author', title: 'By thinker', groups: author },
+    { key: 'type', title: 'By type', groups: type },
+    { key: 'tradition', title: 'By tradition', groups: tradition },
   ];
 }

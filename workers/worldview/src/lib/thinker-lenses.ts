@@ -20,7 +20,7 @@ export interface ThinkerShelf {
 export interface ThinkerLens { key: string; title: string; groups: ThinkerShelf[] }
 
 // A person's kind, gathered into the domain it works in.
-const DOMAIN: Record<string, string> = {
+export const DOMAIN: Record<string, string> = {
   philosopher: 'Philosophy',
   theologian: 'Religion & theology', imam: 'Religion & theology', rabbi: 'Religion & theology',
   patriarch: 'Religion & theology', abbot: 'Religion & theology', religious_leader: 'Religion & theology',
@@ -34,7 +34,7 @@ const DOMAIN: Record<string, string> = {
   artist: 'Art & film', director: 'Art & film',
   body: 'Councils & bodies', channel: 'Channels',
 };
-const DOMAIN_ORDER = ['Philosophy', 'Religion & theology', 'Scholarship & law', 'History', 'Literature', 'Orientalism', 'Public life', 'Art & film', 'Councils & bodies', 'Channels', 'Others'];
+export const DOMAIN_ORDER = ['Philosophy', 'Religion & theology', 'Scholarship & law', 'History', 'Literature', 'Orientalism', 'Public life', 'Art & film', 'Councils & bodies', 'Channels', 'Others'];
 
 const startCase = (v: string) => v.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 const ordinal = (n: number) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;

@@ -39,7 +39,7 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
   // works (GET /library/shelf?lens=&key=); search asks the server (GET /library/search?q=). The whole shelving is
   // built once per version of the store and kept (memo); each answer is kept again by URL (cache.ts) and on the phone.
   // (GET /sources is paged at 100, and the Library once read only its first page — 100 of 600+.)
-  const built = (env: WorldviewEnv) => memo(env, 'store', 'library:built:v1', async () => {
+  const built = (env: WorldviewEnv) => memo(env, 'store', 'library:built:v2', async () => {
     const [rows, fields, traditions, people] = await Promise.all([
       new SourceRepo(env.DB_WV).libraryIndex(),
       query<Named>(env.DB_WV, `SELECT slug AS id, title, title_ar FROM wv_domains`).catch(softFail([] as Named[])),

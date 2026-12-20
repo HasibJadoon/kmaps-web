@@ -32,7 +32,7 @@ test('the library index holds every work, labelled, and asks D1 to leave arcs ou
     assert.equal(l.groups.some((g) => g.idx), false);
   }
   // a shelf, opened: its works, labelled
-  const g = body.data.lenses[0].groups[0];
+  const g = body.data.lenses.find((l: { key: string }) => l.key === 'type').groups[0];
   const shelf = await router.handle(new Request(`https://x/wv/library/shelf?lens=type&key=${g.key}`), { DB_WV: db } as WorldviewEnv);
   const sb = await shelf.json() as { data: { sources: Array<{ id: string; source_type_label?: string }> } };
   assert.equal(sb.data.sources.length, g.count);
@@ -58,13 +58,13 @@ test('every lens puts every work on exactly one shelf; the unnamed go on the las
     [{ id: 'religious', title: 'Religion', title_ar: 'الدين' }],
     [{ id: 'wv-tradition-islam', title: 'Islam', title_ar: 'الإسلام' }],
     [{ id: 'PN:ghazali', name: 'al-Ghazālī', name_ar: 'الغزالي', person_type: 'theologian', years: '1058–1111' }]);
-  assert.deepEqual(lenses.map((l) => l.key), ['type', 'field', 'author', 'tradition', 'century']);
+  assert.deepEqual(lenses.map((l) => l.key), ['domain', 'century', 'author', 'type', 'tradition']);
   for (const l of lenses) {
     const all = l.groups.flatMap((g) => g.idx).sort();
     assert.deepEqual(all, [0, 1, 2, 3], `${l.key} covers every work once`);
     for (const g of l.groups) assert.equal(g.count, g.idx.length);
   }
-  const type = lenses[0].groups;
+  const type = lenses[3].groups;
   assert.equal(type[0].title, 'Books');
   assert.deepEqual(type[0].idx, [1, 0], 'newest first');
   const author = lenses[2].groups;
@@ -73,7 +73,8 @@ test('every lens puts every work on exactly one shelf; the unnamed go on the las
   assert.equal(author[0].line, '1058–1111');
   assert.ok(author.some((g) => g.title === 'Imam Tom'));
   assert.equal(author.at(-1)?.title, 'Author not named');
-  assert.equal(lenses[1].groups[0].title, 'Religion');
-  assert.equal(lenses[3].groups.at(-1)?.title, 'No tradition named');
-  assert.equal(lenses[3].groups.at(-1)?.count, 3);
+  // by domain: al-Ghazālī's works under his domain; a work with no person by its field; the rest under Others
+  assert.deepEqual(lenses[0].groups.map((g) => [g.title, g.count]), [['Religion & theology', 2], ['Public life', 1], ['Others', 1]]);
+  assert.equal(lenses[4].groups.at(-1)?.title, 'No tradition named');
+  assert.equal(lenses[4].groups.at(-1)?.count, 3);
 });
