@@ -97,7 +97,9 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
     const ref = row.person_ref ?? row.id;
     const arcTexts = await query<{ title: string; date_range: string | null; source_id: string | null; unit: string | null; kind: string | null }>(env.DB_WV,
       `SELECT c.title, c.date_range, json_extract(c.meta_json, '$.wv_source_id') AS source_id,
-              json_extract(c.meta_json, '$.kind') AS kind,
+              COALESCE(json_extract(c.meta_json, '$.kind'),
+                (SELECT CASE s.source_type WHEN 'video' THEN 'Video' WHEN 'podcast' THEN 'Podcast' END FROM wv_sources s
+                  WHERE s.id = json_extract(c.meta_json, '$.wv_source_id'))) AS kind,
               (SELECT u.id FROM wv_corpus_units u WHERE u.corpus_id = c.id ORDER BY u.unit_index LIMIT 1) AS unit
          FROM wv_scriptural_corpora c
         WHERE json_extract(c.meta_json, '$.person') IN (?, ?)
@@ -140,9 +142,9 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       const v = videos.get(c.source_id);
       if (v) v.n += 1; else videos.set(c.source_id, { c, n: 1, yt: cm.youtube ?? null });
     }
-    const inWorks = new Set(works.map((w) => w.source?.id).filter(Boolean));
+    const inWorks = new Set(works.flatMap((w) => [w.source?.id, w.reader_unit]).filter(Boolean));
     for (const { c, n, yt } of videos.values()) {
-      if (inWorks.has(c.source_id)) continue;   // already one tile under Works
+      if (inWorks.has(c.source_id) || (c.reader && inWorks.has(c.reader))) continue;   // already one tile under Works
       let sm: { creator?: string; video_id?: string } = {};
       try { sm = JSON.parse(c.source_meta ?? '{}'); } catch { /* bare source */ }
       const id = yt ?? sm.video_id;
