@@ -3,6 +3,8 @@ import { ok, notFound, created, badRequest, paginated } from '../../../shared/sr
 import { parsePagination } from '../../../shared/src/validate';
 import { query } from '../../../shared/src/db';
 import type { WorldviewEnv } from '../env';
+import { memo } from '../cache';
+import { dual } from './prefix';
 import { SourceRepo } from '../repositories/source.repo';
 import { softFail } from '../../../shared/src/soft-fail';
 import { libraryLenses, type LibraryWork, type Named, type Person } from '../lib/library-lenses';
@@ -32,25 +34,52 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
     return paginated({ ...page, rows: page.rows.map(withSourceTypeLabel) });
   });
 
-  // The Library: every stored work in one light answer (GET /sources is paged at 100, and the Library read only its
-  // first page — 100 of 600+). Kept by the worker cache (family store) and on the device.
-  for (const p of ['/wv/library', '/worldview/library']) {
-    router.get(p, async (_req, env) => {
-      const [rows, fields, traditions, people] = await Promise.all([
-        new SourceRepo(env.DB_WV).libraryIndex(),
-        query<Named>(env.DB_WV, `SELECT slug AS id, title, title_ar FROM wv_domains`).catch(softFail([] as Named[])),
-        query<Named>(env.DB_WV, `SELECT id, title, title_ar FROM wv_traditions`).catch(softFail([] as Named[])),
-        query<Person>(env.DB_WV, `
-          SELECT id, name_en AS name, name_ar, person_type,
-                 CASE WHEN birth_year IS NULL AND death_year IS NULL THEN NULL
-                      ELSE ifnull(birth_year, '?') || '–' || ifnull(death_year, '') END AS years
-            FROM core_person WHERE id IN (SELECT DISTINCT person_ref FROM wv_sources WHERE person_ref IS NOT NULL)`)
-          .catch(softFail([] as Person[])),
-      ]);
-      const works = rows as unknown as LibraryWork[];
-      return ok({ total: rows.length, sources: rows.map(withSourceTypeLabel), lenses: libraryLenses(works, fields, traditions, people) });
-    });
-  }
+  // The Library as shelves, loaded a slice at a time. Opening the Library reads only its shelves (GET /library: four
+  // lenses — type, field, author, tradition — each shelf with its count and a preview); opening a shelf reads its
+  // works (GET /library/shelf?lens=&key=); search asks the server (GET /library/search?q=). The whole shelving is
+  // built once per version of the store and kept (memo); each answer is kept again by URL (cache.ts) and on the phone.
+  // (GET /sources is paged at 100, and the Library once read only its first page — 100 of 600+.)
+  const built = (env: WorldviewEnv) => memo(env, 'store', 'library:built:v1', async () => {
+    const [rows, fields, traditions, people] = await Promise.all([
+      new SourceRepo(env.DB_WV).libraryIndex(),
+      query<Named>(env.DB_WV, `SELECT slug AS id, title, title_ar FROM wv_domains`).catch(softFail([] as Named[])),
+      query<Named>(env.DB_WV, `SELECT id, title, title_ar FROM wv_traditions`).catch(softFail([] as Named[])),
+      query<Person>(env.DB_WV, `
+        SELECT id, name_en AS name, name_ar, person_type,
+               CASE WHEN birth_year IS NULL AND death_year IS NULL THEN NULL
+                    ELSE ifnull(birth_year, '?') || '–' || ifnull(death_year, '') END AS years
+          FROM core_person WHERE id IN (SELECT DISTINCT person_ref FROM wv_sources WHERE person_ref IS NOT NULL)`)
+        .catch(softFail([] as Person[])),
+    ]);
+    return { sources: rows.map(withSourceTypeLabel), lenses: libraryLenses(rows as unknown as LibraryWork[], fields, traditions, people) };
+  });
+  const fold = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f\u02bf\u02be'’]/g, '').toLowerCase();
+
+  dual(router, 'get', '/library', async (_req, env) => {
+    const b = await built(env);
+    return ok({ total: b.sources.length,
+                lenses: b.lenses.map((l) => ({ ...l, groups: l.groups.map(({ idx: _idx, ...g }) => g) })) });
+  });
+
+  dual(router, 'get', '/library/shelf', async (req, env) => {
+    const url = new URL(req.url);
+    const b = await built(env);
+    const lens = b.lenses.find((l) => l.key === url.searchParams.get('lens'));
+    const shelf = lens?.groups.find((g) => g.key === url.searchParams.get('key'));
+    if (!lens || !shelf) return notFound('library shelf');
+    const { idx, ...card } = shelf;
+    return ok({ lens: { key: lens.key, title: lens.title }, shelf: card, sources: idx.map((i) => b.sources[i]) });
+  });
+
+  dual(router, 'get', '/library/search', async (req, env) => {
+    const q = fold(new URL(req.url).searchParams.get('q')).trim();
+    if (!q) return ok({ total: 0, sources: [] });
+    const b = await built(env);
+    const hits = b.sources.filter((s) => { const a = s as typeof s & { author?: string | null; author_ar?: string | null };
+      return [a.title, a.title_ar, a.author, a.author_ar, a.publisher, a.source_type_label, a.published_year]
+      .some((x) => fold(x).includes(q)); });
+    return ok({ total: hits.length, sources: hits.slice(0, 200) });
+  });
 
   router.get('/worldview/sources/:id', async (_req, env, { id }) => {
     const repo   = new SourceRepo(env.DB_WV);

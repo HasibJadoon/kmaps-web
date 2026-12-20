@@ -12,7 +12,8 @@ const db = {
     const lib = /FROM wv_sources WHERE ifnull/.test(sql);
     if (lib) seen = sql;
     const results = lib ? works : [];
-    return { bind: () => ({ all: async () => ({ results }) }), all: async () => ({ results }) };
+    const stmt = { all: async () => ({ results }), first: async () => (/AS v/.test(sql) ? { v: '1' } : null), run: async () => ({}) };
+    return { ...stmt, bind: () => stmt };
   },
 } as unknown as D1Database;
 
@@ -20,15 +21,26 @@ test('the library index holds every work, labelled, and asks D1 to leave arcs ou
   const router = new Router<WorldviewEnv>();
   sourceRoutes(router);
   const res = await router.handle(new Request('https://x/wv/library'), { DB_WV: db } as WorldviewEnv);
-  const body = await res.json() as { ok: boolean; data: { total: number; sources: Array<{ id: string; source_type_label?: string }> } };
+  const body = await res.json() as { ok: boolean; data: { total: number; lenses: Array<{ key: string; groups: Array<{ key: string; count: number; idx?: number[] }> }> } };
   assert.equal(body.ok, true);
   assert.equal(body.data.total, 250);
-  assert.equal(body.data.sources.length, 250);
-  assert.ok(body.data.sources[1].source_type_label);
   assert.match(seen, /source_type, ''\) <> 'arc'/);
   assert.doesNotMatch(seen, /LIMIT/);
-  const lenses = (body.data as unknown as { lenses: Array<{ key: string; groups: Array<{ idx: number[] }> }> }).lenses;
-  for (const l of lenses) assert.equal(l.groups.reduce((n, g) => n + g.idx.length, 0), 250, `${l.key} shelves every work`);
+  // the shelves only: counts, no works
+  for (const l of body.data.lenses) {
+    assert.equal(l.groups.reduce((n, g) => n + g.count, 0), 250, `${l.key} shelves every work`);
+    assert.equal(l.groups.some((g) => g.idx), false);
+  }
+  // a shelf, opened: its works, labelled
+  const g = body.data.lenses[0].groups[0];
+  const shelf = await router.handle(new Request(`https://x/wv/library/shelf?lens=type&key=${g.key}`), { DB_WV: db } as WorldviewEnv);
+  const sb = await shelf.json() as { data: { sources: Array<{ id: string; source_type_label?: string }> } };
+  assert.equal(sb.data.sources.length, g.count);
+  assert.ok(sb.data.sources[0].source_type_label);
+  // search: on the server, over every work
+  const found = await router.handle(new Request('https://x/wv/library/search?q=work%2012'), { DB_WV: db } as WorldviewEnv);
+  const fb = await found.json() as { data: { total: number } };
+  assert.equal(fb.data.total, 11);   // Work 12, Work 120–129
 });
 
 import { libraryLenses, type LibraryWork } from '../src/lib/library-lenses';

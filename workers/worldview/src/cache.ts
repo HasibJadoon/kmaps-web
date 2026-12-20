@@ -254,7 +254,7 @@ const CACHEABLE: Array<[RegExp, Family]> = [
   [/^\/maps$/, 'store'],
   [/^\/maps\/[^/]+$/, 'store'],
   [/^\/sources$/, 'store'],
-  [/^\/library$/, 'store'],
+  [/^\/library(\/shelf|\/search)?$/, 'store'],
   [/^\/reader\/person\/[^/]+$/, 'store'],
   [/^\/sources\/[^/]+(\/units)?$/, 'store'],
   [/^\/traditions$/, 'store'],
