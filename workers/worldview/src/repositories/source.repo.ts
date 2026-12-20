@@ -152,6 +152,21 @@ export class SourceRepo {
     );
   }
 
+  /** The Library's index: every stored work (arcs are routes, not works), light — no description, no dates of the
+   *  row. One answer the app keeps whole, so the Library opens at once and searches all of it; a work's own page
+   *  (GET /sources/:id) brings the rest when it is opened. */
+  libraryIndex(): Promise<WvSource[]> {
+    return query<WvSource>(this.db, `
+      SELECT id, slug, title, title_ar, source_type, source_domain, tradition_id, language, published_year,
+             publisher, url, person_ref,
+             json_extract(meta_json, '$.book.cover') AS cover, json_extract(meta_json, '$.book.rating') AS rating,
+             COALESCE(json_extract(meta_json, '$.poet_en'), json_extract(meta_json, '$.creator'),
+                      json_extract(meta_json, '$.author'), json_extract(meta_json, '$.poet'),
+                      json_extract(meta_json, '$.speaker')) AS author,
+             json_extract(meta_json, '$.poet') AS author_ar
+        FROM wv_sources WHERE ifnull(source_type, '') <> 'arc' ORDER BY title`);
+  }
+
   findById(id: string): Promise<WvSource | null> {
     return queryOne<WvSource>(
       this.db, `SELECT ${SRC_COLS} FROM wv_sources WHERE id = ?`, [id],

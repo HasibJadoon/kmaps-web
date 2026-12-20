@@ -15,7 +15,8 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       tradition_id: url.searchParams.get('tradition'),
       person_type:  url.searchParams.get('person_type'),
       visibility:   url.searchParams.get('visibility'),
-      ...parsePagination(url),
+      // Thinkers reads every person on file in one answer; the default cap of 100 would cut it off as people grow.
+      ...parsePagination(url, { maxPerPage: 1000 }),
     }));
   };
 

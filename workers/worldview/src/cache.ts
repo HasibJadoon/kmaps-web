@@ -34,7 +34,9 @@ export type Family = 'atlas' | 'landing' | 'corpus' | 'store' | 'ui';
 const VERSION_SQL: Record<Family, string> = {
   atlas: `SELECT (SELECT count(*) || ':' || ifnull(max(updated_at), '') FROM wv_atlas) || '|' ||
                  (SELECT ifnull(max(updated_at), '') FROM wv_sources) || '|' ||
-                 (SELECT count(*) FROM wv_term) AS v`,
+                 (SELECT count(*) FROM wv_term) || '|' ||
+                 (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_people) || '|' ||
+                 (SELECT count(*) FROM wv_sources) AS v`,
   // its own family, so the Atlas's version never depends on this table (migration 013)
   landing: `SELECT count(*) || ':' || ifnull(max(updated_at), '') AS v FROM wv_landing_atlas_item`,
   // the screens' own words and settings (GET /ui, wv_renderer_presets renderer_type 'screen')
@@ -52,7 +54,7 @@ const VERSION_SQL: Record<Family, string> = {
                  (SELECT count(*) || ':' || ifnull(max(rowid), 0) || ':' || ifnull(max(updated_at), '') FROM wv_topics) || '|' ||
                  (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_questions) || '|' ||
                  (SELECT ifnull(max(updated_at), '') FROM wv_sources) || '|' ||
-                 (SELECT ifnull(max(rowid), 0) FROM wv_people) || '|' ||
+                 (SELECT count(*) || ':' || ifnull(max(rowid), 0) || ':' || ifnull(max(updated_at), '') FROM wv_people) || '|' ||
                  (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_nodes) || '|' ||
                  (SELECT count(*) || ':' || ifnull(max(rowid), 0) FROM wv_node_edges) || '|' ||
                  (SELECT ifnull(max(rowid), 0) FROM wv_map_features) || '|' ||
@@ -252,6 +254,8 @@ const CACHEABLE: Array<[RegExp, Family]> = [
   [/^\/maps$/, 'store'],
   [/^\/maps\/[^/]+$/, 'store'],
   [/^\/sources$/, 'store'],
+  [/^\/library$/, 'store'],
+  [/^\/reader\/person\/[^/]+$/, 'store'],
   [/^\/sources\/[^/]+(\/units)?$/, 'store'],
   [/^\/traditions$/, 'store'],
   [/^\/traditions\/[^/]+$/, 'store'],

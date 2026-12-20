@@ -31,6 +31,15 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
     return paginated({ ...page, rows: page.rows.map(withSourceTypeLabel) });
   });
 
+  // The Library: every stored work in one light answer (GET /sources is paged at 100, and the Library read only its
+  // first page — 100 of 600+). Kept by the worker cache (family store) and on the device.
+  for (const p of ['/wv/library', '/worldview/library']) {
+    router.get(p, async (_req, env) => {
+      const rows = (await new SourceRepo(env.DB_WV).libraryIndex()).map(withSourceTypeLabel);
+      return ok({ total: rows.length, sources: rows });
+    });
+  }
+
   router.get('/worldview/sources/:id', async (_req, env, { id }) => {
     const repo   = new SourceRepo(env.DB_WV);
     const source = await repo.findById(id);

@@ -463,9 +463,29 @@ export function atlasRoutes(router: Router<WorldviewEnv>) {
     return ((await p) as { rooms: Room[] }).rooms;
   };
 
-  dual(router, 'get', '/atlas/home', async (_req, env) => ok(await cached(env, 'home:v6', async () => ({
-    rooms: (await tree(env)).map((r) => ({ ...r, shelf_count: r.shelves.length, shelves: [] })),
-  }))));
+  // The home: the rooms (no shelves), and the doors — the way items of any shelf marked `home` in its meta_json
+  // (migration 021: the store's Arcs · Library · Thinkers · Podcasts), each with how much stands behind it, so
+  // everything on file is one tap from the home rather than three rooms deep.
+  dual(router, 'get', '/atlas/home', async (_req, env) => ok(await cached(env, 'home:v7', async () => {
+    const [rooms, doors, n] = await Promise.all([
+      tree(env),
+      query<{ id: string; title: string; title_ar: string | null; tagline: string | null; way: string }>(env.DB_WV, `
+        SELECT a.id, a.title, a.title_ar, a.tagline, a.way
+          FROM wv_atlas a JOIN wv_atlas s ON s.id = a.parent_id
+         WHERE a.kind = 'way' AND a.status = 'live' AND json_extract(s.meta_json, '$.home') = 1
+         ORDER BY s.sort_order, a.sort_order, a.id`),
+      query<{ arcs: number; works: number; people: number }>(env.DB_WV, `
+        SELECT (SELECT count(*) FROM wv_sources WHERE source_type = 'arc') AS arcs,
+               (SELECT count(*) FROM wv_sources WHERE ifnull(source_type, '') <> 'arc') AS works,
+               (SELECT count(*) FROM wv_people) AS people`),
+    ]);
+    const c = n[0] ?? { arcs: 0, works: 0, people: 0 };
+    const count: Record<string, number> = { arcs: c.arcs, library: c.works, people: c.people };
+    return {
+      rooms: rooms.map((r) => ({ ...r, shelf_count: r.shelves.length, shelves: [] })),
+      doors: doors.map((d) => ({ ...d, kind: 'way', status: 'live', count: count[d.way] ?? null })),
+    };
+  })));
 
   // A room: its shelves as cards (count, live, a preview) — items only for a
   // room laid out as tiles, whose screen shows them directly.
