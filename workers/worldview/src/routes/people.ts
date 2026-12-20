@@ -194,7 +194,10 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
         { key: 'held', title: 'In the library', line: 'Each one opens — books and texts', works: works.filter((w) => (w.source || w.reader_unit) && !isVideo(w)) },
         { key: 'videos', title: 'Videos', line: 'Each video once — its talk and script', works: works.filter((w) => (w.source || w.reader_unit) && isVideo(w)) },
         { key: 'named', title: 'Not in the library', line: 'Named from the record of their life', works: works.filter((w) => !w.source && !w.reader_unit) },
-      ].filter((g) => g.works.length),
+      ].filter((g) => g.works.length)
+       // each tile its own sign: a video plays, a held work opens, a named one is only named
+       .map((g) => ({ ...g, works: g.works.map((w) => ({ ...w,
+         icon: isVideo(w) ? 'play.rectangle.fill' : w.source || w.reader_unit ? 'books.vertical.fill' : 'book.closed' })) })),
       extras,
       projects,
     });
