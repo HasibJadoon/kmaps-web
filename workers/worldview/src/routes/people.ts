@@ -142,11 +142,15 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       const v = videos.get(c.source_id);
       if (v) v.n += 1; else videos.set(c.source_id, { c, n: 1, yt: cm.youtube ?? null });
     }
-    const inWorks = new Set(works.flatMap((w) => [w.source?.id, w.reader_unit]).filter(Boolean));
     for (const { c, n, yt } of videos.values()) {
-      if (inWorks.has(c.source_id) || (c.reader && inWorks.has(c.reader))) continue;   // already one tile under Works
       let sm: { creator?: string; video_id?: string } = {};
       try { sm = JSON.parse(c.source_meta ?? '{}'); } catch { /* bare source */ }
+      const said = [sm.creator, n > 1 ? `${n} clips on them` : '1 clip on them'].filter(Boolean).join(' · ');
+      // already a work: it says how often it speaks of them; else it joins the works as one video, opening its script
+      const known = works.find((w) => w.source?.id === c.source_id || (c.reader && w.reader_unit === c.reader));
+      if (known) { known.note ??= said; continue; }
+      if (c.reader) { works.push({ title: c.source_title, title_ar: null, year: null, year_label: null, kind: 'Video', note: said,
+        source: null, reader_unit: c.reader }); continue; }
       const id = yt ?? sm.video_id;
       tiles.push({ kind: 'video', kind_label: 'Video', icon: 'play.rectangle.fill', title: c.source_title,
         line: [sm.creator, n > 1 ? `${n} clips on them` : '1 clip on them'].filter(Boolean).join(' · '), ref: null,
@@ -175,16 +179,20 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
         if (hit && refs[i]) refs[i].url = hit[1];
       });
     }
+    const isVideo = (w: (typeof works)[number]) => /^(video|podcast|lecture)/i.test(w.kind ?? '')
+      || ['video', 'podcast'].includes(String((w.source as { source_type?: string } | null)?.source_type ?? ''));
+    works.sort((a, b) => (a.year ?? Infinity) - (b.year ?? Infinity));
     const extras = tiles.map(({ ref: _r, ...t }) => t);   // a fragment not yet in our texts still has its tile, unlinked
     return ok({
       person: { ...thinkerCard(row), tradition: tradition?.title ?? null, era: row.era ?? null, affiliation: row.affiliation ?? null },
       // passage links ([[ref|DL 9.18]]) read as their label on this page; the reader behind the door keeps them live
       bio: row.bio_md?.trim().replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').replace(/\[\[([^\]]+)\]\]/g, (_m, r: string) => r.split(':').pop() ?? r) || null,
       works, works_held: works.filter((w) => w.source || w.reader_unit).length,
-      // two sections, one tile per work (owner 2026-12-20): what the library holds — each video, podcast, book its own
-      // tile that opens — then each work not in the library, named
+      // sections, one tile per work (owner 2026-12-20): what the library holds that is read, then every video (one tile
+      // each, however many clips speak of them), then each work not in the library, named
       work_groups: [
-        { key: 'held', title: 'In the library', line: 'Each one opens — book, video, podcast', works: works.filter((w) => w.source || w.reader_unit) },
+        { key: 'held', title: 'In the library', line: 'Each one opens — books and texts', works: works.filter((w) => (w.source || w.reader_unit) && !isVideo(w)) },
+        { key: 'videos', title: 'Videos', line: 'Each video once — its talk and script', works: works.filter((w) => (w.source || w.reader_unit) && isVideo(w)) },
         { key: 'named', title: 'Not in the library', line: 'Named from the record of their life', works: works.filter((w) => !w.source && !w.reader_unit) },
       ].filter((g) => g.works.length),
       extras,
