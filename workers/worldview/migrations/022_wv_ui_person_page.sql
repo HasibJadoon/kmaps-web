@@ -9,3 +9,9 @@ INSERT OR REPLACE INTO wv_renderer_presets (id, slug, title, renderer_type, conf
 UPDATE wv_renderer_presets
    SET config_json = json_set(config_json, '$.labels.thinkers_line', '{n} people on file')
  WHERE id = 'WVUI:atlas';
+
+-- the tiles that replaced the one "Fragments, videos & readings" door: every video, fragment, reading, Research note
+UPDATE wv_renderer_presets
+   SET config_json = json_set(config_json, '$.labels.extras_caps', 'VIDEOS, FRAGMENTS & READINGS',
+                                           '$.labels.extras_line', 'Each one on its own — open it where it lives')
+ WHERE id = 'WVUI:person';

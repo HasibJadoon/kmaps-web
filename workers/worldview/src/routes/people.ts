@@ -87,14 +87,62 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       .map((s) => withSourceTypeLabel(s) as unknown as LibrarySource);
     const notes: WorkNote[] = meta.works?.length ? meta.works : (meta.key_works ?? []).map((t) => ({ title: t }));
     const works = personWorks(notes, held);
-    const clips = await queryOne<{ n: number }>(env.DB_WV,
-      `SELECT count(*) AS n FROM wv_source_units WHERE unit_type = 'clip' AND json_extract(meta_json, '$.person') = ?`, [row.id]);
+    // Everything else kept on them, each its own tile (owner 2026-12-20: "each work has its own tile — video, podcast —
+    // each separate, not on one document"): every video clip, every fragment, every reading online, every Research
+    // note. A tile carries the link that opens it — a passage or talk in the app, a page on the web.
+    const m2 = meta as typeof meta & { fragments?: { dk: string; gist: string; in: string; checked?: boolean; en?: string; en_by?: string }[];
+      read_online?: { title: string; url: string; note?: string }[]; used_in?: (string | { ref: string; title?: string })[] };
+    const clipRows = await query<{ title: string; page_start: number; page_end: number; source_title: string; source_meta: string | null; meta_json: string | null }>(env.DB_WV,
+      `SELECT u.title, u.page_start, u.page_end, s.title AS source_title, s.meta_json AS source_meta, u.meta_json
+         FROM wv_source_units u JOIN wv_sources s ON s.id = u.source_id
+        WHERE u.unit_type = 'clip' AND json_extract(u.meta_json, '$.person') = ?
+        ORDER BY json_extract(s.meta_json, '$.literature') = 'popular', s.id, u.unit_index`, [row.id]);
+    const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    type Tile = { kind: string; kind_label: string; icon: string; title: string; line: string | null; ref: string | null; url: string | null };
+    const tiles: Tile[] = [];
+    for (const c of clipRows) {
+      let cm: { youtube?: string; use?: string; talk_block?: string } = {}; let sm: { creator?: string } = {};
+      try { cm = JSON.parse(c.meta_json ?? '{}'); sm = JSON.parse(c.source_meta ?? '{}'); } catch { /* bare clip */ }
+      if (!cm.youtube) continue;
+      tiles.push({ kind: 'video', kind_label: 'Video', icon: 'play.rectangle.fill', title: c.title,
+        line: [c.source_title, sm.creator, `${mmss(c.page_start)}–${mmss(c.page_end)}`].filter(Boolean).join(' · '),
+        ref: cm.talk_block ?? null, url: `https://www.youtube.com/watch?v=${cm.youtube}&t=${Math.floor(c.page_start)}s` });
+    }
+    for (const f of m2.fragments ?? []) {
+      const first = f.checked ? f.in.split(/,\s*/)[0]?.trim() : null;
+      tiles.push({ kind: 'fragment', kind_label: 'Fragment', icon: 'quote.opening', title: f.dk,
+        line: f.en ? `“${f.en}”${f.en_by ? ` (${f.en_by})` : ''}` : f.gist, ref: first || null, url: null });
+    }
+    for (const r of m2.read_online ?? []) {
+      tiles.push({ kind: 'reading', kind_label: 'Read online', icon: 'safari', title: r.title, line: r.note ?? null, ref: null, url: r.url });
+    }
+    for (const u of m2.used_in ?? []) {
+      const it = typeof u === 'string' ? { ref: u, title: u } : u;
+      tiles.push({ kind: 'research', kind_label: 'Used in Research', icon: 'magnifyingglass', title: it.title ?? it.ref, line: null, ref: null,
+        url: `com.kmaps.app://reader/cm/research/note/${encodeURIComponent(it.ref)}` });
+    }
+    // a passage ref becomes the app's own link (the talk or book opened at that passage), found the way the reader finds it
+    const refs = tiles.filter((t) => t.ref);
+    if (refs.length) {
+      const { text } = await linkify(env, refs.map((t) => `[[${t.ref}|x]]`).join('\n'), new Map());
+      text.split('\n').forEach((line, i) => {
+        const hit = line.match(/\]\((com\.kmaps\.app:\/\/[^)]+)\)/);
+        if (hit && refs[i]) refs[i].url = hit[1];
+      });
+    }
+    const extras = tiles.map(({ ref: _r, ...t }) => t);   // a fragment not yet in our texts still has its tile, unlinked
     return ok({
       person: { ...thinkerCard(row), tradition: tradition?.title ?? null, era: row.era ?? null, affiliation: row.affiliation ?? null },
       // passage links ([[ref|DL 9.18]]) read as their label on this page; the reader behind the door keeps them live
       bio: row.bio_md?.trim().replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').replace(/\[\[([^\]]+)\]\]/g, (_m, r: string) => r.split(':').pop() ?? r) || null,
       works, works_held: works.filter((w) => w.source).length,
-      more: !!(meta.fragments?.length || meta.read_online?.length || meta.used_in?.length || clips?.n),
+      // two sections, one tile per work (owner 2026-12-20): what the library holds — each video, podcast, book its own
+      // tile that opens — then each work not in the library, named
+      work_groups: [
+        { key: 'held', title: 'In the library', line: 'Each one opens — book, video, podcast', works: works.filter((w) => w.source) },
+        { key: 'named', title: 'Not in the library', line: 'Named from the record of their life', works: works.filter((w) => !w.source) },
+      ].filter((g) => g.works.length),
+      extras,
     });
   });
 
