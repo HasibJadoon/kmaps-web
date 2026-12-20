@@ -19,10 +19,17 @@ export const foldTitle = (t: string | null | undefined) => String(t ?? '')
 /** The same work: the same title, or the same main title (before a subtitle or an edition note) — never one title
  *  merely starting another ("Orientalism" is not "Orientalism Reconsidered"). */
 const mainTitle = (t: string | null | undefined) => foldTitle(String(t ?? '').split(/[:(\[]|\s[–—-]\s/)[0]);
-const sameWork = (a: string | null | undefined, b: string | null | undefined) => {
+const sameTitle = (a: string, b: string) => {
   const fa = foldTitle(a), fb = foldTitle(b);
   if (!fa || !fb) return false;
   return fa === fb || (mainTitle(a).length >= 4 && mainTitle(a) === mainTitle(b));
+};
+/** Every name a title carries: itself, and each half of a two-script title ("الطرق الحكمية — al-Ṭuruq al-Ḥukmiyya"). */
+const names = (...ts: (string | null | undefined)[]) =>
+  ts.filter((t): t is string => !!t?.trim()).flatMap((t) => [t, ...t.split(/\s[–—]\s/).filter((x) => x !== t)]);
+const sameWork = (w: WorkNote, s: LibrarySource) => {
+  const ws = names(w.title, w.title_ar), ss = names(s.title, s.title_ar);
+  return ws.some((a) => ss.some((b) => sameTitle(a, b)));
 };
 
 const yearLabel = (y: number | null) => (y == null ? null : y < 0 ? `${-y} BC` : `${y}`);
@@ -30,8 +37,7 @@ const yearLabel = (y: number | null) => (y == null ? null : y < 0 ? `${-y} BC` :
 export function personWorks(notes: WorkNote[], held: LibrarySource[]): PersonWork[] {
   const used = new Set<string>();
   const out: PersonWork[] = notes.filter((w) => w?.title).map((w) => {
-    const src = held.find((s) => !used.has(s.id) &&
-      (sameWork(w.title, s.title) || sameWork(w.title_ar, s.title_ar))) ?? null;
+    const src = held.find((s) => !used.has(s.id) && sameWork(w, s)) ?? null;
     if (src) used.add(src.id);
     const year = w.year ?? src?.published_year ?? null;
     return { title: w.title, title_ar: w.title_ar ?? src?.title_ar ?? null, year, year_label: yearLabel(year),

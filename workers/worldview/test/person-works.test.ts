@@ -36,3 +36,10 @@ test('BC years read as BC; short titles never swallow long ones', () => {
   assert.equal(ws[0].source, null);
   assert.equal(ws.length, 2);
 });
+
+test('a two-script library title meets the record by either half', () => {
+  const ws = personWorks([{ title: 'al-Ṭuruq al-Ḥukmiyya', title_ar: 'الطرق الحكمية في السياسة الشرعية' }],
+    [{ id: 'src-turuq', title: 'الطرق الحكمية في السياسة الشرعية — al-Ṭuruq al-Ḥukmiyya', published_year: 1340 }]);
+  assert.equal(ws.length, 1);
+  assert.equal(ws[0].source?.id, 'src-turuq');
+});
