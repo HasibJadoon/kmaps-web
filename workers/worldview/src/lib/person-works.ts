@@ -9,6 +9,8 @@ export interface LibrarySource { id: string; title: string; title_ar?: string | 
 export interface PersonWork {
   title: string; title_ar: string | null; year: number | null; year_label: string | null; kind: string | null;
   note: string | null; source: LibrarySource | null;
+  /** Where it is read in the arcs (video + script, or the text): opens there. */
+  reader_unit?: string | null;
 }
 
 /** Titles compared as words only: case, marks, articles and punctuation gone. */

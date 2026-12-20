@@ -1,0 +1,17 @@
+-- 027: the arc texts whose author is written another way, tagged to the person (follows 026).
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:william-wilson-hunter') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'W. W. Hunter';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:dadabhai-naoroji') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Dadabhai Naoroji';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:arthur-balfour') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Arthur James Balfour';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:al-ghazali') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'al-Ghazālī (attrib.)';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:karl-marx') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Karl Marx and Friedrich Engels';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:karl-marx') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Karl Marx';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:martin-luther') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Martin Luther';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:condorcet') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Marquis de Condorcet';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:ibn-taymiyya') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Ibn Taymiyya';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:david-hume') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'David Hume';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:francis-bacon') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Francis Bacon';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:desiderius-erasmus') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Desiderius Erasmus';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:jeremy-bentham') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Jeremy Bentham';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:abdulmecid-i') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Sultan Abdülmecid I';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:wilhelm-von-humboldt') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Wilhelm von Humboldt';
+UPDATE wv_scriptural_corpora SET meta_json = json_set(meta_json, '$.person', 'PN:friedrich-engels') WHERE json_extract(meta_json, '$.person') IS NULL AND json_extract(meta_json, '$.author') = 'Friedrich Engels';

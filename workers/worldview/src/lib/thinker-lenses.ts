@@ -6,6 +6,8 @@
 export interface ThinkerRow {
   id: string; name: string; name_ar: string | null; person_type: string | null;
   birth_year: number | null; death_year: number | null; nationality: string | null; bio_md: string | null;
+  /** Kept when no year is known (Homer, Diogenes Laertius): the century they lived in, and how to say it. */
+  century?: number | null; era?: string | null;
 }
 export interface ThinkerCard {
   id: string; name: string; name_ar: string | null; kind: string | null; years: string | null; place: string | null;
@@ -65,7 +67,7 @@ export function plainText(md: string | null): string | null {
 
 export function thinkerCard(p: ThinkerRow): ThinkerCard {
   return { id: p.id, name: p.name, name_ar: p.name_ar, kind: p.person_type ? startCase(p.person_type) : null,
-           years: yearsLabel(p.birth_year, p.death_year), place: p.nationality, bio: plainText(p.bio_md) };
+           years: yearsLabel(p.birth_year, p.death_year) ?? p.era ?? null, place: p.nationality, bio: plainText(p.bio_md) };
 }
 
 const when = (p: ThinkerRow) => p.death_year ?? p.birth_year;
@@ -87,7 +89,7 @@ function shelves(people: ThinkerRow[], keyOf: (p: ThinkerRow) => string | null,
 }
 
 export function thinkerLenses(people: ThinkerRow[]): ThinkerLens[] {
-  const century = shelves(people, (p) => { const y = when(p); return y == null ? null : String(centuryOf(y)); },
+  const century = shelves(people, (p) => { const y = when(p); return y != null ? String(centuryOf(y)) : p.century ? String(p.century) : null; },
     (k) => { const c = Number(k); const from = c > 0 ? (c - 1) * 100 + 1 : -c * 100; const to = c > 0 ? c * 100 : (-c - 1) * 100 + 1;
              return { title: centuryTitle(c), line: c > 0 ? `${from}–${to}` : `${from}–${to} BC` }; },
     'Undated', (a, b) => Number(a) - Number(b));

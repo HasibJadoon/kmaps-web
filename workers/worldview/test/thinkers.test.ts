@@ -1,7 +1,7 @@
 // The Thinkers as shelves: years read as years, bios as plain text, every person on one shelf of each lens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { thinkerLenses, yearsLabel, plainText, centuryOf, type ThinkerRow } from '../src/lib/thinker-lenses';
+import { thinkerLenses, thinkerCard, yearsLabel, plainText, centuryOf, type ThinkerRow } from '../src/lib/thinker-lenses';
 
 test('years read as a reader writes them', () => {
   assert.equal(yearsLabel(-570, -475), 'c. 570–475 BC');
@@ -41,4 +41,12 @@ test('each lens puts every person on exactly one shelf, oldest century first, th
   assert.equal(century.groups[0].line, '500–401 BC');
   assert.equal(century.groups.at(-1)?.count, 2);
   assert.deepEqual(domain.groups.map((g) => [g.title, g.count]), [['Philosophy', 1], ['Scholarship & law', 2], ['Others', 2]]);
+});
+
+test('a person with no year is shelved by the century kept for them, and their era is the years line', () => {
+  const homer = { id: 'h', name: 'Homer', name_ar: null, person_type: 'poet', birth_year: null, death_year: null,
+    nationality: null, bio_md: null, century: -8, era: 'c. 8th century BC' };
+  const [byCentury] = thinkerLenses([homer]);
+  assert.equal(byCentury.groups[0].title, '8th century BC');
+  assert.equal(thinkerCard(homer).years, 'c. 8th century BC');
 });

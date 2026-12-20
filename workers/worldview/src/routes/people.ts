@@ -46,9 +46,10 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
   // The Thinkers as shelves, a slice at a time (as the Library): GET /thinkers the shelves only — by century, by
   // domain — with counts and a preview; /thinkers/shelf?lens=&key= a shelf's people; /thinkers/search?q= on the
   // server. Built once per version of the store (memo), each answer kept again by URL and on the phone.
-  const built = (env: WorldviewEnv) => memo(env, 'store', 'thinkers:built:v1', async () => {
+  const built = (env: WorldviewEnv) => memo(env, 'store', 'thinkers:built:v2', async () => {
     const rows = await query<ThinkerRow>(env.DB_WV,
-      `SELECT id, name, name_ar, person_type, birth_year, death_year, nationality, bio_md FROM wv_people`);
+      `SELECT id, name, name_ar, person_type, birth_year, death_year, nationality, bio_md, era,
+              json_extract(meta_json, '$.century') AS century FROM wv_people`);
     return { people: rows.map(thinkerCard), lenses: thinkerLenses(rows) };
   });
   const fold = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f\u02bf\u02be'’]/g, '').toLowerCase();
@@ -87,6 +88,25 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       .map((s) => withSourceTypeLabel(s) as unknown as LibrarySource);
     const notes: WorkNote[] = meta.works?.length ? meta.works : (meta.key_works ?? []).map((t) => ({ title: t }));
     const works = personWorks(notes, held);
+    // Their texts in the arcs (meta.person on the arc text): each opens in the reader — the video with its script,
+    // the book at its first part. One the library also holds opens there from its library tile.
+    const ref = row.person_ref ?? row.id;
+    const arcTexts = await query<{ title: string; date_range: string | null; source_id: string | null; unit: string | null; kind: string | null }>(env.DB_WV,
+      `SELECT c.title, c.date_range, json_extract(c.meta_json, '$.wv_source_id') AS source_id,
+              json_extract(c.meta_json, '$.kind') AS kind,
+              (SELECT u.id FROM wv_corpus_units u WHERE u.corpus_id = c.id ORDER BY u.unit_index LIMIT 1) AS unit
+         FROM wv_scriptural_corpora c
+        WHERE json_extract(c.meta_json, '$.person') IN (?, ?) ORDER BY c.date_range, c.title`, [ref, row.id]);
+    for (const t of arcTexts) {
+      if (!t.unit) continue;
+      const same = t.source_id ? works.find((w) => w.source?.id === t.source_id) : undefined;
+      if (same) { same.reader_unit = t.unit; continue; }
+      const y = Number.parseInt(String(t.date_range ?? ''), 10);
+      // "Plato, Republic" → "Republic": the person is already the page
+      const title = t.title.replace(new RegExp(`^${row.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},\\s*`), '');
+      works.push({ title, title_ar: null, year: Number.isFinite(y) ? y : null,
+        year_label: t.date_range ?? null, kind: t.kind ?? 'Text in the arcs', note: null, source: null, reader_unit: t.unit });
+    }
     // Everything else kept on them, each its own tile (owner 2026-12-20: "each work has its own tile — video, podcast —
     // each separate, not on one document"): every video clip, every fragment, every reading online, every Research
     // note. A tile carries the link that opens it — a passage or talk in the app, a page on the web.
@@ -135,12 +155,12 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
       person: { ...thinkerCard(row), tradition: tradition?.title ?? null, era: row.era ?? null, affiliation: row.affiliation ?? null },
       // passage links ([[ref|DL 9.18]]) read as their label on this page; the reader behind the door keeps them live
       bio: row.bio_md?.trim().replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').replace(/\[\[([^\]]+)\]\]/g, (_m, r: string) => r.split(':').pop() ?? r) || null,
-      works, works_held: works.filter((w) => w.source).length,
+      works, works_held: works.filter((w) => w.source || w.reader_unit).length,
       // two sections, one tile per work (owner 2026-12-20): what the library holds — each video, podcast, book its own
       // tile that opens — then each work not in the library, named
       work_groups: [
-        { key: 'held', title: 'In the library', line: 'Each one opens — book, video, podcast', works: works.filter((w) => w.source) },
-        { key: 'named', title: 'Not in the library', line: 'Named from the record of their life', works: works.filter((w) => !w.source) },
+        { key: 'held', title: 'In the library', line: 'Each one opens — book, video, podcast', works: works.filter((w) => w.source || w.reader_unit) },
+        { key: 'named', title: 'Not in the library', line: 'Named from the record of their life', works: works.filter((w) => !w.source && !w.reader_unit) },
       ].filter((g) => g.works.length),
       extras,
     });
