@@ -1,6 +1,6 @@
 import type { Router } from '../../../shared/src/router';
 import { ok, notFound, created, badRequest, unauthorized, noContent } from '../../../shared/src/response';
-import { query, queryOne, execute } from '../../../shared/src/db';
+import { query, queryOne, execute, chunked, placeholders } from '../../../shared/src/db';
 import { actorRef } from '../../../shared/src/auth';
 import { ulid } from '../../../shared/src/ulid';
 import { softFail } from '../../../shared/src/soft-fail';
@@ -154,14 +154,23 @@ function citeLabel(a: string, b: string | null) {
   return `${a}–${pb.slice(i).join('.')}`;
 }
 
+/** D1 takes at most 100 bound values in a query; a long talk has more passages than that. */
+const IN_MAX = 90;
+
+/** Rows for a list of ids of any length: the query run once per IN_MAX of them, the rows in the ids' order of runs. */
+export async function queryIn<T>(db: D1Database, ids: string[], sql: (holes: string) => string): Promise<T[]> {
+  const runs = await Promise.all(chunked(ids, IN_MAX).map((run) => query<T>(db, sql(placeholders(run.length)), run)));
+  return runs.flat();
+}
+
 async function linksFor(db: D1Database, ids: string[]) {
   if (!ids.length) return new Map<string, LinkRow[]>();
-  const rows = await query<LinkRow>(db,
+  const rows = await queryIn<LinkRow>(db, ids, (holes) =>
     `SELECT l.id, l.entity_id, l.al_concept_ref, l.link_type, l.note, l.quote, l.core_user_ref,
             c.label_en, c.label_ar, c.domain
        FROM wv_term_links l LEFT JOIN core_concept c ON c.id = l.al_concept_ref
-      WHERE l.entity_type = 'corpus_block' AND l.link_type <> 'term_auto' AND l.entity_id IN (${ids.map(() => '?').join(',')})
-      ORDER BY l.created_at`, ids);
+      WHERE l.entity_type = 'corpus_block' AND l.link_type <> 'term_auto' AND l.entity_id IN (${holes})
+      ORDER BY l.created_at`);
   const m = new Map<string, LinkRow[]>();
   for (const r of rows) m.set(r.entity_id, [...(m.get(r.entity_id) ?? []), r]);
   return m;
@@ -169,10 +178,10 @@ async function linksFor(db: D1Database, ids: string[]) {
 
 async function proposalsFor(db: D1Database, ids: string[]) {
   if (!ids.length) return new Map<string, Array<{ id: string; label: string; quote: string | null }>>();
-  const rows = await query<{ id: string; source_chunk_ref: string; payload_json: string }>(db,
+  const rows = await queryIn<{ id: string; source_chunk_ref: string; payload_json: string }>(db, ids, (holes) =>
     `SELECT id, source_chunk_ref, payload_json FROM wv_insight_suggestions
       WHERE suggestion_type = 'concept' AND status = 'suggested'
-        AND source_chunk_ref IN (${ids.map(() => '?').join(',')})`, ids);
+        AND source_chunk_ref IN (${holes})`);
   const m = new Map<string, Array<{ id: string; label: string; quote: string | null }>>();
   for (const r of rows) {
     const p = parse<{ label_en?: string; quote?: string }>(r.payload_json, {});
@@ -347,8 +356,8 @@ async function buildUnit(db: D1Database, unit: string, lean: boolean,
   // the global terms the talk says, most said first — the page's key terms
   const said = new Map<string, number>();
   for (const b of blocks) for (const t of parse<BlockMeta>(b.meta_json, {}).terms ?? []) said.set(t.id, (said.get(t.id) ?? 0) + 1);
-  const termRows = said.size ? await query<{ id: string; name_en: string; name_ar: string | null; short_en: string | null; domain_slug: string | null }>(db,
-    `SELECT id, name_en, name_ar, short_en, domain_slug FROM wv_term WHERE id IN (${[...said.keys()].map(() => '?').join(',')})`, [...said.keys()]) : [];
+  const termRows = said.size ? await queryIn<{ id: string; name_en: string; name_ar: string | null; short_en: string | null; domain_slug: string | null }>(db, [...said.keys()], (holes) =>
+    `SELECT id, name_en, name_ar, short_en, domain_slug FROM wv_term WHERE id IN (${holes})`) : [];
   const termName = new Map(termRows.map((t) => [t.id, t.name_en]));
   const key_terms = termRows.map((t) => ({ id: t.id, name: t.name_en, name_ar: t.name_ar, short: t.short_en, domain: t.domain_slug, count: said.get(t.id) ?? 0 }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
