@@ -1,0 +1,19 @@
+-- 038: three traditions the library had works for but no name (owner 2026-12-25): Orientalism, Conservatism and the
+-- Ancient Near East. A work IN a tradition carries it as tradition_id; one written about or against it (Said, Hallaq,
+-- Nochlin …) only lists it in meta_json.traditions, so it stands on the shelf without being counted as its voice.
+-- Safe to run again.
+
+INSERT OR IGNORE INTO wv_traditions (id, slug, title, title_ar, tradition_type, domain_id, founded_period, geographic_origin, description_md) VALUES
+ ('wv-tradition-orientalism', 'orientalism', 'Orientalism', 'الاستشراق', 'movement', (SELECT id FROM wv_domains WHERE slug = 'orientalism'), '17th century onward', 'Europe & North America', 'The Western study and picturing of Islam and the East: scholars, travellers, officials, painters and film-makers. The works that criticise it stand beside it.'),
+ ('wv-tradition-conservatism', 'conservatism', 'Conservatism', 'المحافظة', 'ideology', (SELECT id FROM wv_domains WHERE slug = 'ideological'), 'late 18th century', 'Europe', 'The defence of inherited order, custom and authority against revolution and abstract reason, from Burke on; held here broadly, to take in critics of liberalism from the right.'),
+ ('wv-tradition-ancient-near-east', 'ancient-near-east', 'Ancient Near East', 'الشرق الأدنى القديم', 'era', (SELECT id FROM wv_domains WHERE slug = 'historical'), 'c. 3000–500 BCE', 'Egypt & Mesopotamia', 'Pharaonic Egypt and Babylon: the god-king, appointed justice and the first written law and wisdom.');
+
+UPDATE wv_sources SET tradition_id = 'wv-tradition-orientalism', updated_at = datetime('now') WHERE tradition_id IS NULL AND (id LIKE 'src-orx-film-%' OR id LIKE 'src-orx-art-%' OR id LIKE 'src-orx-note-%' OR id IN ('src-lane-lexicon-1863','src-lbr-cat-cromer-modern-egypt','src-lbr-cat-renan-islamism-science','src-lbr-x-or-arnold','src-lbr-x-or-blunt','src-orx-bell-desert-sown','src-orx-burton-pilgrimage','src-orx-cat-rodinson-mystique','src-orx-commons-egypt-1910','src-orx-cromer-modern-egypt-v2','src-orx-hunter-indian-musalmans','src-orx-kinglake-eothen','src-orx-lane-manners-customs','src-orx-muir-life-mahomet-v2','src-orx-ross-pansebeia-islam','src-orx-snouck-mohammedanism')) AND id NOT IN ('src-orx-art-nochlin-imaginary-orient','src-orx-film-reel-bad-arabs','src-orx-note-said-orientalism');
+
+UPDATE wv_sources SET tradition_id = 'wv-tradition-conservatism', updated_at = datetime('now') WHERE tradition_id IS NULL AND (id LIKE 'src-lbr-cat-schmitt-%' OR id IN ('src-lbr-burke-reflections','src-lbr-carlyle-latter-day','src-lbr-cat-deneen-why-liberalism-failed','src-lbr-cat-oakeshott-rationalism-politics','src-lbr-note-carl-schmitt','wv-src-yt-4xpNoKhUafk','wv-src-yt-ZkWd8FqEbuE'));
+
+UPDATE wv_sources SET tradition_id = 'wv-tradition-ancient-near-east', updated_at = datetime('now') WHERE tradition_id IS NULL AND id IN ('src-sov-budge-egyptian-literature','src-sov-guide-sv-0','src-sov-hammurabi','src-sov-ptah-hotep','src-sov-weigall-akhnaton');
+
+UPDATE wv_sources SET meta_json = json_set(ifnull(meta_json, '{}'), '$.traditions', json('["wv-tradition-orientalism"]')), updated_at = datetime('now') WHERE tradition_id IS NULL AND id IN ('src-arjana-muslims-western-imagination-2015','src-lbr-cat-hallaq-restating-orientalism','src-lbr-cat-massad-islam-in-liberalism','src-lbr-cat-said-covering-islam','src-lbr-cat-said-culture-imperialism','src-lbr-x-or-zakariyya','src-orx-art-nochlin-imaginary-orient','src-orx-film-reel-bad-arabs','src-orx-note-said-orientalism','src-said-orientalism-1978');
+
+UPDATE wv_sources SET meta_json = json_set(ifnull(meta_json, '{}'), '$.traditions', json_array(tradition_id, 'wv-tradition-orientalism')), updated_at = datetime('now') WHERE tradition_id IS NOT NULL AND tradition_id <> 'wv-tradition-orientalism' AND id IN ('src-orx-alcoran-1649','src-orx-andres-confusion','src-orx-gibbon-50-52','src-orx-montesquieu-persian-letters','src-orx-prideaux-imposture');
