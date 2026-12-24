@@ -26,6 +26,7 @@ test('the library index holds every work, labelled, and asks D1 to leave arcs ou
   assert.equal(body.data.total, 250);
   assert.match(seen, /source_type, ''\) <> 'arc'/);
   assert.doesNotMatch(seen, /LIMIT/);
+  assert.match(seen, /\$\.hidden'\), 0\) = 0/, 'a hidden copy is left off the shelves');
   // the shelves only: counts, no works
   for (const l of body.data.lenses) {
     assert.equal(l.groups.reduce((n, g) => n + g.count, 0), 250, `${l.key} shelves every work`);

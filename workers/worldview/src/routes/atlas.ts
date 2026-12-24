@@ -5,7 +5,7 @@ import { memo } from '../cache';
 import type { WorldviewEnv } from '../env';
 import { dual } from './prefix';
 import { arcCards, type ArcCardOut } from './arcs';
-import { SourceRepo } from '../repositories/source.repo';
+import { SHELVED, SourceRepo } from '../repositories/source.repo';
 
 // The Worldview Atlas: the home, as data. One tree in wv_atlas (kmaps-database
 // migration 008, written by scripts/worldview/atlas.py): rooms → shelves →
@@ -479,7 +479,7 @@ export function atlasRoutes(router: Router<WorldviewEnv>) {
          ORDER BY s.sort_order, a.sort_order, a.id`),
       query<{ arcs: number; works: number; people: number }>(env.DB_WV, `
         SELECT (SELECT count(*) FROM wv_sources WHERE source_type = 'arc') AS arcs,
-               (SELECT count(*) FROM wv_sources WHERE ifnull(source_type, '') <> 'arc') AS works,
+               (SELECT count(*) FROM wv_sources WHERE ifnull(source_type, '') <> 'arc' AND ${SHELVED}) AS works,
                (SELECT count(*) FROM wv_people) AS people`),
     ]);
     const c = n[0] ?? { arcs: 0, works: 0, people: 0 };

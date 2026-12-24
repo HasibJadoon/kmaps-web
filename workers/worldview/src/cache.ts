@@ -128,7 +128,7 @@ async function epoch(family: Family): Promise<number> {
 
 /** The shape of the answers this code builds. A version sees the data, never the code, so an answer whose shape
  *  changed would be served in its old shape until the hour turned: bump this with any such change. */
-const SHAPE = '2026-12-25.domains';
+const SHAPE = '2026-12-25.hidden';
 
 async function version(env: WorldviewEnv, family: Family): Promise<string> {
   const v = await queryOne<{ v: string }>(env.DB_WV, VERSION_SQL[family]);

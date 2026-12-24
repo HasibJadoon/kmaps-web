@@ -128,6 +128,9 @@ const CHUNK_COLS = `
   page_no, token_count, text_content, chunk_kind, is_embedded, created_at
 `.trim().replace(/\n\s+/g, ' ');
 
+/** A weaker copy of a work is kept but not shelved: meta_json.hidden (its `kept_as` names the copy shown). */
+export const SHELVED = `ifnull(json_extract(meta_json, '$.hidden'), 0) = 0`;
+
 export class SourceRepo {
   constructor(private db: D1Database) {}
 
@@ -165,7 +168,7 @@ export class SourceRepo {
                       json_extract(meta_json, '$.speaker')) AS author,
              json_extract(meta_json, '$.poet') AS author_ar, json_extract(meta_json, '$.century') AS century,
              json_extract(meta_json, '$.domains') AS domains, json_extract(meta_json, '$.traditions') AS traditions
-        FROM wv_sources WHERE ifnull(source_type, '') <> 'arc' ORDER BY title`);
+        FROM wv_sources WHERE ifnull(source_type, '') <> 'arc' AND ${SHELVED} ORDER BY title`);
   }
 
   findById(id: string): Promise<WvSource | null> {
