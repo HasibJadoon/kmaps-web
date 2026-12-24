@@ -1,11 +1,26 @@
 import type { PaginateOptions, PaginatedRows } from './types';
 
+// D1 refuses a query when it is busy ("D1 DB is overloaded", code 7429), often only for a moment. A read is asked
+// again after a short wait, so the reader sees the page, not an error screen. Never a write.
+const RETRY_WAITS_MS = [300, 900, 2000];
+const isRead = (sql: string) => /^\s*SELECT\b/i.test(sql);
+const isBusy = (e: unknown) => /overloaded|\b7429\b/i.test(String((e as Error)?.message ?? e));
+
+export async function retryBusy<T>(sql: string, run: () => Promise<T>, waits: number[] = RETRY_WAITS_MS): Promise<T> {
+  for (let i = 0; ; i++) {
+    try { return await run(); } catch (e) {
+      if (i >= waits.length || !isRead(sql) || !isBusy(e)) throw e;
+      await new Promise((r) => setTimeout(r, waits[i] * (0.75 + Math.random() / 2)));   // spread, not all at once
+    }
+  }
+}
+
 export async function query<T = Record<string, unknown>>(
   db: D1Database,
   sql: string,
   params: unknown[] = [],
 ): Promise<T[]> {
-  const result = await db.prepare(sql).bind(...params).all<T>();
+  const result = await retryBusy(sql, () => db.prepare(sql).bind(...params).all<T>());
   return result.results ?? [];
 }
 
@@ -14,7 +29,7 @@ export async function queryOne<T = Record<string, unknown>>(
   sql: string,
   params: unknown[] = [],
 ): Promise<T | null> {
-  const row = await db.prepare(sql).bind(...params).first<T>();
+  const row = await retryBusy(sql, () => db.prepare(sql).bind(...params).first<T>());
   return row ?? null;
 }
 
