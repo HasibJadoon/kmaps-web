@@ -123,7 +123,9 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
     const units = (await repo.allUnits(id)).map(withUnitTypeLabel);
     // A video, talk or book with no chapters of its own may live in an arc as a text with its
     // video and script: name that reader so the page opens there instead of an empty contents list.
-    const reader = units.length ? null : await env.DB_WV.prepare(
+    // A recorded talk opens at its full script even when it also has an older digest in parts.
+    const talk = (source as { source_type?: string | null }).source_type === 'video';
+    const reader = units.length && !talk ? null : await env.DB_WV.prepare(
       `SELECT u.id FROM wv_corpus_units u JOIN wv_scriptural_corpora c ON c.id = u.corpus_id
         WHERE json_extract(c.meta_json, '$.wv_source_id') = ? ORDER BY u.unit_index LIMIT 1`,
     ).bind(id).first<{ id: string }>();
