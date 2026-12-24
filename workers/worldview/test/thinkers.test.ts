@@ -27,7 +27,7 @@ test('centuries: no year 0', () => {
   assert.equal(centuryOf(101), 2);
 });
 
-test('each lens puts every person on exactly one shelf, oldest century first, the undated last', () => {
+test('each lens puts every person on a shelf, oldest century first, the undated last', () => {
   const p = (id: string, o: Partial<ThinkerRow>): ThinkerRow => ({ id, name: id, name_ar: null, person_type: null,
     birth_year: null, death_year: null, nationality: null, bio_md: null, ...o });
   const people = [p('xen', { person_type: 'philosopher', birth_year: -570, death_year: -475 }),
@@ -40,7 +40,10 @@ test('each lens puts every person on exactly one shelf, oldest century first, th
   assert.deepEqual(century.groups.map((g) => g.title), ['5th century BC', '9th century', '20th century', 'Undated']);
   assert.equal(century.groups[0].line, '500–401 BC');
   assert.equal(century.groups.at(-1)?.count, 2);
-  assert.deepEqual(domain.groups.map((g) => [g.title, g.count]), [['Philosophy', 1], ['Scholarship & law', 2], ['Others', 2]]);
+  assert.deepEqual(domain.groups.map((g) => [g.title, g.count]), [['Religion & theology', 2], ['Philosophy', 1], ['Others', 2]]);
+  // a person of several domains stands on each, in the domains' own order
+  const [, many] = thinkerLenses([p('locke', { person_type: 'philosopher', domains: '["philosophical","political"]' }), people[0]]);
+  assert.deepEqual(many.groups.map((g) => [g.title, g.count]), [['Political thought', 1], ['Philosophy', 2]]);
 });
 
 test('a person with no year is shelved by the century kept for them, and their era is the years line', () => {

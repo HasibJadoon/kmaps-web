@@ -1,8 +1,9 @@
-// The Library as shelves: every stored work, grouped five ways — by type, field, author, tradition and century. Each
-// lens covers every work exactly once (a work with no field, author or tradition sits on that lens's last shelf), so
-// nothing on file is left off a shelf. Groups name their works by position in the `sources` list sent with them, which
+// The Library as shelves: every stored work, grouped five ways — by domain, century, thinker, type and tradition. Each
+// lens covers every work (one with no domain, author or tradition sits on that lens's last shelf), so nothing on file is
+// left off a shelf; a work of several domains or traditions stands on each of theirs (lib/domains.ts). Groups name their works by position in the `sources` list sent with them, which
 // keeps the one answer small. The app draws the shelves; all grouping, naming and ordering is done here.
-import { centuryOf, centuryTitle, DOMAIN, DOMAIN_ORDER } from './thinker-lenses';
+import { centuryOf, centuryTitle } from './thinker-lenses';
+import { byDomainOrder, domainName, domainsOf } from './domains';
 import { sourceTypePlural } from './value-labels';
 import { PERSON_SECTION, SECTION_ORDER } from '../routes/atlas';
 
@@ -12,6 +13,8 @@ export interface LibraryWork {
   published_year: number | null;
   /** The century of a work with no year (meta_json.century; negative = BC) — never a made-up year. */
   century?: number | null;
+  /** meta_json.domains and meta_json.traditions: JSON lists, the main one first; null when it has only its column. */
+  domains?: string | null; traditions?: string | null;
 }
 export interface Named { id: string; title: string; title_ar: string | null; sort?: number | null }
 export interface Person { id: string; name: string; name_ar: string | null; person_type: string | null; years: string | null }
@@ -24,16 +27,16 @@ export interface LibraryLens { key: string; title: string; groups: LibraryShelf[
 
 const startCase = (v: string) => v.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
-function shelves(works: LibraryWork[], keyOf: (w: LibraryWork) => string | null,
+function shelves(works: LibraryWork[], keyOf: (w: LibraryWork) => string | string[] | null,
                  name: (key: string, first: LibraryWork) => Omit<LibraryShelf, 'key' | 'count' | 'preview' | 'idx'>,
                  rest: Omit<LibraryShelf, 'key' | 'count' | 'preview' | 'idx'>,
                  order: (a: LibraryShelf, b: LibraryShelf) => number): LibraryShelf[] {
   const by = new Map<string, number[]>();
   const none: number[] = [];
   works.forEach((w, i) => {
-    const k = keyOf(w);
-    if (!k) { none.push(i); return; }
-    const list = by.get(k); if (list) list.push(i); else by.set(k, [i]);
+    const keys = [keyOf(w) ?? []].flat();
+    if (!keys.length) { none.push(i); return; }
+    for (const k of new Set(keys)) { const list = by.get(k); if (list) list.push(i); else by.set(k, [i]); }
   });
   const made = (key: string, idx: number[], meta: Omit<LibraryShelf, 'key' | 'count' | 'preview' | 'idx'>): LibraryShelf => {
     // newest first inside a shelf, undated last, then by title
@@ -57,19 +60,12 @@ export function libraryLenses(works: LibraryWork[], fields: Named[], traditions:
   const type = shelves(works, (w) => w.source_type,
     (k) => ({ ...blank, title: sourceTypePlural(k) }), { ...blank, title: 'Other sources' }, byCount);
 
-  // by domain: the same shelves as Thinkers by domain — the work goes where its maker stands; a work with no person
-  // on file goes by the field it is filed under
-  const LIB_ORDER = ['Religion & theology', 'Political thought', ...DOMAIN_ORDER.filter((d) => d !== 'Religion & theology')];
-  const FIELD_DOMAIN: Record<string, string> = {
-    religious: 'Religion & theology', theology: 'Religion & theology', philosophical: 'Philosophy',
-    political: 'Political thought', historical: 'History', literary: 'Literature', orientalism: 'Orientalism',
-  };
   void field;
-  // by what the work is about first; the maker's domain only where the work names no field of its own
+  // by what the work is about: every domain it carries; the maker's own only where the work names none
   const domainLens = shelves(works,
-    (w) => FIELD_DOMAIN[w.source_domain ?? ''] ?? DOMAIN[person.get(w.person_ref ?? '')?.person_type ?? ''] ?? 'Others',
-    (k) => ({ ...blank, title: k }), { ...blank, title: 'Others' },
-    (a, b) => LIB_ORDER.indexOf(a.key) - LIB_ORDER.indexOf(b.key));
+    (w) => domainsOf(w.domains, w.source_domain, person.get(w.person_ref ?? '')?.person_type),
+    (k) => ({ ...blank, title: domainName(k).title, title_ar: domainName(k).title_ar }), { ...blank, title: 'Others' },
+    (a, b) => byDomainOrder(a.key, b.key));
 
   // an author is the person row where the work names one, else the name the work carries
   const authorKey = (w: LibraryWork) => w.person_ref ?? (w.author ? `name:${w.author.trim().toLowerCase()}` : null);
@@ -86,7 +82,13 @@ export function libraryLenses(works: LibraryWork[], fields: Named[], traditions:
   (a, b) => SECTION_ORDER.indexOf(a.section ?? 'Others') - SECTION_ORDER.indexOf(b.section ?? 'Others')
     || b.count - a.count || a.title.localeCompare(b.title));
 
-  const tradition = shelves(works, (w) => w.tradition_id,
+  // a work's tradition, and any other it stands in or speaks to (a Muslim reading of liberalism stands in both)
+  const traditionsOf = (w: LibraryWork) => {
+    let more: unknown = [];
+    try { more = JSON.parse(w.traditions ?? '[]'); } catch { /* its own alone */ }
+    return [w.tradition_id, ...(Array.isArray(more) ? more.map(String) : [])].filter((t): t is string => !!t);
+  };
+  const tradition = shelves(works, traditionsOf,
     (k) => ({ ...blank, title: trad.get(k)?.title ?? startCase(k.replace(/^wv-tradition-/, '')), title_ar: trad.get(k)?.title_ar ?? null }),
     { ...blank, title: 'No tradition named' }, byCount);
 

@@ -34,12 +34,12 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
     return paginated({ ...page, rows: page.rows.map(withSourceTypeLabel) });
   });
 
-  // The Library as shelves, loaded a slice at a time. Opening the Library reads only its shelves (GET /library: four
-  // lenses — type, field, author, tradition — each shelf with its count and a preview); opening a shelf reads its
+  // The Library as shelves, loaded a slice at a time. Opening the Library reads only its shelves (GET /library: five
+  // lenses — domain, century, thinker, type, tradition — each shelf with its count and a preview); opening a shelf reads its
   // works (GET /library/shelf?lens=&key=); search asks the server (GET /library/search?q=). The whole shelving is
   // built once per version of the store and kept (memo); each answer is kept again by URL (cache.ts) and on the phone.
   // (GET /sources is paged at 100, and the Library once read only its first page — 100 of 600+.)
-  const built = (env: WorldviewEnv) => memo(env, 'store', 'library:built:v4', async () => {
+  const built = (env: WorldviewEnv) => memo(env, 'store', 'library:built:v5', async () => {
     const [rows, fields, traditions, people] = await Promise.all([
       new SourceRepo(env.DB_WV).libraryIndex(),
       query<Named>(env.DB_WV, `SELECT slug AS id, title, title_ar FROM wv_domains`).catch(softFail([] as Named[])),
@@ -48,7 +48,12 @@ export function sourceRoutes(router: Router<WorldviewEnv>) {
         SELECT id, name_en AS name, name_ar, person_type,
                CASE WHEN birth_year IS NULL AND death_year IS NULL THEN NULL
                     ELSE ifnull(birth_year, '?') || '–' || ifnull(death_year, '') END AS years
-          FROM core_person WHERE id IN (SELECT DISTINCT person_ref FROM wv_sources WHERE person_ref IS NOT NULL)`)
+          FROM core_person WHERE id IN (SELECT DISTINCT person_ref FROM wv_sources WHERE person_ref IS NOT NULL)
+        UNION ALL
+        SELECT id, name, name_ar, person_type,
+               CASE WHEN birth_year IS NULL AND death_year IS NULL THEN NULL
+                    ELSE ifnull(birth_year, '?') || '–' || ifnull(death_year, '') END
+          FROM wv_people WHERE person_ref IS NULL AND id IN (SELECT person_ref FROM wv_sources)`)
         .catch(softFail([] as Person[])),
     ]);
     // what search reads for each work: its own words, plus the names of the person behind it (Plato → The Republic)

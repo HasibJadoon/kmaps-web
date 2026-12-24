@@ -333,8 +333,11 @@ type StrandRow = {
 };
 type StrandGroup = { key: string; title: string; section: string | null; line: string | null; count: number; person_ref: string | null; ids: string[] };
 
-export const PERSON_SECTION: Record<string, string> = { scholar: 'Scholars', thinker: 'Thinkers', philosopher: 'Philosophers', theologian: 'Theologians', historian: 'Historians', writer: 'Writers', poet: 'Poets' };
-export const SECTION_ORDER = ['Scholars', 'Thinkers', 'Philosophers', 'Theologians', 'Historians', 'Writers', 'Poets', 'Others'];
+export const PERSON_SECTION: Record<string, string> = { scholar: 'Scholars', thinker: 'Thinkers', philosopher: 'Philosophers', theologian: 'Theologians', historian: 'Historians', writer: 'Writers', author: 'Writers', essayist: 'Writers', translator: 'Writers', poet: 'Poets',
+  orientalist: 'Orientalists', figure: 'Statesmen & public figures', reformer: 'Scholars', imam: 'Scholars', teacher: 'Scholars',
+  religious_leader: 'Theologians', rabbi: 'Theologians', patriarch: 'Theologians', abbot: 'Theologians', missionary: 'Theologians',
+  artist: 'Artists & directors', director: 'Artists & directors', body: 'Bodies & collections', channel: 'Bodies & collections' };
+export const SECTION_ORDER = ['Scholars', 'Thinkers', 'Philosophers', 'Theologians', 'Historians', 'Writers', 'Poets', 'Orientalists', 'Statesmen & public figures', 'Artists & directors', 'Bodies & collections', 'Others'];
 const themeTitle = (t: string) => t.split('/').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' / ');
 
 /** The sources on one strand, and five ways to read them: by author, topic (the strand's arc phases), theme,

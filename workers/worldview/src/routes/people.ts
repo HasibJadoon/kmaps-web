@@ -46,10 +46,10 @@ export function peopleRoutes(router: Router<WorldviewEnv>) {
   // The Thinkers as shelves, a slice at a time (as the Library): GET /thinkers the shelves only — by century, by
   // domain — with counts and a preview; /thinkers/shelf?lens=&key= a shelf's people; /thinkers/search?q= on the
   // server. Built once per version of the store (memo), each answer kept again by URL and on the phone.
-  const built = (env: WorldviewEnv) => memo(env, 'store', 'thinkers:built:v2', async () => {
+  const built = (env: WorldviewEnv) => memo(env, 'store', 'thinkers:built:v3', async () => {
     const rows = await query<ThinkerRow>(env.DB_WV,
       `SELECT id, name, name_ar, person_type, birth_year, death_year, nationality, bio_md, era,
-              json_extract(meta_json, '$.century') AS century FROM wv_people`);
+              json_extract(meta_json, '$.century') AS century, json_extract(meta_json, '$.domains') AS domains FROM wv_people`);
     return { people: rows.map(thinkerCard), lenses: thinkerLenses(rows) };
   });
   const fold = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f\u02bf\u02be'’]/g, '').toLowerCase();

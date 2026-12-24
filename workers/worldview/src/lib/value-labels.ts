@@ -36,7 +36,7 @@ const labelOf = (map: Record<string, string>, raw: unknown, empty: string) => {
 const SOURCE_TYPE_PLURAL: Record<string, string> = {
   book: 'Books', article: 'Articles', essay: 'Essays', paper: 'Papers', lecture: 'Lectures', podcast: 'Podcasts',
   video: 'Lectures & talks', website: 'Websites', document: 'Documents', scripture: 'Scripture', report: 'Reports',
-  diwan: 'Dīwāns (poetry)', artwork: 'Artworks', film: 'Films', other: 'Other sources',
+  diwan: 'Poetry & dīwāns', artwork: 'Artworks', film: 'Films', other: 'Other sources',
 };
 export const sourceTypePlural = (t: unknown) => labelOf(SOURCE_TYPE_PLURAL, t, 'other');
 

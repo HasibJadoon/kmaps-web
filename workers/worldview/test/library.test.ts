@@ -75,6 +75,11 @@ test('every lens puts every work on exactly one shelf; the unnamed go on the las
   assert.equal(author.at(-1)?.title, 'Author not named');
   // by domain: al-Ghazālī's works under his domain; a work with no person by its field; the rest under Others
   assert.deepEqual(lenses[0].groups.map((g) => [g.title, g.count]), [['Religion & theology', 2], ['Political thought', 1], ['Others', 1]]);
+  // a work of several domains or traditions stands on the shelf of each, once
+  const both = libraryLenses([w('e', { source_domain: 'political', domains: '["political","legal","political"]',
+    tradition_id: 'wv-tradition-liberalism', traditions: '["wv-tradition-liberalism","wv-tradition-islam"]' })], [], [], []);
+  assert.deepEqual(both[0].groups.map((g) => [g.key, g.count]), [['legal', 1], ['political', 1]]);
+  assert.deepEqual(both[4].groups.map((g) => [g.title, g.count]), [['Islam', 1], ['Liberalism', 1]]);
   assert.equal(lenses[4].groups.at(-1)?.title, 'No tradition named');
   assert.equal(lenses[4].groups.at(-1)?.count, 3);
 });

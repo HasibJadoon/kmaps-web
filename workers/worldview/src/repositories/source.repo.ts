@@ -163,7 +163,8 @@ export class SourceRepo {
              COALESCE(json_extract(meta_json, '$.poet_en'), json_extract(meta_json, '$.creator'),
                       json_extract(meta_json, '$.author'), json_extract(meta_json, '$.poet'),
                       json_extract(meta_json, '$.speaker')) AS author,
-             json_extract(meta_json, '$.poet') AS author_ar, json_extract(meta_json, '$.century') AS century
+             json_extract(meta_json, '$.poet') AS author_ar, json_extract(meta_json, '$.century') AS century,
+             json_extract(meta_json, '$.domains') AS domains, json_extract(meta_json, '$.traditions') AS traditions
         FROM wv_sources WHERE ifnull(source_type, '') <> 'arc' ORDER BY title`);
   }
 

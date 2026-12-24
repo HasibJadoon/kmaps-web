@@ -1,13 +1,17 @@
 // The Thinkers as shelves: every person on file, grouped two ways — by century (of their death, else their birth;
-// the undated on the last shelf) and by domain (their kind of work, gathered into broad domains). Each lens puts
-// every person on exactly one shelf. The years and the bio are shaped here for reading — "c. 570–475 BC", plain text,
+// the undated on the last shelf) and by domain — the Library's own domains (lib/domains.ts), a person standing on the
+// shelf of each they worked in. The years and the bio are shaped here for reading — "c. 570–475 BC", plain text,
 // never raw markdown — so the app only draws them.
+
+import { byDomainOrder, domainName, domainsOf } from './domains';
 
 export interface ThinkerRow {
   id: string; name: string; name_ar: string | null; person_type: string | null;
   birth_year: number | null; death_year: number | null; nationality: string | null; bio_md: string | null;
   /** Kept when no year is known (Homer, Diogenes Laertius): the century they lived in, and how to say it. */
   century?: number | null; era?: string | null;
+  /** meta_json.domains: a JSON list, the main one first. */
+  domains?: string | null;
 }
 export interface ThinkerCard {
   id: string; name: string; name_ar: string | null; kind: string | null; years: string | null; place: string | null;
@@ -18,23 +22,6 @@ export interface ThinkerShelf {
   count: number; person_ref: string | null; preview: string[]; idx: number[];
 }
 export interface ThinkerLens { key: string; title: string; groups: ThinkerShelf[] }
-
-// A person's kind, gathered into the domain it works in.
-export const DOMAIN: Record<string, string> = {
-  philosopher: 'Philosophy',
-  theologian: 'Religion & theology', imam: 'Religion & theology', rabbi: 'Religion & theology',
-  patriarch: 'Religion & theology', abbot: 'Religion & theology', religious_leader: 'Religion & theology',
-  missionary: 'Religion & theology', convert: 'Religion & theology', reformer: 'Religion & theology',
-  scholar: 'Scholarship & law',
-  historian: 'History',
-  orientalist: 'Orientalism',
-  writer: 'Literature', poet: 'Literature', essayist: 'Literature', translator: 'Literature',
-  figure: 'Public life',
-  teacher: 'Scholarship & law',
-  artist: 'Art & film', director: 'Art & film',
-  body: 'Councils & bodies', channel: 'Channels',
-};
-export const DOMAIN_ORDER = ['Philosophy', 'Religion & theology', 'Scholarship & law', 'History', 'Literature', 'Orientalism', 'Public life', 'Art & film', 'Councils & bodies', 'Channels', 'Others'];
 
 const startCase = (v: string) => v.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 const ordinal = (n: number) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
@@ -75,15 +62,16 @@ export function thinkerCard(p: ThinkerRow): ThinkerCard {
 
 const when = (p: ThinkerRow) => p.death_year ?? p.birth_year;
 
-function shelves(people: ThinkerRow[], keyOf: (p: ThinkerRow) => string | null,
-                 meta: (key: string) => { title: string; line: string | null }, rest: string,
+function shelves(people: ThinkerRow[], keyOf: (p: ThinkerRow) => string | string[] | null,
+                 meta: (key: string) => { title: string; title_ar?: string | null; line: string | null }, rest: string,
                  order: (a: string, b: string) => number): ThinkerShelf[] {
   const by = new Map<string, number[]>(); const none: number[] = [];
-  people.forEach((p, i) => { const k = keyOf(p); if (!k) none.push(i); else (by.get(k) ?? by.set(k, []).get(k)!).push(i); });
-  const made = (key: string, idx: number[], m: { title: string; line: string | null }): ThinkerShelf => {
+  people.forEach((p, i) => { const keys = [keyOf(p) ?? []].flat(); if (!keys.length) none.push(i);
+    for (const k of keys) (by.get(k) ?? by.set(k, []).get(k)!).push(i); });
+  const made = (key: string, idx: number[], m: { title: string; title_ar?: string | null; line: string | null }): ThinkerShelf => {
     // oldest first inside a shelf, then by name
     const sorted = [...idx].sort((a, b) => (when(people[a]) ?? 1e9) - (when(people[b]) ?? 1e9) || people[a].name.localeCompare(people[b].name));
-    return { key, title: m.title, title_ar: null, section: null, line: m.line, count: sorted.length, person_ref: null,
+    return { key, title: m.title, title_ar: m.title_ar ?? null, section: null, line: m.line, count: sorted.length, person_ref: null,
              preview: sorted.slice(0, 3).map((i) => people[i].name), idx: sorted };
   };
   const out = [...by.keys()].sort(order).map((k) => made(k, by.get(k)!, meta(k)));
@@ -96,9 +84,8 @@ export function thinkerLenses(people: ThinkerRow[]): ThinkerLens[] {
     (k) => { const c = Number(k); const from = c > 0 ? (c - 1) * 100 + 1 : -c * 100; const to = c > 0 ? c * 100 : (-c - 1) * 100 + 1;
              return { title: centuryTitle(c), line: c > 0 ? `${from}–${to}` : `${from}–${to} BC` }; },
     'Undated', (a, b) => Number(a) - Number(b));
-  const domain = shelves(people, (p) => DOMAIN[p.person_type ?? ''] ?? 'Others',
-    (k) => ({ title: k, line: null }), 'Others',
-    (a, b) => DOMAIN_ORDER.indexOf(a) - DOMAIN_ORDER.indexOf(b));
+  const domain = shelves(people, (p) => domainsOf(p.domains, null, p.person_type),
+    (k) => ({ title: domainName(k).title, title_ar: domainName(k).title_ar, line: null }), 'Others', byDomainOrder);
   return [
     { key: 'century', title: 'By century', groups: century },
     { key: 'domain', title: 'By domain', groups: domain },
