@@ -35,6 +35,44 @@ const films = async (env: QuranEnv) =>
 const drillCounts = async (env: QuranEnv) =>
   new Map(((await peer<{ roots?: Array<{ root: string; n: number }> }>(env.CORE, 'https://core/core/cyb/drills/roots'))?.roots ?? []).map((x) => [x.root, x.n]));
 
+type DoorItem = { title: string; titleAr?: string | null; sub?: string | null; badge?: string | null; url?: string | null; image?: string | null };
+/// A Library door whose shelves run sūra by sūra: the family's story films, the root films, the drill sets.
+async function shelfDoor(env: QuranEnv, key: 'family' | 'films' | 'drills') {
+  const L = byKey((await labels(env)).roots_hub); const l = L.get(`lib_${key}`);
+  const surahs = await query<{ id: number; name_ar: string; name: string | null }>(env.DB_QR,
+    `SELECT id, name_ar, COALESCE(name_translit, name_en) AS name FROM qr_surah ORDER BY id`);
+  const nameOf = new Map(surahs.map((x) => [x.id, x]));
+  const head = { title: l?.label ?? key, titleAr: l?.labelAr ?? null, detail: l?.detail ?? null };
+  const section = (n: number, items: DoorItem[]) => ({ key: `surah:${n}`, title: `${n} · ${nameOf.get(n)?.name ?? ''}`, titleAr: nameOf.get(n)?.name_ar ?? null,
+    icon: l?.icon ?? 'circle', count: items.length, note: null, items });
+  if (key === 'family') {
+    type Piece = { piece: { en: string } | null; title: string | null; titleAr: string | null; cover?: string | null; films: Record<string, { video: string | null }> };
+    const sum = await peer<{ surahs?: Array<{ no: number }> }>(env.ARABIC, 'https://ar/ar/quran/path/summary');
+    const each = await Promise.all((sum?.surahs ?? []).slice(0, 12).map(async (x) => ({ no: x.no,
+      days: (await peer<{ days?: Array<{ passage: string | null; pieces: Piece[] }> }>(env.ARABIC, `https://ar/ar/quran/path?surah=${x.no}`))?.days ?? [] })));
+    return { ...head, sections: each.map((x) => section(x.no, x.days.flatMap((d) => d.pieces.map((p) => ({
+      title: p.title ?? '', titleAr: p.titleAr, sub: [p.piece?.en, d.passage].filter(Boolean).join(' · '),
+      badge: Object.keys(p.films ?? {}).map((c) => c.toUpperCase()).join(' ') || null,
+      url: p.films?.ar?.video ?? p.films?.en?.video ?? null, image: p.cover ?? null }))))).filter((x) => x.items.length) };
+  }
+  const [firsts, synth, film, drills] = await Promise.all([
+    query<{ root: string; k0: number; uid: string | null }>(env.DB_QR,
+      `SELECT o.root, MIN(o.surah * 1000000 + o.ayah * 1000 + o.word_index) AS k0, MAX(g.root_uid) AS uid
+         FROM qr_word_occurrence o LEFT JOIN qr_root_registry g ON g.root_ar = o.root
+        WHERE o.root IS NOT NULL AND o.root <> '' GROUP BY o.root ORDER BY k0`),
+    synthesized(env), films(env), drillCounts(env)]);
+  const by = new Map<number, DoorItem[]>();
+  for (const r of firsts) {
+    const f = r.uid ? film.get(r.uid) : undefined; const d = drills.get(r.root) ?? 0;
+    if (key === 'films' ? !f : !d) continue;
+    const n = Math.floor(r.k0 / 1000000);
+    by.set(n, [...(by.get(n) ?? []), key === 'films'
+      ? { title: synth.get(r.root)?.en ?? f?.title ?? '', titleAr: r.root, sub: null, badge: f?.no != null ? `#${f.no}` : null, url: `com.kmaps.app://episode/${encodeURIComponent(f!.id)}` }
+      : { title: synth.get(r.root)?.en ?? '', titleAr: r.root, sub: null, badge: `${d}`, url: `com.kmaps.app://lexicon/quran-root/${encodeURIComponent(r.root)}` }]);
+  }
+  return { ...head, sections: [...by].slice(0, 30).map(([n, items]) => section(n, items)) };
+}
+
 const words = (L: Map<string, Label>) => (k: string, fallback: string) => L.get(k)?.label ?? fallback;
 
 export function rootsHubRoutes(router: Router<QuranEnv>) {
@@ -127,7 +165,8 @@ export function rootsHubRoutes(router: Router<QuranEnv>) {
                 path: word('path', 'The path'), pathDetail: L.get('path')?.detail ?? null, newRoots: word('new_roots', 'new roots') },
       total: firsts.length,
       start: firsts[0]?.root ?? null,
-      cast: [...L.entries()].filter(([k]) => k.startsWith('cast_')).map(([k, l]) => ({ key: k.slice(5), label: l.label, labelAr: l.labelAr ?? null, icon: l.icon ?? 'person', count: 0 })),
+      cast: [...L.entries()].filter(([k]) => k.startsWith('cast_')).map(([k, l]) => ({ key: k.slice(5), label: l.label, labelAr: l.labelAr ?? null, icon: l.icon ?? 'person', count: 0,
+        image: (l.extra?.picture as string | undefined) ?? null, host: l.extra?.host === true, line: l.detail ?? null })),
       doors: [door('roots', 'Roots', firsts.length), door('themes', 'Themes', themes?.n ?? 0), door('stories', 'Stories', stories?.n ?? 0)],
       shelves: [
         shelf('all', 'All', firsts.length),
@@ -139,11 +178,27 @@ export function rootsHubRoutes(router: Router<QuranEnv>) {
     });
   }, { browser: 60, edge: 1800 }));
 
-  // one door of the hub — GET /qr/roots/hub/door/themes | stories. Themes are the topic registry, grouped by its
+  // the Library — GET /qr/roots/hub/library. Its round tabs in two groups: by kind (what a thing is: a story film,
+  // a word story, a root film, a drill set) and by subject, each subject kept by one of the cast. A tab is a label
+  // row (lib_<key>) whose extra says its group, the hub page it opens (path) and, for a subject, its keeper.
+  router.get('/qr/roots/hub/library', (req, env) => cached(req, async () => {
+    const L = byKey((await labels(env)).roots_hub);
+    const face = (who: unknown) => (typeof who === 'string' ? ((L.get(`cast_${who}`)?.extra?.picture as string | undefined) ?? null) : null);
+    return ok({
+      title: L.get('library')?.label ?? 'Library', titleAr: L.get('library')?.labelAr ?? null,
+      tabs: [...L.entries()].filter(([k]) => k.startsWith('lib_')).map(([k, l]) => ({
+        key: k.slice(4), label: l.label, labelAr: l.labelAr ?? null, icon: l.icon ?? 'circle', color: l.color ?? null,
+        group: (l.extra?.group as string | undefined) ?? 'kind', path: (l.extra?.path as string | undefined) ?? null,
+        image: face(l.extra?.keeper) })),
+    });
+  }, { browser: 60, edge: 1800 }));
+
+  // one door of the hub — GET /qr/roots/hub/door/themes | stories | family | films | drills. Themes are the topic registry, grouped by its
   // domain; stories are the key-term stories, one row per term. A row opens its story deck when one is made.
   router.get('/qr/roots/hub/door/:key', (req, env, params) => cached(req, async () => {
     const key = params.key;
-    if (key !== 'themes' && key !== 'stories') return notFound('No such door');
+    if (!['themes', 'stories', 'family', 'films', 'drills'].includes(key)) return notFound('No such door');
+    if (key === 'family' || key === 'films' || key === 'drills') return ok(await shelfDoor(env, key));
     const [all, terms] = await Promise.all([
       labels(env),
       query<{ term_key: string; topic_ref: string | null; term_ar: string | null; term_root: string | null; deck: string | null; n: number; label_en: string | null }>(env.DB_QR,
@@ -178,7 +233,7 @@ export function rootsHubRoutes(router: Router<QuranEnv>) {
   router.get('/qr/roots/hub/surah/:n', (req, env, params) => cached(req, async () => {
     const n = Number(params.n);
     if (!Number.isInteger(n) || n < 1 || n > 114) return notFound('No such sūra');
-    type Piece = { slug: string; piece: { en: string; ar: string } | null; title: string | null; titleAr: string | null; films: Record<string, { video: string | null }> };
+    type Piece = { slug: string; piece: { en: string; ar: string } | null; title: string | null; titleAr: string | null; cover?: string | null; films: Record<string, { video: string | null }> };
     const [roots, surah, core, terms, synth, all, film, drills, path] = await Promise.all([
       query<{ root: string; n: number; uid: string | null; k0: number }>(env.DB_QR,
         `SELECT o.root, COUNT(*) AS n, MAX(g.root_uid) AS uid, MIN(o.surah * 1000000 + o.ayah * 1000 + o.word_index) AS k0
@@ -198,7 +253,7 @@ export function rootsHubRoutes(router: Router<QuranEnv>) {
     ]);
     const L = byKey(all.roots_hub); const word = words(L);
     const asl = new Map(core.map((c) => [c.root, c.ar]));
-    type Item = { title: string; titleAr?: string | null; sub?: string | null; badge?: string | null; url?: string | null };
+    type Item = { title: string; titleAr?: string | null; sub?: string | null; badge?: string | null; url?: string | null; image?: string | null };
     const sections: Array<{ key: string; title: string; titleAr: string | null; icon: string; count: number | null; note: string | null; items: Item[] }> = [];
     const sec = (key: string, fallback: string, icon: string, items: Item[], empty: string, count: number | null = items.length) => {
       const l = L.get(`sec_${key}`);
@@ -209,7 +264,7 @@ export function rootsHubRoutes(router: Router<QuranEnv>) {
     sec('surah_stories', 'Stories', 'book.pages', days.flatMap((d) => d.pieces.map((p) => ({
       title: p.title ?? '', titleAr: p.titleAr, sub: [p.piece?.en, d.passage].filter(Boolean).join(' · '),
       badge: Object.keys(p.films ?? {}).map((x) => x.toUpperCase()).join(' ') || null,
-      url: p.films?.ar?.video ?? p.films?.en?.video ?? null }))), 'no_story');
+      url: p.films?.ar?.video ?? p.films?.en?.video ?? null, image: p.cover ?? null }))), 'no_story');
     sec('surah_terms', 'Key words', 'key', terms.map((t) => ({ title: t.label_en ?? t.term_key, titleAr: t.term_ar, sub: null, badge: `${t.n}`,
       url: t.deck ? `com.kmaps.app://deck/${encodeURIComponent(t.deck)}` : null })), 'no_story');
     sec('surah_roots', 'New roots', 'tree', roots.map((r) => {
