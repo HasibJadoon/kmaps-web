@@ -38,18 +38,24 @@ async function computeLayout(
   return placed.map(p => ({ node_id: p.id, x: p.x, y: p.y }));
 }
 
-const ISLANDS = [
-  { id: 'al-rum',      title: 'al-Rūm 30:2–6 — claim and counter-claim', prefix: 'wv_node_qs30_2_6_' },
-  { id: 'arjana',      title: 'Muslims in the Western Imagination',      prefix: 'node-arjana-' },
-  { id: 'orientalism', title: 'Orientalism §I — the character map',      prefix: 'wvn-orient-s1-' },
-  { id: 'yusuf',       title: 'Sūrat Yūsuf — distillation',              prefix: 'wv_node_q12_' },
-  { id: 'hallaq',      title: 'The Impossible State — ch. 1, Premises',   prefix: 'wvn-hallaq-ch1-' },
-] as const;
+// The graphs are rows, not a list in code: one wv_graph_projections row per graph (projection_type 'island'),
+// slug = the id the apps ask for, filter_json.node_prefix = which nodes are its own, meta_json.order = its place.
+interface Island { id: string; title: string; prefix: string }
+
+async function islands(env: WorldviewEnv): Promise<Island[]> {
+  return query<Island>(
+    env.DB_WV,
+    `SELECT slug AS id, title, json_extract(filter_json, '$.node_prefix') AS prefix
+       FROM wv_graph_projections
+      WHERE projection_type = 'island' AND json_extract(filter_json, '$.node_prefix') IS NOT NULL
+      ORDER BY json_extract(meta_json, '$.order'), title`,
+  );
+}
 
 export function graphRoutes(router: Router<WorldviewEnv>) {
 
   dual(router, 'get', '/graphs', async (_req, env) => {
-    const graphs = await Promise.all(ISLANDS.map(async g => {
+    const graphs = await Promise.all((await islands(env)).map(async g => {
       const n = await queryOne<{ n: number }>(
         env.DB_WV, `SELECT COUNT(*) AS n FROM wv_nodes WHERE id LIKE ?`, [`${g.prefix}%`],
       );
@@ -65,7 +71,7 @@ export function graphRoutes(router: Router<WorldviewEnv>) {
   });
 
   dual(router, 'get', '/graphs/:id', async (_req, env, { id }) => {
-    const island = ISLANDS.find(g => g.id === id);
+    const island = (await islands(env)).find(g => g.id === id);
     if (!island) return notFound(`graph ${id}`);
     const like = `${island.prefix}%`;
 
@@ -141,7 +147,7 @@ export function graphRoutes(router: Router<WorldviewEnv>) {
   });
 
   dual(router, 'post', '/graphs/:id/layout', async (_req, env, { id }) => {
-    const island = ISLANDS.find(g => g.id === id);
+    const island = (await islands(env)).find(g => g.id === id);
     if (!island) return notFound(`graph ${id}`);
     const like = `${island.prefix}%`;
     const [nodes, edges] = await Promise.all([
