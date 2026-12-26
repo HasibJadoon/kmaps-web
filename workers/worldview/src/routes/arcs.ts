@@ -589,7 +589,7 @@ export function arcRoutes(router: Router<WorldviewEnv>) {
     const from = fromQ && /^\d+$/.test(fromQ) ? Number(fromQ) : null;
     const through = from != null ? sp.get('through') : null;
     type Kept = UnitCore & { links: Record<string, LinkRow[]>; proposals: Record<string, unknown[]> };
-    const key = `unit:${unit}:${lean ? 'lean' : 'full'}:${from ?? 'all'}:${through ?? ''}:v11`;
+    const key = `unit:${unit}:${lean ? 'lean' : 'full'}:${from ?? 'all'}:${through ?? ''}:v12`;
     const kept = await memo<Kept | null>(env, 'corpus', key, async () => {
       const core = await buildUnit(env.DB_WV, unit, lean, from, through);
       if (!core) return null;
@@ -617,7 +617,7 @@ export function arcRoutes(router: Router<WorldviewEnv>) {
     const sp = new URL(req.url).searchParams;
     const from = /^\d+$/.test(sp.get('from') ?? '') ? Number(sp.get('from')) : 0;
     const at = from === 0 ? sp.get('at') : null;
-    const doc = await memo(env, 'corpus', `reader-unit:${unit}:${from}:${at ?? ''}:v1`, async () => {
+    const doc = await memo(env, 'corpus', `reader-unit:${unit}:${from}:${at ?? ''}:v3`, async () => {
       const core = await buildUnit(env.DB_WV, unit, false, from, at) as unknown as SayUnit | null;
       return core ? (from ? readerWindow(core) : readerUnit(core)) : null;
     });

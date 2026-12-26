@@ -27,9 +27,9 @@ test('a passage with no recording is the same block, silent', () => {
 
 test('only English prose with no original beside it goes to the one reader', () => {
   assert.equal(readsInReader({ passages: [p()] }), true);
-  assert.equal(readsInReader({ passages: [p({ en: 'x' })] }), false);
-  assert.equal(readsInReader({ passages: [p({ rtl: true })] }), false);
-  assert.equal(readsInReader({ passages: [p({ prose: false })] }), false);
+  assert.equal(readsInReader({ passages: [p({ en: 'x' })] }), true);
+  assert.equal(readsInReader({ passages: [p({ rtl: true })] }), true);
+  assert.equal(readsInReader({ passages: [p({ prose: false })] }), true);
   assert.equal(readsInReader({ passages: [p()], video: { id: 'v' } }), false);
 });
 
@@ -37,4 +37,23 @@ test('a long chapter names its next window', () => {
   const d = readerUnit({ id: 'c:u1', work: 'W', title: 'T', passages: [p()], next_from: 7, next: { id: 'c:u2', title: 'N' } })!;
   assert.equal(d.more!.path, 'reader/unit/c%3Au1?from=7');
   assert.equal(d.next!.path, 'reader/unit/c%3Au2');
+});
+
+test('an original with its English reads in the one reader, the English in a lane', () => {
+  const ar = { id: 'b1', cite: '3.991', kind: 'passage', prose: true, rtl: true, en: 'First para.\nSecond para.', lines: [{ t: '- حدثنا فلان' }] };
+  assert.equal(readsInReader({ passages: [ar] }), true);
+  const doc = readerUnit({ id: 'u', work: 'W', title: 'T', passages: [ar] })!;
+  assert.deepEqual(doc.lanes, ['en']);
+  assert.equal(doc.lanesAlone, true);
+  const orig = JSON.parse(doc.body.split('```orig\n')[1].split('\n```')[0]);
+  assert.deepEqual([orig.id, orig.cite, orig.rtl, orig.verse], ['b1', '3.991', true, false]);
+  assert.deepEqual(orig.lines, [['', '- حدثنا فلان']]);
+  const verse = JSON.parse(readerUnit({ id: 'u', work: 'W', title: 'T', passages: [{ id: 'v', cite: '1.1', kind: 'passage', prose: false, rtl: false, en: 'Sing.', lines: [{ n: '1', t: 'μῆνιν' }] }] })!.body.split('```orig\n')[1].split('\n```')[0]);
+  assert.deepEqual([verse.verse, verse.lines], [true, [['1', 'μῆνιν']]]);
+  assert.ok(doc.body.includes('@en First para.') && doc.body.includes('@en Second para.'));
+  const voiced = { ...ar, voices: { en: { path: 'audio/x.m4a', duration: 9, sentences: [{ t: 'First para.', s: 0, e: 1 }, { t: 'Second para.', s: 1, e: 2 }], words: [[0, 1], [1, 2], [2, 3], [3, 4]] } } };
+  const say = JSON.parse(readerUnit({ id: 'u', work: 'W', title: 'T', passages: [voiced] })!.body.split('```say\n')[1].split('\n```')[0]);
+  assert.equal(say.lane, 'en');
+  assert.deepEqual(say.paras, ['First para.', 'Second para.']);
+  assert.equal(say.words.length, 4);
 });
