@@ -40,12 +40,26 @@ async function computeLayout(
 
 // The graphs are rows, not a list in code: one wv_graph_projections row per graph (projection_type 'island'),
 // slug = the id the apps ask for, filter_json.node_prefix = which nodes are its own, meta_json.order = its place.
-interface Island { id: string; title: string; prefix: string }
+// meta_json.group = the shelf it stands on ("Qurʾān · Preservation"). A drawn diagram (a chart, a map, a table) is a row
+// too: projection_type 'diagram', meta_json.graphic = what the apps' graphic view draws, meta_json.kind = its kind.
+interface Island { id: string; title: string; prefix: string; group: string | null }
+interface Diagram { id: string; title: string; group: string | null; kind: string | null; graphic: string | null; note: string | null }
+
+async function diagrams(env: WorldviewEnv): Promise<Diagram[]> {
+  return query<Diagram>(
+    env.DB_WV,
+    `SELECT slug AS id, title, json_extract(meta_json, '$.group') AS "group", json_extract(meta_json, '$.kind') AS kind,
+            json_extract(meta_json, '$.graphic') AS graphic, description_md AS note
+       FROM wv_graph_projections
+      WHERE projection_type = 'diagram' AND json_extract(meta_json, '$.graphic') IS NOT NULL
+      ORDER BY json_extract(meta_json, '$.order'), title`,
+  );
+}
 
 async function islands(env: WorldviewEnv): Promise<Island[]> {
   return query<Island>(
     env.DB_WV,
-    `SELECT slug AS id, title, json_extract(filter_json, '$.node_prefix') AS prefix
+    `SELECT slug AS id, title, json_extract(filter_json, '$.node_prefix') AS prefix, json_extract(meta_json, '$.group') AS "group"
        FROM wv_graph_projections
       WHERE projection_type = 'island' AND json_extract(filter_json, '$.node_prefix') IS NOT NULL
       ORDER BY json_extract(meta_json, '$.order'), title`,
@@ -65,9 +79,10 @@ export function graphRoutes(router: Router<WorldviewEnv>) {
           WHERE from_node_id LIKE ? AND to_node_id LIKE ?`,
         [`${g.prefix}%`, `${g.prefix}%`],
       );
-      return { id: g.id, title: g.title, nodes: n?.n ?? 0, edges: e?.n ?? 0 };
+      return { id: g.id, title: g.title, group: g.group ?? null, nodes: n?.n ?? 0, edges: e?.n ?? 0 };
     }));
-    return ok({ graphs });
+    // every drawn thing in one answer: the node graphs, and the diagrams with what to draw
+    return ok({ graphs, diagrams: await diagrams(env) });
   });
 
   dual(router, 'get', '/graphs/:id', async (_req, env, { id }) => {
