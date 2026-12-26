@@ -309,11 +309,17 @@ function headingOf(bm: { section?: number | string }, lines: Array<{ t: string }
   };
 }
 
+/** A language code as its English name ("ara" → Arabic), from the runtime's own language list. */
+function origName(code: string | null): string | null {
+  if (!code) return null;
+  try { const n = new Intl.DisplayNames(['en'], { type: 'language' }).of(code); return n && n !== code ? n : null; } catch { return null; }
+}
+
 /** A book's passages, the same for every reader (no links, no proposals). */
 async function buildUnit(db: D1Database, unit: string, lean: boolean,
                          from: number | null = null, through: string | null = null): Promise<UnitCore | null> {
-  const u = await queryOne<{ id: string; corpus_id: string; title: string; unit_index: number; meta_json: string | null; work: string; work_meta: string | null }>(db,
-    `SELECT u.id, u.corpus_id, u.title, u.unit_index, u.meta_json, c.title AS work, c.meta_json AS work_meta
+  const u = await queryOne<{ id: string; corpus_id: string; title: string; unit_index: number; meta_json: string | null; work: string; work_meta: string | null; language: string | null }>(db,
+    `SELECT u.id, u.corpus_id, u.title, u.unit_index, u.meta_json, c.title AS work, c.meta_json AS work_meta, c.language
        FROM wv_corpus_units u JOIN wv_scriptural_corpora c ON c.id = u.corpus_id WHERE u.id = ?`, [unit]);
   if (!u) return null;
   const um = parse<{ phase?: string; sections?: SectionMeta[] }>(u.meta_json, {});
@@ -375,7 +381,8 @@ async function buildUnit(db: D1Database, unit: string, lean: boolean,
   }
   return {
     id: u.id, work: u.work, title: u.title, phase,
-    labels: meta.labels ?? {}, about, video: wm.video ?? null,
+    // the tab of the original is named by the book's own language (wv_scriptural_corpora.language); an arc's labels win
+    labels: { ...(origName(u.language) ? { greek: origName(u.language) } : {}), ...(meta.labels ?? {}) }, about, video: wm.video ?? null,
     // the talk as audio (R2, served by /wv/audio/:key+), on the video's clock: path is relative to /api/wv
     audio: wm.audio?.key ? { path: `audio/${wm.audio.key}`, duration: wm.audio.duration } : null,
     key_terms, talks,
@@ -582,7 +589,7 @@ export function arcRoutes(router: Router<WorldviewEnv>) {
     const from = fromQ && /^\d+$/.test(fromQ) ? Number(fromQ) : null;
     const through = from != null ? sp.get('through') : null;
     type Kept = UnitCore & { links: Record<string, LinkRow[]>; proposals: Record<string, unknown[]> };
-    const key = `unit:${unit}:${lean ? 'lean' : 'full'}:${from ?? 'all'}:${through ?? ''}:v10`;
+    const key = `unit:${unit}:${lean ? 'lean' : 'full'}:${from ?? 'all'}:${through ?? ''}:v11`;
     const kept = await memo<Kept | null>(env, 'corpus', key, async () => {
       const core = await buildUnit(env.DB_WV, unit, lean, from, through);
       if (!core) return null;
