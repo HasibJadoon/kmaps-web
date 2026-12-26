@@ -7,6 +7,7 @@ import { softFail } from '../../../shared/src/soft-fail';
 import type { WorldviewEnv } from '../env';
 import { memo } from '../cache';
 import { dual } from './prefix';
+import { READER_PATH, readerUnit, readerWindow, readsInReader, type SayUnit } from '../reader-unit';
 
 // An arc read as a hub. The arc is a wv_sources row (source_type 'arc'); its
 // phases are its wv_source_units; the originals a phase reads are the
@@ -581,13 +582,14 @@ export function arcRoutes(router: Router<WorldviewEnv>) {
     const from = fromQ && /^\d+$/.test(fromQ) ? Number(fromQ) : null;
     const through = from != null ? sp.get('through') : null;
     type Kept = UnitCore & { links: Record<string, LinkRow[]>; proposals: Record<string, unknown[]> };
-    const key = `unit:${unit}:${lean ? 'lean' : 'full'}:${from ?? 'all'}:${through ?? ''}:v9`;
+    const key = `unit:${unit}:${lean ? 'lean' : 'full'}:${from ?? 'all'}:${through ?? ''}:v10`;
     const kept = await memo<Kept | null>(env, 'corpus', key, async () => {
       const core = await buildUnit(env.DB_WV, unit, lean, from, through);
       if (!core) return null;
       const ids = core.passages.map((p) => p.id as string);
       const [links, proposals] = await Promise.all([linksFor(env.DB_WV, ids), proposalsFor(env.DB_WV, ids)]);
-      return { ...core, links: Object.fromEntries(links), proposals: Object.fromEntries(proposals) };
+      return { ...core, ...(readsInReader(core as unknown as SayUnit) ? { reader: `${READER_PATH}${encodeURIComponent(unit)}` } : {}),
+               links: Object.fromEntries(links), proposals: Object.fromEntries(proposals) };
     });
     if (!kept) return notFound(`unit ${unit}`);
     const { links, proposals, ...core } = kept;
@@ -600,6 +602,19 @@ export function arcRoutes(router: Router<WorldviewEnv>) {
         proposals: proposals[p.id as string] ?? [],
       })),
     });
+  });
+
+  // The same book as the app's one reader reads it (reader-unit.ts): ?from=N a window, ?at=<passage> the first window
+  // stretched to reach that passage.
+  dual(router, 'get', '/reader/unit/:unit', async (req, env, { unit }) => {
+    const sp = new URL(req.url).searchParams;
+    const from = /^\d+$/.test(sp.get('from') ?? '') ? Number(sp.get('from')) : 0;
+    const at = from === 0 ? sp.get('at') : null;
+    const doc = await memo(env, 'corpus', `reader-unit:${unit}:${from}:${at ?? ''}:v1`, async () => {
+      const core = await buildUnit(env.DB_WV, unit, false, from, at) as unknown as SayUnit | null;
+      return core ? (from ? readerWindow(core) : readerUnit(core)) : null;
+    });
+    return doc ? ok(doc) : notFound(`unit ${unit}`);
   });
 
   // One passage's voice with all its timings — what the player needs to light
