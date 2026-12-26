@@ -41,6 +41,7 @@ import { linguisticsRoutes } from './routes/linguistics';
 import { atlasGroupRoutes } from './routes/atlas-groups';
 import { practiceRoutes } from './routes/practice';
 import { readerLexiconRoutes } from './routes/reader-lexicon';
+import { rootsHubRoutes } from './routes/roots-hub';
 import { readerSourceRoutes } from './routes/reader-sources';
 import { practiceClassRoutes } from './routes/practice-class';
 import { drillSourceRoutes } from './routes/drill-source';
@@ -67,6 +68,7 @@ router.get('/qr/health', async (_req, env) =>
 );
 
 menuRoutes(router);
+rootsHubRoutes(router);
 surahRoutes(router);
 pathRoutes(router);
 mushafFontRoutes(router);

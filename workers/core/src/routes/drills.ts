@@ -400,6 +400,16 @@ export function drillBankRoutes(router: Router<CoreEnv>) {
     return ok({ q, total: count[0]?.n ?? 0, drills: rows.map((r) => ({ ...bankDrill(r), work: r.work_ref, workLabel: r.work_ref ? workLabel(r.work_ref) : null })) });
   });
 
+  // how many live drills each Qurʾānic root has in the bank (the rg:* drills carry their root in the gid:
+  // DRL:QR:DL:rg:<kind>:<root>[:n]) — counts only, for the Quran Roots hub; read over the service binding
+  router.get('/core/cyb/drills/roots', async (_req, env) => {
+    const rows = await query<{ gid: string }>(env.DB_CORE,
+      `SELECT gid FROM cyb_drill WHERE status = 'live' AND gid LIKE 'DRL:QR:DL:rg:%'`);
+    const n = new Map<string, number>();
+    for (const r of rows) { const root = r.gid.split(':')[5]; if (root) n.set(root, (n.get(root) ?? 0) + 1); }
+    return ok({ roots: [...n].map(([root, count]) => ({ root, n: count })) });
+  });
+
   router.get('/core/cyb/drills/one', async (req, env) => {
     const ctx = await requireAuth(req, env.JWT_SECRET);
     if (ctx instanceof Response) return ctx;
