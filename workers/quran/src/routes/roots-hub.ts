@@ -172,6 +172,60 @@ export function rootsHubRoutes(router: Router<QuranEnv>) {
     })) });
   }, { browser: 60, edge: 1800 }));
 
+  // one sūra's room — GET /qr/roots/hub/surah/:n. Everything the hub holds for that sūra in one place: its stories
+  // (the PATH pieces filmed for its passages), the roots it brings for the first time, their films, their drills,
+  // and the activity places that fill as they are made. Sūra 1 is the sample every other sūra follows.
+  router.get('/qr/roots/hub/surah/:n', (req, env, params) => cached(req, async () => {
+    const n = Number(params.n);
+    if (!Number.isInteger(n) || n < 1 || n > 114) return notFound('No such sūra');
+    type Piece = { slug: string; piece: { en: string; ar: string } | null; title: string | null; titleAr: string | null; films: Record<string, { video: string | null }> };
+    const [roots, surah, core, terms, synth, all, film, drills, path] = await Promise.all([
+      query<{ root: string; n: number; uid: string | null; k0: number }>(env.DB_QR,
+        `SELECT o.root, COUNT(*) AS n, MAX(g.root_uid) AS uid, MIN(o.surah * 1000000 + o.ayah * 1000 + o.word_index) AS k0
+           FROM qr_word_occurrence o LEFT JOIN qr_root_registry g ON g.root_ar = o.root
+          WHERE o.root IS NOT NULL AND o.root <> '' GROUP BY o.root HAVING k0 >= ? AND k0 < ? ORDER BY k0`, [n * 1000000, (n + 1) * 1000000]),
+      query<{ name_ar: string; name: string | null; meaning: string | null }>(env.DB_QR,
+        `SELECT name_ar, COALESCE(name_translit, name_en) AS name, name_meaning_en AS meaning FROM qr_surah WHERE id = ?`, [n]),
+      query<{ root: string; ar: string | null }>(env.DB_QR, `SELECT root, text_ar AS ar FROM qr_vocab_root_core`),
+      query<{ term_key: string; term_ar: string | null; deck: string | null; n: number; label_en: string | null }>(env.DB_QR,
+        `SELECT s.term_key, MAX(s.term_ar) AS term_ar, MAX(s.deck_slug) AS deck, COUNT(*) AS n, MAX(k.label_en) AS label_en
+           FROM qr_keyterm_story s LEFT JOIN qr_keyterm k ON k.term_key = s.term_key
+          WHERE s.status = 'live' AND s.term_key IS NOT NULL AND s.term_root IN (
+                SELECT root FROM qr_word_occurrence WHERE surah = ? AND root <> '' GROUP BY root)
+          GROUP BY s.term_key ORDER BY MIN(s.rowid)`, [n]),
+      synthesized(env), labels(env), films(env), drillCounts(env),
+      peer<{ days?: Array<{ day: number; label: string; passage: string | null; coreEn: string | null; pieces: Piece[] }> }>(env.ARABIC, `https://ar/ar/quran/path?surah=${n}`),
+    ]);
+    const L = byKey(all.roots_hub); const word = words(L);
+    const asl = new Map(core.map((c) => [c.root, c.ar]));
+    type Item = { title: string; titleAr?: string | null; sub?: string | null; badge?: string | null; url?: string | null };
+    const sections: Array<{ key: string; title: string; titleAr: string | null; icon: string; count: number | null; note: string | null; items: Item[] }> = [];
+    const sec = (key: string, fallback: string, icon: string, items: Item[], empty: string, count: number | null = items.length) => {
+      const l = L.get(`sec_${key}`);
+      sections.push({ key, title: l?.label ?? fallback, titleAr: l?.labelAr ?? null, icon: l?.icon ?? icon, count,
+                      note: items.length || (count ?? 0) > 0 ? (l?.detail ?? null) : (L.get(empty)?.label ?? null), items });
+    };
+    const days = path?.days ?? [];
+    sec('surah_stories', 'Stories', 'book.pages', days.flatMap((d) => d.pieces.map((p) => ({
+      title: p.title ?? '', titleAr: p.titleAr, sub: [p.piece?.en, d.passage].filter(Boolean).join(' · '),
+      badge: Object.keys(p.films ?? {}).map((x) => x.toUpperCase()).join(' ') || null,
+      url: p.films?.ar?.video ?? p.films?.en?.video ?? null }))), 'no_story');
+    sec('surah_terms', 'Key words', 'key', terms.map((t) => ({ title: t.label_en ?? t.term_key, titleAr: t.term_ar, sub: null, badge: `${t.n}`,
+      url: t.deck ? `com.kmaps.app://deck/${encodeURIComponent(t.deck)}` : null })), 'no_story');
+    sec('surah_roots', 'New roots', 'tree', roots.map((r) => {
+      const marks = [r.uid && film.has(r.uid) ? '▶' : null, drills.get(r.root) ? `${drills.get(r.root)}` : null].filter(Boolean).join(' · ');
+      return { title: synth.get(r.root)?.en ?? '', titleAr: r.root, sub: synth.get(r.root)?.en ? null : asl.get(r.root) ?? null, badge: marks || null,
+               url: `com.kmaps.app://lexicon/quran-root/${encodeURIComponent(r.root)}` };
+    }), 'no_story');
+    const eps = roots.flatMap((r) => { const f = r.uid ? film.get(r.uid) : null; return f ? [{ r, f }] : []; });
+    sec('surah_films', 'Root films', 'film', eps.map(({ r, f }) => ({ title: f.title ?? '', titleAr: r.root, sub: f.shorts ? `${f.shorts} ${word('short', 'Short')}` : null,
+      badge: f.no != null ? `#${f.no}` : null, url: `com.kmaps.app://episode/${encodeURIComponent(f.id)}` })), 'no_film');
+    const nDrills = roots.reduce((a, r) => a + (drills.get(r.root) ?? 0), 0);
+    sec('surah_drills', 'Drills', 'checklist', roots.filter((r) => drills.get(r.root)).map((r) => ({ title: synth.get(r.root)?.en ?? '', titleAr: r.root, sub: null, badge: `${drills.get(r.root)}`, url: null })), 'no_drills', nDrills);
+    sec('surah_play', 'Activities', 'gamecontroller', [...L.entries()].filter(([k]) => k.startsWith('play_')).map(([, l]) => ({ title: l.label, titleAr: l.labelAr ?? null, sub: l.detail ?? null, badge: null, url: null })), 'no_story');
+    return ok({ title: `${n} · ${surah[0]?.name ?? ''}`, titleAr: surah[0]?.name_ar ?? null, detail: days[0]?.coreEn ?? surah[0]?.meaning ?? null, sections });
+  }, { browser: 60, edge: 900 }));
+
   router.get('/qr/roots/hub', (req, env) => {
     // by=quran (default): in muṣḥaf order from sūra 1, each root under the sūra that first brings it; by=letter: a–z
     const byLetter = new URL(req.url).searchParams.get('by') === 'letter';

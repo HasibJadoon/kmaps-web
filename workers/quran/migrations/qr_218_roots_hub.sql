@@ -56,4 +56,14 @@ INSERT OR REPLACE INTO qr_study_label (scope, key, label, label_ar, detail, icon
 ('roots_hub', 'cast_arham', 'Arham', 'أرحم', NULL, 'person', NULL, 70),
 ('roots_hub', 'cast_yusha', 'Yusha', 'يوشع', NULL, 'person', NULL, 71),
 ('roots_hub', 'cast_yusuf', 'Yusuf', 'يوسف', NULL, 'person', NULL, 72);
+INSERT OR REPLACE INTO qr_study_label (scope, key, label, label_ar, detail, icon, color, sort) VALUES
+('roots_hub', 'sec_surah_stories', 'Stories', 'القصص', 'The family''s stories filmed for this sūra', 'book.pages', NULL, 80),
+('roots_hub', 'sec_surah_terms', 'Key words', 'الكلمات المفتاحية', 'One word followed through the whole Qurʾān', 'key', NULL, 81),
+('roots_hub', 'sec_surah_roots', 'New roots', 'جذور جديدة', 'The roots this sūra brings for the first time', 'tree', NULL, 82),
+('roots_hub', 'sec_surah_films', 'Root films', 'أفلام الجذور', NULL, 'film', NULL, 83),
+('roots_hub', 'sec_surah_drills', 'Drills', 'التمارين', 'In the drill bank, by root', 'checklist', NULL, 84),
+('roots_hub', 'sec_surah_play', 'Activities', 'الأنشطة', 'Places that fill as each activity is made', 'gamecontroller', NULL, 85),
+('roots_hub', 'play_build', 'Build the root', 'ابنِ الجذر', 'Three letters into three places, with look-alike letters mixed in — not made yet', 'square.grid.3x1.below.line.grid.1x2', NULL, 86),
+('roots_hub', 'play_find', 'Find the root', 'اكتشف الجذر', 'Tap a word of the āyah and its root letters light up — not made yet', 'magnifyingglass', NULL, 87),
+('roots_hub', 'play_sort', 'Sort the family', 'رتّب العائلة', 'Drop the sūra''s words of one root into their patterns — not made yet', 'tray.2', NULL, 88);
 DELETE FROM qr_study_label WHERE scope = 'roots_hub' AND key = 'built';
