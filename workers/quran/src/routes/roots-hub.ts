@@ -213,7 +213,7 @@ export function rootsHubRoutes(router: Router<QuranEnv>) {
     if (key === 'stories') {
       return ok({ ...head, sections: [{ key: 'stories', title: head.title, titleAr: head.titleAr, icon: l?.icon ?? 'circle', count: terms.length,
         note: terms.length ? null : (L.get('no_story')?.label ?? null),
-        items: terms.map((t) => ({ title: t.label_en ?? t.term_key, titleAr: t.term_ar, sub: t.term_root, badge: `${t.n}`, url: deck(t.deck) })) }] });
+        items: terms.map((t) => ({ title: t.label_en ?? L.get(`term_${t.term_key}`)?.label ?? t.term_key, titleAr: t.term_ar, sub: t.term_root, badge: `${t.n}`, url: deck(t.deck) })) }] });
     }
     const topics = await query<{ id: string; en: string; ar: string | null; domain: string | null }>(env.DB_QR,
       `SELECT id, topic_label_en AS en, topic_label_ar AS ar, topic_domain AS domain FROM qr_topic_registry ORDER BY topic_domain, rowid`);
@@ -245,8 +245,8 @@ export function rootsHubRoutes(router: Router<QuranEnv>) {
       query<{ term_key: string; term_ar: string | null; deck: string | null; n: number; label_en: string | null }>(env.DB_QR,
         `SELECT s.term_key, MAX(s.term_ar) AS term_ar, MAX(s.deck_slug) AS deck, COUNT(*) AS n, MAX(k.label_en) AS label_en
            FROM qr_keyterm_story s LEFT JOIN qr_keyterm k ON k.term_key = s.term_key
-          WHERE s.status = 'live' AND s.term_key IS NOT NULL AND s.term_root IN (
-                SELECT root FROM qr_word_occurrence WHERE surah = ? AND root <> '' GROUP BY root)
+          WHERE s.status = 'live' AND s.term_key IS NOT NULL AND REPLACE(REPLACE(REPLACE(s.term_root, 'أ', 'ا'), 'إ', 'ا'), 'آ', 'ا') IN (
+                SELECT REPLACE(REPLACE(REPLACE(root, 'أ', 'ا'), 'إ', 'ا'), 'آ', 'ا') FROM qr_word_occurrence WHERE surah = ? AND root <> '' GROUP BY root)
           GROUP BY s.term_key ORDER BY MIN(s.rowid)`, [n]),
       synthesized(env), labels(env), films(env), drillCounts(env),
       peer<{ days?: Array<{ day: number; label: string; passage: string | null; coreEn: string | null; pieces: Piece[] }> }>(env.ARABIC, `https://ar/ar/quran/path?surah=${n}`),
@@ -265,7 +265,7 @@ export function rootsHubRoutes(router: Router<QuranEnv>) {
       title: p.title ?? '', titleAr: p.titleAr, sub: [p.piece?.en, d.passage].filter(Boolean).join(' · '),
       badge: Object.keys(p.films ?? {}).map((x) => x.toUpperCase()).join(' ') || null,
       url: p.films?.ar?.video ?? p.films?.en?.video ?? null, image: p.cover ?? null }))), 'no_story');
-    sec('surah_terms', 'Key words', 'key', terms.map((t) => ({ title: t.label_en ?? t.term_key, titleAr: t.term_ar, sub: null, badge: `${t.n}`,
+    sec('surah_terms', 'Key words', 'key', terms.map((t) => ({ title: t.label_en ?? L.get(`term_${t.term_key}`)?.label ?? t.term_key, titleAr: t.term_ar, sub: null, badge: `${t.n}`,
       url: t.deck ? `com.kmaps.app://deck/${encodeURIComponent(t.deck)}` : null })), 'no_story');
     sec('surah_roots', 'New roots', 'tree', roots.map((r) => {
       const marks = [r.uid && film.has(r.uid) ? '▶' : null, drills.get(r.root) ? `${drills.get(r.root)}` : null].filter(Boolean).join(' · ');
@@ -278,7 +278,9 @@ export function rootsHubRoutes(router: Router<QuranEnv>) {
     const nDrills = roots.reduce((a, r) => a + (drills.get(r.root) ?? 0), 0);
     sec('surah_drills', 'Drills', 'checklist', roots.filter((r) => drills.get(r.root)).map((r) => ({ title: synth.get(r.root)?.en ?? '', titleAr: r.root, sub: null, badge: `${drills.get(r.root)}`, url: null })), 'no_drills', nDrills);
     sec('surah_play', 'Activities', 'gamecontroller', [...L.entries()].filter(([k]) => k.startsWith('play_')).map(([, l]) => ({ title: l.label, titleAr: l.labelAr ?? null, sub: l.detail ?? null, badge: null, url: null })), 'no_story');
-    return ok({ title: `${n} · ${surah[0]?.name ?? ''}`, titleAr: surah[0]?.name_ar ?? null, detail: days[0]?.coreEn ?? surah[0]?.meaning ?? null, sections });
+    return ok({ title: `${n} · ${surah[0]?.name ?? ''}`, titleAr: surah[0]?.name_ar ?? null, detail: days[0]?.coreEn ?? surah[0]?.meaning ?? null,
+      // a shelf with nothing on it is left out: the room shows what the sūra has
+      sections: sections.filter((x) => x.items.length > 0) });
   }, { browser: 60, edge: 900 }));
 
   router.get('/qr/roots/hub', (req, env) => {
