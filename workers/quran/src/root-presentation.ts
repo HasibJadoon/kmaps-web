@@ -587,7 +587,9 @@ export function presentationMd(page: Any, books: Book[], pres: RootPresentation 
   // at the very top, the root's meaning at a glance as a chip cloud (owner, 2026-12-02: "general root meaning — like
   // this, infographic style"): the root's own sense words, then each Qurʾān word with its senses — each word opens its page
   const general = rootGeneral(page);
-  if (general.general.length || general.groups.length) md.push('### What it means · معناه', '```graphic\n' + JSON.stringify(meaningBars(page, general)) + '\n```');
+  // with no word meanings yet there are no bars to draw: the root's own sense is said as a line, never an empty graphic
+  if (general.groups.length) md.push('### What it means · معناه', '```graphic\n' + JSON.stringify(meaningBars(page, general)) + '\n```');
+  else if (general.general.length) md.push('### What it means · معناه', `**${general.general.join(' · ')}**`);
   // the first meanings' tiles sit right under it, before the dictionaries (no heading)
   for (const n of all.filter((x) => x.meaningTiles?.length)) md.push(...nodeMd({ ...n, title: null }));
   for (const d of dicts) md.push(...nodeMd({ ...d, part: 'top' }));

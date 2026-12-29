@@ -186,3 +186,20 @@ test('its words in the Qurʾān: sorted by family — each verb, then its maṣd
   assert.deepEqual(w.map((x) => x.w), ['كَتَبَ', 'كِتَٰب', 'كَاتِب', 'مَكْتُوب', 'كَاتَبَ', 'اكْتَتَبَ']);
   assert.deepEqual(w.map((x) => !!x.en), [true, false, false, false, true, true], 'only verbs carry the ṣarf line');
 });
+
+test('root page: no word meanings yet — the root\'s sense is a line, never an empty graphic', () => {
+  const b = rootReaderDoc({ root: 'دحض', count: 4, present: [], lemmas: [{ id: 'AL:1', lemma: 'دَاحِضَة', count: 1, meanings: [] }],
+    core: { en: 'slipping; losing its footing' } }, []).body;
+  assert.ok(b.includes('### What it means · معناه\n\n**slipping · losing its footing**'), b.slice(0, 300));
+  assert.ok(!b.includes('"items":[]'), 'no bars without items');
+});
+
+test('a word without a QR display row takes its meanings from its AL senses, with their āyāt', () => {
+  const { sensesAsMeanings } = require('../src/routes/practice-sarf');
+  const m = sensesAsMeanings([{ lemma_ar: 'دَاحِضَة', sense_en: 'null — with nothing to stand on', sense_ar: 'باطلة زائلة', cites_json: '[{"surah":42,"ayah":16,"needle":"x"},{"surah":42,"ayah":16,"needle":"y"}]' }]);
+  assert.deepEqual(m, [{ en: 'null — with nothing to stand on', ar: 'دَاحِضَة: باطلة زائلة', ayat: ['42:16'] }]);
+  const b = rootReaderDoc({ root: 'دحض', count: 4, present: [], lemmas: [{ id: 'AL:1', lemma: 'دَاحِضَة', count: 1, meanings: m }] }, []).body;
+  const top = JSON.parse(b.split('### What it means · معناه\n\n```graphic\n')[1].split('\n```')[0]);
+  assert.deepEqual(top.items.map((i: any) => [i.ar, i.en, i.ref]), [['دَاحِضَة', 'null', '1×']]);
+  assert.equal(top.details[0].lines[0].cite, '42:16');
+});

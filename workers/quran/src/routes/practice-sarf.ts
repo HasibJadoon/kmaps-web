@@ -927,6 +927,13 @@ async function sarfSheetRaw(env: QuranEnv, scope: Scope, refresh = false) {
 
 const sectionsOf = (K: Awaited<ReturnType<typeof kitOf>>) => K.heads.map((h) => ({ key: h.key, title: h.label, titleAr: h.label_ar, lede: h.detail }));
 
+/** AL senses in the shape of QR's meanings-in-the-Qurʾān rows: English, "word: gloss" in Arabic, the āyāt cited. */
+export function sensesAsMeanings(senses: Array<Pick<Sense, 'lemma_ar' | 'sense_en' | 'sense_ar' | 'cites_json'>>): Array<{ ar?: string; en?: string; n?: number; ayat?: string[] }> {
+  return senses.filter((x) => x.sense_en).map((x) => ({ en: x.sense_en,
+    ar: x.sense_ar ? (x.sense_ar.includes(':') ? x.sense_ar : `${x.lemma_ar}: ${x.sense_ar}`) : undefined,
+    ayat: [...new Set(parseJson<Cite[]>(x.cites_json, []).map((c) => `${c.surah}:${c.ayah}`))] }));
+}
+
 /** A root's page — the whole root: its picture, its words in the Qurʾān (most used first, each opening its lemma's
  *  page), its verbs as family lines, every preposition they take, every near-synonym set and opposite of its words.
  *  The verb tables and uses are each word's, on its lemma's page. */
@@ -960,6 +967,9 @@ async function lexiconRootRaw(env: QuranEnv, root: string, refresh: boolean) {
     .map((r) => [`AL:${String(r.extra?.lemmaId ?? '')}`, { wazn: r.label ?? null, cls: r.en ?? null, clsAr: r.note ?? null }]));
   const meaningsOf = new Map(meaningRows.map((m) => [m.gid_lemma, parseJson<Array<{ ar?: string; en?: string; n?: number; ayat?: string[] }>>(m.quran_meanings_json, [])
     .filter((x) => x.en)]));
+  // a word with no QR display row takes its meanings from its AL senses, each with the āyāt linked to it (no count: the
+  // links name the verses that show a sense, not every verse that uses it). Most roots have no display row.
+  for (const g of gids) if (!meaningsOf.get(g)?.length) meaningsOf.set(g, sensesAsMeanings(D.senses.filter((x) => x.lemma_id === g)));
   const K = await kitOf(env, D);
   // a word's form: its derivation as AL names it (اسم الفاعل، مصدر، بابُ نَصَرَ …), else its verb's form family, else — for a
   // book's headword AL knows only as a verb or a noun — that (فِعْل / اِسْم)
