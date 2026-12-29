@@ -8,6 +8,16 @@ import type { ContentEnv } from '../env';
 // doc_type 'essay' with its markdown in one 'markdown' block. The class path links a key term's essay as a node to
 // read before its slides and drills; the app lays the markdown out itself (headings, verse panels, notes).
 
+/// A root page's pictures, first one its hero: the ones its presentation doc names (meta.images), then its essay's.
+/// A presentation doc may hold pictures alone — with no nodes, the page stays composed from the root's data.
+export function rootImages(presMeta: string | null | undefined, essayBody: string | null | undefined): Array<{ alt: string; url: string }> {
+  let own: Array<{ alt?: unknown; url?: unknown }> = [];
+  try { const x = (JSON.parse(presMeta || '{}') as { images?: unknown }).images; if (Array.isArray(x)) own = x; } catch { /* a broken meta names no pictures */ }
+  const all = [...own.filter((i) => i && typeof i.url === 'string' && i.url).map((i) => ({ alt: typeof i.alt === 'string' ? i.alt : '', url: i.url as string })),
+               ...[...(essayBody ?? '').matchAll(/^::image\[(.*)\]\((\S+)\)$/gm)].map((m) => ({ alt: m[1], url: m[2] }))];
+  return all.filter((x, i) => all.findIndex((y) => y.url === x.url) === i);
+}
+
 export function essayRoutes(router: Router<ContentEnv>) {
   // a passage's essays, each with the word it is written about. A key term's essay is the term's, shared by every sūra
   // (owner, 2026-10-24): it is found by its lemmas (meta.lemmas, as qr_word_occurrence spells them) wherever the passage
@@ -61,7 +71,7 @@ export function essayRoutes(router: Router<ContentEnv>) {
       });
       try { parts = (JSON.parse(pres.meta_json ?? '{}') as { parts?: unknown }).parts ?? null; } catch { parts = null; }
     }
-    const images = [...(essay?.body ?? '').matchAll(/^::image\[(.*)\]\((\S+)\)$/gm)].map((m) => ({ alt: m[1], url: m[2] }));
+    const images = rootImages(pres?.meta_json, essay?.body);
     return ok({ nodes, parts, essay: essay ? { slug: essay.slug, title: essay.title } : null,
                 deck: deck ? { slug: deck.slug, title: deck.title, slides: deck.slides } : null, images });
   });
